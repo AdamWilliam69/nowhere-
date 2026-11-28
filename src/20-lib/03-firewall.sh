@@ -537,6 +537,11 @@ fw_list() {
 }
 
 fw_status() {
+    if ! ufw_installed && [ "$(port_reg_backend 2>/dev/null || echo none)" = "firewalld" ]; then
+        firewall-cmd --list-all 2>&1 && return 0
+        warn "$(L '无法读取 firewalld 状态')"
+        return 1
+    fi
     fw_require || return 1
     local out
     if out="$(ufw status verbose 2>&1)" && [ -n "$out" ]; then
@@ -553,6 +558,10 @@ fw_status() {
 fw_allow_for_service() {
     local spec def_ans="y"
     if ! ufw_installed; then
+        if [ "$(port_reg_backend 2>/dev/null || echo none)" = "firewalld" ]; then
+            port_reg_allow "$@" && success "$(L 'firewalld 已放行:') $*"
+            return $?
+        fi
         warn "$(L '未安装 ufw，已跳过防火墙配置（可用主菜单「5')) $(L '防火墙」安装）；请确认云厂商安全组已放行:') $*"
         return 0
     fi
@@ -633,6 +642,11 @@ fw_menu() {
 }
 
 fw_sync_cmd() {
+    if ! ufw_installed && [ "$(port_reg_backend 2>/dev/null || echo none)" = "firewalld" ]; then
+        port_reg_sync
+        success "$(L '已通过 firewalld 同步 SSH 与受管服务端口')"
+        return $?
+    fi
     fw_require || return 1
     fw_allow_ssh || return 1
     info "$(L '已确认 SSH 端口放行:') $(detect_ssh_ports)"

@@ -2380,3 +2380,79 @@ update-grub 执行失败！请手动检查 /boot/grub/grub.cfg 后再重启	upda
 ，将重新签发以切换为 HTTP-01 standalone 续期...	; re-issuing to switch to HTTP-01 standalone renewal...
 ，将重新签发以切换为 dns-cloudflare 续期...	; re-issuing to switch to dns-cloudflare renewal...
 ，自动更新跳过	, auto-update skipped
+80 端口 ACME 租约正被其他证书任务占用，请稍后重试	Port 80 ACME lease is held by another certificate job; please retry shortly
+80 端口仍被其他非受管进程占用，无法执行 HTTP-01 验证	Port 80 is still occupied by an unmanaged process; cannot run HTTP-01 verification
+ACME 模式必须提供合法 APPLY_NOWHERE_EMAIL	ACME mode requires a valid APPLY_NOWHERE_EMAIL
+APPLY_NOWHERE_KEY 必须为 32 位小写十六进制	APPLY_NOWHERE_KEY must be 32 lowercase hex characters
+APPLY_SNELL_PSK 长度须在 16-128 之间	APPLY_SNELL_PSK length must be between 16 and 128
+Nowhere 声明式配置已应用	Nowhere declarative configuration applied
+Snell 声明式配置已应用	Snell declarative configuration applied
+XanMod 内核仅支持 Debian / Ubuntu 发行版（当前:	XanMod kernel only supports Debian / Ubuntu distros (current:
+firewalld 已放行:	firewalld allowed:
+firewalld 放行 SSH 端口失败:	firewalld failed to allow SSH port:
+firewalld 放行失败:	firewalld allow failed:
+manual 证书模式必须提供存在的 APPLY_NOWHERE_CRT 与 APPLY_NOWHERE_KEY_PEM	Manual cert mode requires existing APPLY_NOWHERE_CRT and APPLY_NOWHERE_KEY_PEM
+tls=2 模式必须提供合法 APPLY_NOWHERE_DOMAIN	tls=2 mode requires a valid APPLY_NOWHERE_DOMAIN
+不支持的证书签发方式:	Unsupported certificate issuance method:
+全部受管 TLS 证书状态正常	All managed TLS certificates are healthy
+内核 ip_local_reserved_ports 为只读（容器环境），已仅持久化 sysctl 配置	Kernel ip_local_reserved_ports is read-only (container); persisted sysctl config only
+内核参数 /proc/sys 为只读（容器或受限环境），跳过 sysctl 调优	Kernel /proc/sys is read-only (container or restricted); skipping sysctl tuning
+回滚后服务仍未通过健康检查:	Service still failed health check after rollback:
+域名格式不正确:	Invalid domain format:
+声明式无头配置部署	Declarative headless configuration deployment
+声明式配置全部应用完成	All declarative configurations applied
+声明式配置应用	Declarative configuration apply
+安装 epel-release 失败，部分扩展包可能不可用	Failed to install epel-release; some extra packages may be unavailable
+容器虚拟化环境不支持更换内核:	Container virtualization does not support replacing the kernel:
+已完成受管证书同步检查	Managed certificate sync check complete
+已完成统一端口注册表与防火墙/保留端口同步	Unified port registry, firewall, and reserved ports synchronized
+已自动回滚到上一版本并恢复健康:	Automatically rolled back to previous version and recovered:
+已被受管服务占用:	already owned by managed service:
+已通过 firewalld 同步 SSH 与受管服务端口	Synced SSH and managed service ports via firewalld
+当前为无 init 容器环境（无 systemd/OpenRC），仅生成配置文件，不启动守护进程	Init-less container environment (no systemd/OpenRC); configs generated without starting daemons
+当前已被系统其他进程监听	currently bound by another system process
+当前架构不支持 XanMod 内核（仅限 x86_64）:	Current architecture does not support XanMod kernel (x86_64 only):
+当前没有已登记的受管 TLS 证书	No managed TLS certificates registered
+恢复已暂停的服务失败:	Failed to resume paused service:
+找不到备份二进制，无法回滚:	Backup binary not found; cannot roll back:
+拒绝删除 SSH 端口放行规则以防锁死:	Refusing to delete SSH allow rule to prevent lockout:
+提供的证书与私钥不匹配	Provided certificate and private key do not match
+新版本二进制不可执行:	New binary is not executable:
+新版本启动后未通过健康检查，正在回滚:	New version failed health check after restart; rolling back:
+无 init 环境无法执行服务控制:	Cannot control service in init-less environment:
+无法读取 firewalld 状态	Unable to read firewalld status
+无法读取证书有效期	Unable to read certificate expiration
+未安装 ufw 或 firewalld，已跳过自动防火墙放行，请手动放行:	Neither ufw nor firewalld is installed; skipped automatic firewall allow, please open manually:
+未找到 acme.sh，请先安装	acme.sh not found; please install it first
+未检测到受支持的防火墙后端（ufw / firewalld / nft）	No supported firewall backend detected (ufw / firewalld / nft)
+检测到 RHEL 系列发行版，正在安装 epel-release 软件源...	Detected RHEL-family distro; installing epel-release repository...
+检测系统发行版、init、防火墙与内核能力	Detect OS distro, init system, firewall, and kernel capabilities
+源证书或私钥不存在，无法同步	Source certificate or private key missing; cannot sync
+用法: adam [--lang zh|en] [--yes] [--non-interactive] apply <profile.env|--env> [--dry-run]	Usage: adam [--lang zh|en] [--yes] [--non-interactive] apply <profile.env|--env> [--dry-run]
+用法: adam certs [list|check|sync]	Usage: adam certs [list|check|sync]
+用法: adam ports [list|check <端口/协议>|sync]	Usage: adam ports [list|check <port/proto>|sync]
+用法: adam ports check <端口/协议>	Usage: adam ports check <port/proto>
+端口仍被其他受管服务使用，保留防火墙规则:	Port still in use by another managed service; keeping firewall rule:
+端口冲突：	Port conflict: 
+端口可用，无冲突:	Port available, no conflict:
+系统环境与能力检测	System Environment & Capabilities
+统一端口注册表与防火墙同步	Unified port registry & firewall sync
+统一证书注册表与状态巡检	Unified certificate registry & expiry check
+证书与私钥不匹配，已中止同步以保护运行中的证书	Certificate/key mismatch; aborted sync to protect active certificate
+请指定配置档文件或传入 --env	Please specify a profile file or pass --env
+运行环境:	Runtime environment:
+配置档不存在或为非法符号链接:	Profile file does not exist or is a symlink:
+配置档内部端口冲突：Snell 与 Nowhere 不能共用同一端口	Profile port conflict: Snell and Nowhere cannot share the same port
+配置档包含不支持的键名:	Profile contains unsupported key:
+配置档存在非法行:	Profile contains invalid line:
+配置档键值包含禁止的字符:	Profile value contains forbidden characters:
+非法 APPLY_LANG（仅支持 zh/en）:	Invalid APPLY_LANG (expected zh or en):
+非法 APPLY_NOWHERE_CERT_METHOD:	Invalid APPLY_NOWHERE_CERT_METHOD:
+非法 APPLY_NOWHERE_NET:	Invalid APPLY_NOWHERE_NET:
+非法 APPLY_NOWHERE_PUBLIC_HOST:	Invalid APPLY_NOWHERE_PUBLIC_HOST:
+非法 APPLY_NOWHERE_ROLE:	Invalid APPLY_NOWHERE_ROLE:
+非法 APPLY_NOWHERE_TLS_MODE:	Invalid APPLY_NOWHERE_TLS_MODE:
+非法 APPLY_SNELL_MODE:	Invalid APPLY_SNELL_MODE:
+非法 Nowhere 端口:	Invalid Nowhere port:
+非法 Snell 端口:	Invalid Snell port:
+预演校验通过（--dry-run 未做任何修改）	Dry-run validation passed (no changes made)

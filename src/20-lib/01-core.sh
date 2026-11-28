@@ -103,8 +103,8 @@ ACTION="${1:-menu}"
 if [ "$#" -gt 0 ]; then shift; fi
 ACTION_ARGS=("$@")
 
-# 允许非 root 查看 help / --version；保持行首精确为 [ "$EUID" -ne 0 ] 以兼容全部测试脚本
-[ "$EUID" -ne 0 ] && case "${ACTION:-menu}" in help|-h|--help|--version|-V) : ;; *) error "$(L '请以 root 用户运行此脚本')" ;; esac
+# 允许非 root 查看 help / --version / caps；保持行首精确为 [ "$EUID" -ne 0 ] 以兼容全部测试脚本
+[ "$EUID" -ne 0 ] && case "${ACTION:-menu}" in help|-h|--help|--version|-V|caps) : ;; *) error "$(L '请以 root 用户运行此脚本')" ;; esac
 
 # ── 脚本 v4.0 / v8.8 通用基础设施 ────────────────────────────────
 
@@ -251,9 +251,15 @@ apt_install() {
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}"
             ;;
         dnf)
+            case " ${need[*]} " in *" fail2ban "*|*" certbot "*|*" ufw "*|*" qrencode "*)
+                if declare -F svc_ensure_epel >/dev/null 2>&1; then svc_ensure_epel || true; fi ;;
+            esac
             dnf install -y -q "${need[@]}"
             ;;
         yum)
+            case " ${need[*]} " in *" fail2ban "*|*" certbot "*|*" ufw "*|*" qrencode "*)
+                if declare -F svc_ensure_epel >/dev/null 2>&1; then svc_ensure_epel || true; fi ;;
+            esac
             yum install -y -q "${need[@]}"
             ;;
         apk)

@@ -377,7 +377,7 @@ MANAGER_PATH="/usr/local/bin/adam-nowhere-manager.sh"
 DEFAULT_MORPH="1"
 DEFAULT_VECTOR_SOCKS="127.0.0.1:1080"
 DEFAULT_DIAL="auto"
-SCRIPT_VERSION="8.8"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
+SCRIPT_VERSION="9.0"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
 TARGET_NW_VERSION="v3.3.0"   # 本脚本文案与向导所对照的 Nowhere 版本
 MORPH_TCP_PRELUDE="fade"  # NOW_MORPH_TCP_PRELUDE：fade(v3.0.1起默认，v3.1.0不变)/full8/low7，仅影响本机发起的 Morph TCP 连接
 TCP_FAMILY=""             # 监听地址族限制：""/4/6 -> tcp/tcp4/tcp6
@@ -2909,6 +2909,82 @@ init_i18n_en() {
         ['，将重新签发以切换为 HTTP-01 standalone 续期...']='; re-issuing to switch to HTTP-01 standalone renewal...'
         ['，将重新签发以切换为 dns-cloudflare 续期...']='; re-issuing to switch to dns-cloudflare renewal...'
         ['，自动更新跳过']=', auto-update skipped'
+        ['80 端口 ACME 租约正被其他证书任务占用，请稍后重试']='Port 80 ACME lease is held by another certificate job; please retry shortly'
+        ['80 端口仍被其他非受管进程占用，无法执行 HTTP-01 验证']='Port 80 is still occupied by an unmanaged process; cannot run HTTP-01 verification'
+        ['ACME 模式必须提供合法 APPLY_NOWHERE_EMAIL']='ACME mode requires a valid APPLY_NOWHERE_EMAIL'
+        ['APPLY_NOWHERE_KEY 必须为 32 位小写十六进制']='APPLY_NOWHERE_KEY must be 32 lowercase hex characters'
+        ['APPLY_SNELL_PSK 长度须在 16-128 之间']='APPLY_SNELL_PSK length must be between 16 and 128'
+        ['Nowhere 声明式配置已应用']='Nowhere declarative configuration applied'
+        ['Snell 声明式配置已应用']='Snell declarative configuration applied'
+        ['XanMod 内核仅支持 Debian / Ubuntu 发行版（当前:']='XanMod kernel only supports Debian / Ubuntu distros (current:'
+        ['firewalld 已放行:']='firewalld allowed:'
+        ['firewalld 放行 SSH 端口失败:']='firewalld failed to allow SSH port:'
+        ['firewalld 放行失败:']='firewalld allow failed:'
+        ['manual 证书模式必须提供存在的 APPLY_NOWHERE_CRT 与 APPLY_NOWHERE_KEY_PEM']='Manual cert mode requires existing APPLY_NOWHERE_CRT and APPLY_NOWHERE_KEY_PEM'
+        ['tls=2 模式必须提供合法 APPLY_NOWHERE_DOMAIN']='tls=2 mode requires a valid APPLY_NOWHERE_DOMAIN'
+        ['不支持的证书签发方式:']='Unsupported certificate issuance method:'
+        ['全部受管 TLS 证书状态正常']='All managed TLS certificates are healthy'
+        ['内核 ip_local_reserved_ports 为只读（容器环境），已仅持久化 sysctl 配置']='Kernel ip_local_reserved_ports is read-only (container); persisted sysctl config only'
+        ['内核参数 /proc/sys 为只读（容器或受限环境），跳过 sysctl 调优']='Kernel /proc/sys is read-only (container or restricted); skipping sysctl tuning'
+        ['回滚后服务仍未通过健康检查:']='Service still failed health check after rollback:'
+        ['域名格式不正确:']='Invalid domain format:'
+        ['声明式无头配置部署']='Declarative headless configuration deployment'
+        ['声明式配置全部应用完成']='All declarative configurations applied'
+        ['声明式配置应用']='Declarative configuration apply'
+        ['安装 epel-release 失败，部分扩展包可能不可用']='Failed to install epel-release; some extra packages may be unavailable'
+        ['容器虚拟化环境不支持更换内核:']='Container virtualization does not support replacing the kernel:'
+        ['已完成受管证书同步检查']='Managed certificate sync check complete'
+        ['已完成统一端口注册表与防火墙/保留端口同步']='Unified port registry, firewall, and reserved ports synchronized'
+        ['已自动回滚到上一版本并恢复健康:']='Automatically rolled back to previous version and recovered:'
+        ['已被受管服务占用:']='already owned by managed service:'
+        ['已通过 firewalld 同步 SSH 与受管服务端口']='Synced SSH and managed service ports via firewalld'
+        ['当前为无 init 容器环境（无 systemd/OpenRC），仅生成配置文件，不启动守护进程']='Init-less container environment (no systemd/OpenRC); configs generated without starting daemons'
+        ['当前已被系统其他进程监听']='currently bound by another system process'
+        ['当前架构不支持 XanMod 内核（仅限 x86_64）:']='Current architecture does not support XanMod kernel (x86_64 only):'
+        ['当前没有已登记的受管 TLS 证书']='No managed TLS certificates registered'
+        ['恢复已暂停的服务失败:']='Failed to resume paused service:'
+        ['找不到备份二进制，无法回滚:']='Backup binary not found; cannot roll back:'
+        ['拒绝删除 SSH 端口放行规则以防锁死:']='Refusing to delete SSH allow rule to prevent lockout:'
+        ['提供的证书与私钥不匹配']='Provided certificate and private key do not match'
+        ['新版本二进制不可执行:']='New binary is not executable:'
+        ['新版本启动后未通过健康检查，正在回滚:']='New version failed health check after restart; rolling back:'
+        ['无 init 环境无法执行服务控制:']='Cannot control service in init-less environment:'
+        ['无法读取 firewalld 状态']='Unable to read firewalld status'
+        ['无法读取证书有效期']='Unable to read certificate expiration'
+        ['未安装 ufw 或 firewalld，已跳过自动防火墙放行，请手动放行:']='Neither ufw nor firewalld is installed; skipped automatic firewall allow, please open manually:'
+        ['未找到 acme.sh，请先安装']='acme.sh not found; please install it first'
+        ['未检测到受支持的防火墙后端（ufw / firewalld / nft）']='No supported firewall backend detected (ufw / firewalld / nft)'
+        ['检测到 RHEL 系列发行版，正在安装 epel-release 软件源...']='Detected RHEL-family distro; installing epel-release repository...'
+        ['检测系统发行版、init、防火墙与内核能力']='Detect OS distro, init system, firewall, and kernel capabilities'
+        ['源证书或私钥不存在，无法同步']='Source certificate or private key missing; cannot sync'
+        ['用法: adam [--lang zh|en] [--yes] [--non-interactive] apply <profile.env|--env> [--dry-run]']='Usage: adam [--lang zh|en] [--yes] [--non-interactive] apply <profile.env|--env> [--dry-run]'
+        ['用法: adam certs [list|check|sync]']='Usage: adam certs [list|check|sync]'
+        ['用法: adam ports [list|check <端口/协议>|sync]']='Usage: adam ports [list|check <port/proto>|sync]'
+        ['用法: adam ports check <端口/协议>']='Usage: adam ports check <port/proto>'
+        ['端口仍被其他受管服务使用，保留防火墙规则:']='Port still in use by another managed service; keeping firewall rule:'
+        ['端口冲突：']='Port conflict: '
+        ['端口可用，无冲突:']='Port available, no conflict:'
+        ['系统环境与能力检测']='System Environment & Capabilities'
+        ['统一端口注册表与防火墙同步']='Unified port registry & firewall sync'
+        ['统一证书注册表与状态巡检']='Unified certificate registry & expiry check'
+        ['证书与私钥不匹配，已中止同步以保护运行中的证书']='Certificate/key mismatch; aborted sync to protect active certificate'
+        ['请指定配置档文件或传入 --env']='Please specify a profile file or pass --env'
+        ['运行环境:']='Runtime environment:'
+        ['配置档不存在或为非法符号链接:']='Profile file does not exist or is a symlink:'
+        ['配置档内部端口冲突：Snell 与 Nowhere 不能共用同一端口']='Profile port conflict: Snell and Nowhere cannot share the same port'
+        ['配置档包含不支持的键名:']='Profile contains unsupported key:'
+        ['配置档存在非法行:']='Profile contains invalid line:'
+        ['配置档键值包含禁止的字符:']='Profile value contains forbidden characters:'
+        ['非法 APPLY_LANG（仅支持 zh/en）:']='Invalid APPLY_LANG (expected zh or en):'
+        ['非法 APPLY_NOWHERE_CERT_METHOD:']='Invalid APPLY_NOWHERE_CERT_METHOD:'
+        ['非法 APPLY_NOWHERE_NET:']='Invalid APPLY_NOWHERE_NET:'
+        ['非法 APPLY_NOWHERE_PUBLIC_HOST:']='Invalid APPLY_NOWHERE_PUBLIC_HOST:'
+        ['非法 APPLY_NOWHERE_ROLE:']='Invalid APPLY_NOWHERE_ROLE:'
+        ['非法 APPLY_NOWHERE_TLS_MODE:']='Invalid APPLY_NOWHERE_TLS_MODE:'
+        ['非法 APPLY_SNELL_MODE:']='Invalid APPLY_SNELL_MODE:'
+        ['非法 Nowhere 端口:']='Invalid Nowhere port:'
+        ['非法 Snell 端口:']='Invalid Snell port:'
+        ['预演校验通过（--dry-run 未做任何修改）']='Dry-run validation passed (no changes made)'
     )
     _I18N_INIT=1
 }
@@ -3018,8 +3094,8 @@ ACTION="${1:-menu}"
 if [ "$#" -gt 0 ]; then shift; fi
 ACTION_ARGS=("$@")
 
-# 允许非 root 查看 help / --version；保持行首精确为 [ "$EUID" -ne 0 ] 以兼容全部测试脚本
-[ "$EUID" -ne 0 ] && case "${ACTION:-menu}" in help|-h|--help|--version|-V) : ;; *) error "$(L '请以 root 用户运行此脚本')" ;; esac
+# 允许非 root 查看 help / --version / caps；保持行首精确为 [ "$EUID" -ne 0 ] 以兼容全部测试脚本
+[ "$EUID" -ne 0 ] && case "${ACTION:-menu}" in help|-h|--help|--version|-V|caps) : ;; *) error "$(L '请以 root 用户运行此脚本')" ;; esac
 
 # ── 脚本 v4.0 / v8.8 通用基础设施 ────────────────────────────────
 
@@ -3166,9 +3242,15 @@ apt_install() {
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}"
             ;;
         dnf)
+            case " ${need[*]} " in *" fail2ban "*|*" certbot "*|*" ufw "*|*" qrencode "*)
+                if declare -F svc_ensure_epel >/dev/null 2>&1; then svc_ensure_epel || true; fi ;;
+            esac
             dnf install -y -q "${need[@]}"
             ;;
         yum)
+            case " ${need[*]} " in *" fail2ban "*|*" certbot "*|*" ufw "*|*" qrencode "*)
+                if declare -F svc_ensure_epel >/dev/null 2>&1; then svc_ensure_epel || true; fi ;;
+            esac
             yum install -y -q "${need[@]}"
             ;;
         apk)
@@ -4240,6 +4322,11 @@ fw_list() {
 }
 
 fw_status() {
+    if ! ufw_installed && [ "$(port_reg_backend 2>/dev/null || echo none)" = "firewalld" ]; then
+        firewall-cmd --list-all 2>&1 && return 0
+        warn "$(L '无法读取 firewalld 状态')"
+        return 1
+    fi
     fw_require || return 1
     local out
     if out="$(ufw status verbose 2>&1)" && [ -n "$out" ]; then
@@ -4256,6 +4343,10 @@ fw_status() {
 fw_allow_for_service() {
     local spec def_ans="y"
     if ! ufw_installed; then
+        if [ "$(port_reg_backend 2>/dev/null || echo none)" = "firewalld" ]; then
+            port_reg_allow "$@" && success "$(L 'firewalld 已放行:') $*"
+            return $?
+        fi
         warn "$(L '未安装 ufw，已跳过防火墙配置（可用主菜单「5')) $(L '防火墙」安装）；请确认云厂商安全组已放行:') $*"
         return 0
     fi
@@ -4336,6 +4427,11 @@ fw_menu() {
 }
 
 fw_sync_cmd() {
+    if ! ufw_installed && [ "$(port_reg_backend 2>/dev/null || echo none)" = "firewalld" ]; then
+        port_reg_sync
+        success "$(L '已通过 firewalld 同步 SSH 与受管服务端口')"
+        return $?
+    fi
     fw_require || return 1
     fw_allow_ssh || return 1
     info "$(L '已确认 SSH 端口放行:') $(detect_ssh_ports)"
@@ -6994,6 +7090,1250 @@ maint_menu() {
     done
 }
 
+# ══════════════════════════════════════════════════════════════
+#   v9.0 统一证书注册中心（Unified Cert Registry）
+#   单一 ACME 与 80 端口协调器、原子证书同步、$RENEWED_LINEAGE 作用域 deploy hook
+# ══════════════════════════════════════════════════════════════
+
+CERT_REG_LOCK="${CERT_REG_LOCK:-/run/adam-port80.lock}"
+CERT_REG_SENTINEL="${CERT_REG_SENTINEL:-/run/nowhere-certbot-renewing}"
+CERT_REG_HOOK_DIR="${CERT_REG_HOOK_DIR:-/etc/letsencrypt/renewal-hooks/deploy}"
+_CERT_REG_PAUSED_SVCS=()
+_CERT_REG_LOCK_DIR=""
+
+# cert_reg_acquire_port80 OWNER [WAIT_SEC]：获取全局 TCP 80 ACME 租约，写续期哨兵并协调释放受管服务占用
+cert_reg_acquire_port80() {
+    local owner="${1:-adam}" wait_s="${2:-30}" lock_parent mlock waited=0 holder=""
+    _CERT_REG_PAUSED_SVCS=()
+    lock_parent="$(dirname "$CERT_REG_LOCK")"
+    if [ -w "$lock_parent" ] || [ -w "$CERT_REG_LOCK" ]; then
+        if command -v flock >/dev/null 2>&1; then
+            exec 8> "$CERT_REG_LOCK" 2>/dev/null || true
+            if ! _flock_acquire "$wait_s" 8; then
+                exec 8>&- 2>/dev/null || true
+                warn "$(L '80 端口 ACME 租约正被其他证书任务占用，请稍后重试')"
+                return 1
+            fi
+        else
+            mlock="${CERT_REG_LOCK}.d"
+            while true; do
+                if mkdir "$mlock" 2>/dev/null; then
+                    printf '%s\n' "${BASHPID:-$$}" > "${mlock}/pid" 2>/dev/null || true
+                    _CERT_REG_LOCK_DIR="$mlock"
+                    break
+                fi
+                holder="$(tr -dc '0-9' < "${mlock}/pid" 2>/dev/null || true)"
+                if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+                    rm -rf "$mlock" 2>/dev/null || true
+                    continue
+                fi
+                if [ "$waited" -ge "$wait_s" ]; then
+                    warn "$(L '80 端口 ACME 租约正被其他证书任务占用，请稍后重试')"
+                    return 1
+                fi
+                sleep 1
+                waited=$((waited + 1))
+            done
+        fi
+    fi
+
+    # 写入续期哨兵文件（防保活看门狗在 ACME 期间误拉起被暂停的 80 端口服务）
+    if [ -w "$(dirname "$CERT_REG_SENTINEL")" ] || [ -w "$CERT_REG_SENTINEL" ]; then
+        printf '%s %s\n' "$owner" "$(date +%s 2>/dev/null || echo 0)" > "$CERT_REG_SENTINEL" 2>/dev/null || true
+    fi
+
+    # 若受管服务（nowhere / adam-caddy / adam-xray）正占用 TCP 80，按需暂停并登记以便释放时拉回
+    local svc
+    for svc in nowhere adam-caddy adam-xray; do
+        if tcp_port_conflict 80 "__none__" && svc_control is-active "$svc"; then
+            if [ "$svc" = "nowhere" ] && [ -f "$CONFIG_FILE" ] && grep -qE '^PORT_VALUE="80"|^TCP_PORT_VALUE="80"' "$CONFIG_FILE" 2>/dev/null; then
+                svc_control stop "$svc" >/dev/null 2>&1 || true
+                _CERT_REG_PAUSED_SVCS+=("$svc")
+            elif [ "$svc" = "adam-caddy" ] && caddy_ports 2>/dev/null | grep -qx '80/tcp'; then
+                svc_control stop "$svc" >/dev/null 2>&1 || true
+                _CERT_REG_PAUSED_SVCS+=("$svc")
+            elif [ "$svc" = "adam-xray" ] && xray_ports 2>/dev/null | grep -qx '80/tcp'; then
+                svc_control stop "$svc" >/dev/null 2>&1 || true
+                _CERT_REG_PAUSED_SVCS+=("$svc")
+            fi
+        fi
+    done
+
+    # 若暂停受管服务后仍有第三方进程占着 80 端口，立即归还并报错
+    if tcp_port_conflict 80 "__none__"; then
+        warn "$(L '80 端口仍被其他非受管进程占用，无法执行 HTTP-01 验证')"
+        cert_reg_release_port80
+        return 1
+    fi
+    return 0
+}
+
+# cert_reg_release_port80：归还 TCP 80 租约、清理哨兵并恢复被临时暂停的受管服务
+cert_reg_release_port80() {
+    local svc
+    for svc in "${_CERT_REG_PAUSED_SVCS[@]}"; do
+        [ -n "$svc" ] || continue
+        svc_control start "$svc" >/dev/null 2>&1 || warn "$(L '恢复已暂停的服务失败:') ${svc}"
+    done
+    _CERT_REG_PAUSED_SVCS=()
+    rm -f "$CERT_REG_SENTINEL" 2>/dev/null || true
+    if [ -e /proc/self/fd/8 ]; then
+        exec 8>&- 2>/dev/null || true
+    fi
+    if [ -n "${_CERT_REG_LOCK_DIR:-}" ] && [ -d "$_CERT_REG_LOCK_DIR" ]; then
+        rm -rf "$_CERT_REG_LOCK_DIR" 2>/dev/null || true
+        _CERT_REG_LOCK_DIR=""
+    fi
+    return 0
+}
+
+# cert_reg_sync_copy SRC_CRT SRC_KEY DST_CRT DST_KEY [GROUP]：原子校验并复制证书/私钥（无 0600 降级、错配不破坏旧文件）
+cert_reg_sync_copy() {
+    local src_crt="$1" src_key="$2" dst_crt="$3" dst_key="$4" grp="${5:-root}"
+    local dst_dir tc="" tk=""
+    [ -f "$src_crt" ] && [ -f "$src_key" ] || { warn "$(L '源证书或私钥不存在，无法同步')"; return 1; }
+    if ! cert_key_matches "$src_crt" "$src_key"; then
+        warn "$(L '证书与私钥不匹配，已中止同步以保护运行中的证书')"
+        return 1
+    fi
+    dst_dir="$(dirname "$dst_crt")"
+    if [ "$grp" != "root" ] && ! getent group "$grp" >/dev/null 2>&1; then
+        grp="root"
+    fi
+    install -d -m 750 "$dst_dir" || return 1
+    chown "root:${grp}" "$dst_dir" 2>/dev/null || true
+    if [ "$src_crt" = "$dst_crt" ] && [ "$src_key" = "$dst_key" ]; then
+        chmod 640 "$dst_crt" "$dst_key" 2>/dev/null || true
+        return 0
+    fi
+    if [ -f "$dst_crt" ] && [ -f "$dst_key" ] && cmp -s "$src_crt" "$dst_crt" && cmp -s "$src_key" "$dst_key"; then
+        return 0
+    fi
+    tc="$(umask 077; mktemp "${dst_dir}/.fullchain.XXXXXX")" || return 1
+    tk="$(umask 077; mktemp "${dst_dir}/.privkey.XXXXXX")" || { rm -f "$tc"; return 1; }
+    if ! cp -f "$src_crt" "$tc" || ! cp -f "$src_key" "$tk" \
+        || ! chown "root:${grp}" "$tc" "$tk" 2>/dev/null \
+        || ! chmod 640 "$tc" "$tk" \
+        || ! mv -f "$tc" "$dst_crt" \
+        || ! mv -f "$tk" "$dst_key"; then
+        rm -f "$tc" "$tk"
+        warn "$(L '证书副本同步失败，保持原运行副本不变')"
+        return 1
+    fi
+    return 0
+}
+
+# cert_reg_install_hook SERVICE_ID DOMAIN SRC_CRT SRC_KEY DST_CRT DST_KEY UNIT [GROUP]
+# 安装 $RENEWED_LINEAGE 作用域的原子 deploy hook（支持多域名互不干扰、失败不破坏目标）
+cert_reg_install_hook() {
+    local sid="$1" domain="$2" src_crt="$3" src_key="$4" dst_crt="$5" dst_key="$6" unit="$7" grp="${8:-root}"
+    local hook_path tmp_h
+    [[ "$sid" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+    install -d -m 755 "$CERT_REG_HOOK_DIR" || return 1
+    hook_path="${CERT_REG_HOOK_DIR}/adam-sync-${sid}.sh"
+    tmp_h="$(umask 077; mktemp "${CERT_REG_HOOK_DIR}/.adam-sync-${sid}.XXXXXX")" || return 1
+    cat > "$tmp_h" << HOOKEOF
+#!/usr/bin/env bash
+set -euo pipefail
+# Managed by Adam Unified Cert Registry (service=${sid}, domain=${domain})
+TARGET_DOM="${domain}"
+SRC_CRT="${src_crt}"
+SRC_KEY="${src_key}"
+DST_CRT="${dst_crt}"
+DST_KEY="${dst_key}"
+UNIT="${unit}"
+GRP="${grp}"
+
+if [ -n "\${RENEWED_LINEAGE:-}" ] && [ "\${RENEWED_LINEAGE%/}" != "/etc/letsencrypt/live/\${TARGET_DOM}" ]; then
+    exit 0
+fi
+[ -f "\$SRC_CRT" ] && [ -f "\$SRC_KEY" ] || exit 1
+_p1="\$(openssl x509 -in "\$SRC_CRT" -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform PEM 2>/dev/null || true)"
+_p2="\$(openssl pkey -in "\$SRC_KEY" -pubout -outform PEM 2>/dev/null || true)"
+if [ -z "\$_p1" ] || [ "\$_p1" != "\$_p2" ]; then
+    echo "adam cert-hook (\${UNIT}): cert/key mismatch, aborting" >&2
+    exit 1
+fi
+_dir="\$(dirname "\$DST_CRT")"
+if [ "\$GRP" != "root" ] && ! getent group "\$GRP" >/dev/null 2>&1; then _grp="root"; else _grp="\$GRP"; fi
+install -d -m 750 "\$_dir"
+_tc="\$(umask 077; mktemp "\${_dir}/.fullchain.XXXXXX")"
+_tk="\$(umask 077; mktemp "\${_dir}/.privkey.XXXXXX")"
+cp -f "\$SRC_CRT" "\$_tc" && cp -f "\$SRC_KEY" "\$_tk"
+chown "root:\${_grp}" "\$_tc" "\$_tk" 2>/dev/null || true
+chmod 640 "\$_tc" "\$_tk"
+mv -f "\$_tc" "\$DST_CRT"
+mv -f "\$_tk" "\$DST_KEY"
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl restart "\$UNIT" 2>/dev/null || true
+elif command -v rc-service >/dev/null 2>&1; then
+    rc-service "\$UNIT" restart 2>/dev/null || true
+fi
+HOOKEOF
+    chmod 700 "$tmp_h"
+    mv -f "$tmp_h" "$hook_path"
+    return 0
+}
+
+# cert_reg_issue OWNER METHOD DOMAIN EMAIL [DST_CRT] [DST_KEY] [UNIT] [GROUP]
+# 统一 ACME 签发协调器：支持 letsencrypt-http / cloudflare-dns / letsencrypt-dns（自动处理 80 端口租约、--cert-name、acme.sh exit 2 与 --ecc）
+cert_reg_issue() {
+    local owner="$1" method="$2" domain="$3" email="$4"
+    local dst_crt="${5:-}" dst_key="${6:-}" unit="${7:-}" grp="${8:-root}"
+    local src_crt="" src_key="" acme_rc=0 ecc_flag=""
+    is_valid_domain "$domain" || { warn "$(L '域名格式不正确:') ${domain}"; return 1; }
+    case "$method" in
+        letsencrypt-http)
+            cert_reg_acquire_port80 "$owner" || return 1
+            local rc=0
+            certbot certonly --standalone --non-interactive --agree-tos \
+                --email "$email" --cert-name "$domain" -d "$domain" \
+                --preferred-challenges http || rc=$?
+            cert_reg_release_port80
+            [ "$rc" -eq 0 ] || return "$rc"
+            src_crt="/etc/letsencrypt/live/${domain}/fullchain.pem"
+            src_key="/etc/letsencrypt/live/${domain}/privkey.pem"
+            ;;
+        cloudflare-dns)
+            certbot certonly --dns-cloudflare --dns-cloudflare-credentials /etc/cloudflare/credentials.ini \
+                --dns-cloudflare-propagation-seconds 30 --non-interactive --agree-tos \
+                --email "$email" --cert-name "$domain" -d "$domain" || return 1
+            src_crt="/etc/letsencrypt/live/${domain}/fullchain.pem"
+            src_key="/etc/letsencrypt/live/${domain}/privkey.pem"
+            ;;
+        letsencrypt-dns)
+            [ -x "${ACME_HOME}/acme.sh" ] || { warn "$(L '未找到 acme.sh，请先安装')"; return 1; }
+            [ -d "${ACME_HOME}/${domain}_ecc" ] && ecc_flag="--ecc"
+            "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --renew -d "$domain" ${ecc_flag:+$ecc_flag} || acme_rc=$?
+            if [ "$acme_rc" -ne 0 ] && [ "$acme_rc" -ne 2 ]; then
+                return "$acme_rc"
+            fi
+            [ -d "${ACME_HOME}/${domain}_ecc" ] && ecc_flag="--ecc"
+            if [ -n "$dst_crt" ] && [ -n "$dst_key" ]; then
+                install -d -m 750 "$(dirname "$dst_crt")"
+                "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --install-cert -d "$domain" ${ecc_flag:+$ecc_flag} \
+                    --fullchain-file "$dst_crt" --key-file "$dst_key" || return 1
+                src_crt="$dst_crt"
+                src_key="$dst_key"
+            fi
+            ;;
+        *)
+            warn "$(L '不支持的证书签发方式:') ${method}"
+            return 1
+            ;;
+    esac
+    if [ -n "$src_crt" ] && [ -n "$src_key" ] && [ -n "$dst_crt" ] && [ -n "$dst_key" ]; then
+        cert_reg_sync_copy "$src_crt" "$src_key" "$dst_crt" "$dst_key" "$grp" || return 1
+        if [ "$method" != "letsencrypt-dns" ] && [ -n "$unit" ]; then
+            cert_reg_install_hook "$owner" "$domain" "$src_crt" "$src_key" "$dst_crt" "$dst_key" "$unit" "$grp" || return 1
+        fi
+    fi
+    return 0
+}
+
+# cert_reg_list_all：列出所有受管组件的证书登记表（格式：service|domain|method|src|runtime|days|sync）
+cert_reg_list_all() {
+    local days sync_st tag cfile dom
+    # 1) Nowhere Portal (tls=2)
+    if [ "$(current_role)" = "portal" ] && [ -f "$CONFIG_FILE" ]; then
+        (
+            load_saved_config 2>/dev/null || exit 0
+            [ "${TLS_MODE:-}" = "2" ] || exit 0
+            local rt="${CRT_RUNTIME:-$CRT}"
+            days="$(cert_expiry_days "$rt" 2>/dev/null || echo "missing")"
+            sync_st="ok"
+            if [ ! -f "$rt" ]; then
+                sync_st="runtime-missing"
+            elif [ -n "${CRT:-}" ] && [ "$CRT" != "$rt" ] && [ -f "$CRT" ] && ! cmp -s "$CRT" "$rt"; then
+                sync_st="drift"
+            fi
+            printf 'nowhere|%s|%s|%s|%s|%s|%s\n' "${DOMAIN:-unknown}" "${CERT_METHOD:-manual}" "${CRT:-}" "$rt" "$days" "$sync_st"
+        ) || true
+    fi
+    # 2) Xray TLS / CDN nodes
+    if [ -d "$XRAY_NODE_DIR" ]; then
+        while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            (
+                xray_node_load "$tag" 2>/dev/null || exit 0
+                if [ "$N_TYPE" = "xhttp-tls" ] || { [ "$N_TYPE" = "xhttp-cdn" ] && [ "${N_ORIGIN:-tls}" != "plain" ]; }; then
+                    local rt="${XRAY_CERT_DIR}/${tag}/fullchain.pem"
+                    days="$(cert_expiry_days "$rt" 2>/dev/null || echo "missing")"
+                    sync_st="ok"
+                    if [ ! -f "$rt" ]; then
+                        sync_st="runtime-missing"
+                    elif [ -n "${N_CERT_SRC:-}" ] && [ -f "$N_CERT_SRC" ] && ! cmp -s "$N_CERT_SRC" "$rt"; then
+                        sync_st="drift"
+                    fi
+                    printf 'xray:%s|%s|%s|%s|%s|%s|%s\n' "$tag" "${N_DOMAIN:-unknown}" "${N_CERT_SRC:+acme}" "${N_CERT_SRC:-self-signed}" "$rt" "$days" "$sync_st"
+                fi
+            ) || true
+        done < <(xray_node_tags 2>/dev/null || true)
+    fi
+    # 3) Caddy certificates
+    if [ -d "${CADDY_DATA_DIR}/certificates" ]; then
+        while IFS= read -r cfile; do
+            [ -f "$cfile" ] || continue
+            dom="$(basename "$(dirname "$cfile")")"
+            days="$(cert_expiry_days "$cfile" 2>/dev/null || echo "missing")"
+            printf 'caddy|%s|auto-https|%s|%s|%s|ok\n' "$dom" "$cfile" "$cfile" "$days"
+        done < <(find "${CADDY_DATA_DIR}/certificates" -type f -name '*.crt' 2>/dev/null | sort || true)
+    fi
+    return 0
+}
+
+# cert_reg_check_expiry [WARN_DAYS]：统一巡检全部登记证书的剩余有效期与副本一致性（有告警返回 1）
+cert_reg_check_expiry() {
+    local warn_days="${1:-14}" rc=0 svc dom method src rt days sync_st
+    while IFS='|' read -r svc dom method src rt days sync_st; do
+        [ -n "$svc" ] || continue
+        if [ "$sync_st" = "runtime-missing" ]; then
+            warn "[${svc}] ${dom}: $(L '运行副本证书缺失:') ${rt}"
+            rc=1
+        elif [ "$sync_st" = "drift" ]; then
+            warn "[${svc}] ${dom}: $(L '运行副本与源证书不一致，请检查同步:') ${rt}"
+            rc=1
+        fi
+        if [[ "$days" =~ ^-?[0-9]+$ ]] && [ "$days" -lt "$warn_days" ]; then
+            warn "[${svc}] ${dom}: $(L '证书仅剩') ${days} $(L '天') (${rt})"
+            rc=1
+        elif ! [[ "$days" =~ ^-?[0-9]+$ ]]; then
+            warn "[${svc}] ${dom}: $(L '无法读取证书有效期') (${rt})"
+            rc=1
+        fi
+    done < <(cert_reg_list_all)
+    return "$rc"
+}
+
+cert_reg_cli() {
+    local sub="${1:-list}"
+    case "$sub" in
+        list)
+            local rows
+            rows="$(cert_reg_list_all)"
+            if [ -z "$rows" ]; then
+                info "$(L '当前没有已登记的受管 TLS 证书')"
+                return 0
+            fi
+            printf '%-18s %-26s %-16s %-8s %s\n' "SERVICE" "DOMAIN" "METHOD" "DAYS" "SYNC"
+            while IFS='|' read -r svc dom method _src _rt days sync_st; do
+                printf '%-18s %-26s %-16s %-8s %s\n' "$svc" "$dom" "${method:-manual}" "$days" "$sync_st"
+            done <<< "$rows"
+            ;;
+        check)
+            if cert_reg_check_expiry "${2:-14}"; then
+                success "$(L '全部受管 TLS 证书状态正常')"
+            else
+                return 1
+            fi
+            ;;
+        sync)
+            nowhere_sync_cert_copy || true
+            if [ -x "$XRAY_BIN" ]; then xray_sync_certs || true; fi
+            success "$(L '已完成受管证书同步检查')"
+            ;;
+        *)
+            warn "$(L '用法: adam certs [list|check|sync]')"
+            return 1
+            ;;
+    esac
+}
+# ══════════════════════════════════════════════════════════════
+#   v9.0 统一服务生命周期管理器与多发行版能力检测（Unified Service Lifecycle）
+#   systemd / OpenRC / 非 init 容器统一抽象、最小沙箱模板、原子升级与回滚、EPEL 引导
+# ══════════════════════════════════════════════════════════════
+
+SVC_SYSTEMD_DIR="${SVC_SYSTEMD_DIR:-/etc/systemd/system}"
+SVC_OPENRC_DIR="${SVC_OPENRC_DIR:-/etc/init.d}"
+SVC_OS_RELEASE_FILE="${SVC_OS_RELEASE_FILE:-/etc/os-release}"
+SVC_INIT_OVERRIDE="${SVC_INIT_OVERRIDE:-}"
+
+# svc_distro_family：检测发行版家族（debian / rhel / alpine / unknown）
+svc_distro_family() {
+    local id="" id_like=""
+    if [ -r "$SVC_OS_RELEASE_FILE" ]; then
+        id="$(awk -F= '/^ID=/{v=$2; gsub(/"|\x27/,"",v); print tolower(v); exit}' "$SVC_OS_RELEASE_FILE" 2>/dev/null || true)"
+        id_like="$(awk -F= '/^ID_LIKE=/{v=$2; gsub(/"|\x27/,"",v); print tolower(v); exit}' "$SVC_OS_RELEASE_FILE" 2>/dev/null || true)"
+    fi
+    case "$id" in
+        debian|ubuntu|kali|raspbian|linuxmint) printf 'debian'; return 0 ;;
+        rhel|centos|rocky|almalinux|fedora|ol|amzn) printf 'rhel'; return 0 ;;
+        alpine) printf 'alpine'; return 0 ;;
+    esac
+    case " ${id_like} " in
+        *" debian "*|*" ubuntu "*) printf 'debian'; return 0 ;;
+        *" rhel "*|*" fedora "*|*" centos "*) printf 'rhel'; return 0 ;;
+        *" alpine "*) printf 'alpine'; return 0 ;;
+    esac
+    if [ -f /etc/alpine-release ]; then printf 'alpine'; return 0; fi
+    printf 'unknown'
+}
+
+# svc_init_backend：检测当前 init 后端（systemd / openrc / none）
+svc_init_backend() {
+    if [ -n "${SVC_INIT_OVERRIDE:-}" ]; then
+        printf '%s' "$SVC_INIT_OVERRIDE"
+        return 0
+    fi
+    if _systemd_available; then
+        printf 'systemd'
+    elif command -v rc-service >/dev/null 2>&1 && { [ -d /run/openrc ] || [ -x /sbin/openrc-run ]; }; then
+        printf 'openrc'
+    else
+        printf 'none'
+    fi
+}
+
+# svc_virt_type：安全检测虚拟化 / 容器环境（绝不因缺少 systemd-detect-virt 触发 set -e）
+svc_virt_type() {
+    local v=""
+    if command -v systemd-detect-virt >/dev/null 2>&1; then
+        v="$(systemd-detect-virt 2>/dev/null || true)"
+    fi
+    if [ -z "$v" ] || [ "$v" = "none" ]; then
+        if [ -f /.dockerenv ]; then
+            v="docker"
+        elif [ -f /run/.containerenv ]; then
+            v="podman"
+        elif grep -qaE 'docker|lxc|kubepods|containerd' /proc/1/cgroup 2>/dev/null; then
+            v="container"
+        else
+            v="none"
+        fi
+    fi
+    printf '%s' "$v"
+}
+
+# svc_detect_capabilities：输出当前系统完整能力矩阵（key=value 格式，便于人工检查与脚本判断）
+svc_detect_capabilities() {
+    local fam init pkg fw virt cron_cap="none" xanmod_cap="no" rsv_cap="no" epel_cap="n/a"
+    fam="$(svc_distro_family)"
+    init="$(svc_init_backend)"
+    pkg="$(_pkg_mgr)"
+    fw="$(port_reg_backend 2>/dev/null || echo none)"
+    virt="$(svc_virt_type)"
+    if [ "$init" = "systemd" ]; then
+        cron_cap="systemd-timer"
+    elif [ -d /etc/cron.d ] || command -v crond >/dev/null 2>&1 || command -v crontab >/dev/null 2>&1; then
+        cron_cap="cron"
+    fi
+    if [ "$fam" = "debian" ] && [ "$(uname -m)" = "x86_64" ]; then
+        case "$virt" in
+            docker|podman|lxc|lxc-libvirt|openvz|systemd-nspawn|wsl|container) xanmod_cap="no" ;;
+            *) xanmod_cap="yes" ;;
+        esac
+    fi
+    if [ -w /proc/sys/net/ipv4/ip_local_reserved_ports ]; then rsv_cap="yes"; fi
+    if [ "$fam" = "rhel" ]; then
+        if rpm -q epel-release >/dev/null 2>&1; then epel_cap="installed"; else epel_cap="available"; fi
+    fi
+    printf 'distro=%s\n' "$fam"
+    printf 'pkg_mgr=%s\n' "${pkg:-none}"
+    printf 'init=%s\n' "$init"
+    printf 'firewall=%s\n' "$fw"
+    printf 'scheduler=%s\n' "$cron_cap"
+    printf 'virt=%s\n' "$virt"
+    printf 'xanmod=%s\n' "$xanmod_cap"
+    printf 'epel=%s\n' "$epel_cap"
+    printf 'ip_local_reserved_ports=%s\n' "$rsv_cap"
+}
+
+# svc_require_capability CAP：显式能力门控，不支持时输出清晰原因并返回 1（防止 set -e 中途崩溃）
+svc_require_capability() {
+    local cap="$1" fam init virt
+    fam="$(svc_distro_family)"
+    init="$(svc_init_backend)"
+    virt="$(svc_virt_type)"
+    case "$cap" in
+        xanmod)
+            if [ "$(uname -m)" != "x86_64" ]; then
+                warn "$(L '当前架构不支持 XanMod 内核（仅限 x86_64）:') $(uname -m)"
+                return 1
+            fi
+            case "$virt" in
+                docker|podman|lxc|lxc-libvirt|openvz|systemd-nspawn|wsl|container)
+                    warn "$(L '容器虚拟化环境不支持更换内核:') ${virt}"
+                    return 1 ;;
+            esac
+            if [ "$fam" != "debian" ]; then
+                warn "$(L 'XanMod 内核仅支持 Debian / Ubuntu 发行版（当前:') ${fam})"
+                return 1
+            fi
+            return 0
+            ;;
+        init)
+            if [ "$init" = "none" ]; then
+                warn "$(L '当前为无 init 容器环境（无 systemd/OpenRC），仅生成配置文件，不启动守护进程')"
+                return 1
+            fi
+            return 0
+            ;;
+        kernel_tuning)
+            if [ ! -w /proc/sys/net/ipv4/ip_local_reserved_ports ]; then
+                warn "$(L '内核参数 /proc/sys 为只读（容器或受限环境），跳过 sysctl 调优')"
+                return 1
+            fi
+            return 0
+            ;;
+        firewall)
+            if [ "$(port_reg_backend 2>/dev/null || echo none)" = "none" ]; then
+                warn "$(L '未检测到受支持的防火墙后端（ufw / firewalld / nft）')"
+                return 1
+            fi
+            return 0
+            ;;
+        *)
+            return 0
+            ;;
+    esac
+}
+
+# svc_ensure_epel：RHEL/Rocky/Alma/CentOS 下按需启用 EPEL 仓库（供 fail2ban / certbot / qrencode 等包使用）
+svc_ensure_epel() {
+    local fam mgr
+    fam="$(svc_distro_family)"
+    [ "$fam" = "rhel" ] || return 0
+    mgr="$(_pkg_mgr)"
+    case "$mgr" in dnf|yum) ;; *) return 0 ;; esac
+    if rpm -q epel-release >/dev/null 2>&1; then
+        return 0
+    fi
+    info "$(L '检测到 RHEL 系列发行版，正在安装 epel-release 软件源...')"
+    if [ "$mgr" = "dnf" ]; then
+        dnf install -y -q epel-release >/dev/null 2>&1 || { warn "$(L '安装 epel-release 失败，部分扩展包可能不可用')"; return 1; }
+    else
+        yum install -y -q epel-release >/dev/null 2>&1 || { warn "$(L '安装 epel-release 失败，部分扩展包可能不可用')"; return 1; }
+    fi
+    return 0
+}
+
+# svc_sandbox_profile [strict|net_bind]：输出统一最小权限 systemd 沙箱配置块
+svc_sandbox_profile() {
+    local level="${1:-strict}"
+    cat << 'SBOXEOF'
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SBOXEOF
+    if [ "$level" = "net_bind" ]; then
+        printf 'AmbientCapabilities=CAP_NET_BIND_SERVICE\n'
+        printf 'CapabilityBoundingSet=CAP_NET_BIND_SERVICE\n'
+    else
+        printf 'CapabilityBoundingSet=\n'
+    fi
+}
+
+# svc_install_unit NAME DESC EXEC_START USER GROUP RW_PATHS [SANDBOX_LEVEL] [ENV_FILE]
+# 按检测到的 init 后端生成 systemd unit / OpenRC /etc/init.d/<name> 脚本 / 容器运行清单
+svc_install_unit() {
+    local name="$1" desc="$2" exec_start="$3" user="${4:-root}" group="${5:-root}"
+    local rw_paths="${6:-}" sandbox="${7:-strict}" env_file="${8:-}"
+    local backend target tmp_u bin_cmd bin_args
+    [[ "$name" =~ ^[A-Za-z0-9@._-]+$ ]] || return 1
+    backend="$(svc_init_backend)"
+    case "$backend" in
+        systemd)
+            install -d -m 755 "$SVC_SYSTEMD_DIR" || return 1
+            target="${SVC_SYSTEMD_DIR}/${name}.service"
+            tmp_u="$(mktemp "${SVC_SYSTEMD_DIR}/.${name}.service.XXXXXX")" || return 1
+            {
+                printf '[Unit]\n'
+                printf 'Description=%s\n' "$desc"
+                printf 'After=network-online.target\n'
+                printf 'Wants=network-online.target\n\n'
+                printf '[Service]\n'
+                printf 'Type=simple\n'
+                printf 'User=%s\n' "$user"
+                printf 'Group=%s\n' "$group"
+                [ -n "$env_file" ] && printf 'EnvironmentFile=-%s\n' "$env_file"
+                printf 'ExecStart=%s\n' "$exec_start"
+                printf 'Restart=always\n'
+                printf 'RestartSec=3\n'
+                printf 'LimitNOFILE=1048576\n'
+                svc_sandbox_profile "$sandbox"
+                [ -n "$rw_paths" ] && printf 'ReadWritePaths=%s\n' "$rw_paths"
+                printf '\n[Install]\n'
+                printf 'WantedBy=multi-user.target\n'
+            } > "$tmp_u"
+            chmod 644 "$tmp_u"
+            mv -f "$tmp_u" "$target"
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            ;;
+        openrc)
+            install -d -m 755 "$SVC_OPENRC_DIR" || return 1
+            target="${SVC_OPENRC_DIR}/${name}"
+            bin_cmd="${exec_start%% *}"
+            bin_args="${exec_start#"$bin_cmd"}"
+            bin_args="${bin_args# }"
+            tmp_u="$(mktemp "${SVC_OPENRC_DIR}/.${name}.XXXXXX")" || return 1
+            cat > "$tmp_u" << ORCEOF
+#!/sbin/openrc-run
+# Managed by Adam Unified Service Lifecycle Manager
+name="${name}"
+description="${desc}"
+command="${bin_cmd}"
+command_args="${bin_args}"
+command_user="${user}:${group}"
+command_background="yes"
+pidfile="/run/${name}.pid"
+
+depend() {
+    need net
+    after firewall
+}
+ORCEOF
+            chmod 755 "$tmp_u"
+            mv -f "$tmp_u" "$target"
+            ;;
+        none)
+            local mdir="${MAINT_DIR}/services"
+            install -d -m 750 "$mdir" || return 1
+            target="${mdir}/${name}.env"
+            tmp_u="$(umask 077; mktemp "${mdir}/.${name}.XXXXXX")" || return 1
+            {
+                printf 'SVC_NAME="%s"\n' "$(dq_escape "$name")"
+                printf 'SVC_DESC="%s"\n' "$(dq_escape "$desc")"
+                printf 'SVC_USER="%s"\n' "$(dq_escape "$user")"
+                printf 'SVC_EXEC="%s"\n' "$(dq_escape "$exec_start")"
+            } > "$tmp_u"
+            chmod 640 "$tmp_u"
+            mv -f "$tmp_u" "$target"
+            ;;
+    esac
+    return 0
+}
+
+# svc_control ACTION NAME：跨 systemd / OpenRC / 容器统一控制服务生命周期
+svc_control() {
+    local action="$1" name="$2" backend
+    backend="$(svc_init_backend)"
+    case "$backend" in
+        systemd)
+            case "$action" in
+                is-active)    systemctl is-active --quiet "$name" 2>/dev/null ;;
+                is-enabled)   systemctl is-enabled --quiet "$name" 2>/dev/null ;;
+                enable)       systemctl enable "$name" >/dev/null 2>&1 ;;
+                disable)      systemctl disable --now "$name" >/dev/null 2>&1 ;;
+                start)        systemctl start "$name" >/dev/null 2>&1 ;;
+                stop)         systemctl stop "$name" >/dev/null 2>&1 ;;
+                restart)      systemctl restart "$name" >/dev/null 2>&1 ;;
+                reload)       systemctl reload "$name" >/dev/null 2>&1 || systemctl restart "$name" >/dev/null 2>&1 ;;
+                reset-failed) systemctl reset-failed "$name" >/dev/null 2>&1 || true ;;
+                *)            return 1 ;;
+            esac
+            ;;
+        openrc)
+            case "$action" in
+                is-active)    rc-service "$name" status >/dev/null 2>&1 ;;
+                is-enabled)   rc-update show default 2>/dev/null | awk '{print $1}' | grep -qx "$name" ;;
+                enable)       rc-update add "$name" default >/dev/null 2>&1 ;;
+                disable)      rc-service "$name" stop >/dev/null 2>&1 || true; rc-update del "$name" default >/dev/null 2>&1 ;;
+                start)        rc-service "$name" start >/dev/null 2>&1 ;;
+                stop)         rc-service "$name" stop >/dev/null 2>&1 ;;
+                restart)      rc-service "$name" restart >/dev/null 2>&1 ;;
+                reload)       rc-service "$name" reload >/dev/null 2>&1 || rc-service "$name" restart >/dev/null 2>&1 ;;
+                reset-failed) rc-service "$name" zap >/dev/null 2>&1 || true ;;
+                *)            return 1 ;;
+            esac
+            ;;
+        none)
+            case "$action" in
+                is-active|is-enabled) return 1 ;;
+                reset-failed|stop|disable) return 0 ;;
+                *)
+                    warn "$(L '无 init 环境无法执行服务控制:') ${action} ${name}"
+                    return 0
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+# svc_wait_healthy NAME CHECK_FN [TIMEOUT_SEC]：带超时的统一健康探针等待
+svc_wait_healthy() {
+    local name="$1" check_fn="$2" timeout_s="${3:-8}" i=0
+    while [ "$i" -lt "$timeout_s" ]; do
+        if "$check_fn" "$name" >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    "$check_fn" "$name" >/dev/null 2>&1
+}
+
+# svc_rollback_binary NAME TARGET_BIN BACKUP_BIN HEALTH_FN [TIMEOUT_SEC]：原子回滚二进制并重启校验
+svc_rollback_binary() {
+    local name="$1" target_bin="$2" backup_bin="$3" health_fn="$4" timeout_s="${5:-6}"
+    [ -x "$backup_bin" ] || { warn "$(L '找不到备份二进制，无法回滚:') ${backup_bin}"; return 1; }
+    install -m 755 "$backup_bin" "${target_bin}.rb.tmp" && mv -f "${target_bin}.rb.tmp" "$target_bin" || return 1
+    svc_control reset-failed "$name" || true
+    svc_control restart "$name" || true
+    if svc_wait_healthy "$name" "$health_fn" "$timeout_s"; then
+        warn "$(L '已自动回滚到上一版本并恢复健康:') ${name}"
+        return 0
+    fi
+    warn "$(L '回滚后服务仍未通过健康检查:') ${name}"
+    return 1
+}
+
+# svc_upgrade_binary NAME TARGET_BIN NEW_BIN BACKUP_BIN HEALTH_FN [TIMEOUT_SEC]
+# 统一原子升级原语：备份旧版 → 原子替换 → 重启 → 健康探测 → 失败自动回滚
+svc_upgrade_binary() {
+    local name="$1" target_bin="$2" new_bin="$3" backup_bin="$4" health_fn="$5" timeout_s="${6:-8}"
+    local had_prev=0
+    [ -x "$new_bin" ] || { warn "$(L '新版本二进制不可执行:') ${new_bin}"; return 1; }
+    if [ -x "$target_bin" ]; then
+        install -m 755 "$target_bin" "${backup_bin}.tmp" && mv -f "${backup_bin}.tmp" "$backup_bin" || return 1
+        had_prev=1
+    fi
+    if ! install -m 755 "$new_bin" "${target_bin}.new.tmp" || ! mv -f "${target_bin}.new.tmp" "$target_bin"; then
+        rm -f "${target_bin}.new.tmp"
+        return 1
+    fi
+    svc_control reset-failed "$name" || true
+    svc_control restart "$name" || true
+    if svc_wait_healthy "$name" "$health_fn" "$timeout_s"; then
+        return 0
+    fi
+    warn "$(L '新版本启动后未通过健康检查，正在回滚:') ${name}"
+    if [ "$had_prev" = "1" ]; then
+        svc_rollback_binary "$name" "$target_bin" "$backup_bin" "$health_fn" "$timeout_s" || true
+    fi
+    return 1
+}
+
+svc_caps_cli() {
+    step "$(L '系统环境与能力检测')"
+    divider
+    svc_detect_capabilities
+}
+# ══════════════════════════════════════════════════════════════
+#   v9.0 统一端口注册表（Unified Port Registry）
+#   TCP/UDP 端口保留单一真相源、冲突检测、UFW / firewalld 同步与内核保留端口联动
+# ══════════════════════════════════════════════════════════════
+
+PORT_REG_FW_BACKEND="${PORT_REG_FW_BACKEND:-}"
+
+# port_reg_backend：自动识别当前防火墙后端（ufw / firewalld / nft / none）
+port_reg_backend() {
+    if [ -n "${PORT_REG_FW_BACKEND:-}" ]; then
+        printf '%s' "$PORT_REG_FW_BACKEND"
+        return 0
+    fi
+    if command -v ufw >/dev/null 2>&1; then
+        printf 'ufw'
+    elif command -v firewall-cmd >/dev/null 2>&1; then
+        printf 'firewalld'
+    elif command -v nft >/dev/null 2>&1; then
+        printf 'nft'
+    else
+        printf 'none'
+    fi
+}
+
+# port_reg_list_all：统一端口单一真相源，输出 "<service> <port>/<proto>"（已去重排序）
+port_reg_list_all() {
+    local p spec
+    {
+        # 1) SSH
+        while IFS= read -r p || [ -n "$p" ]; do
+            [[ "$p" =~ ^[0-9]+$ ]] && printf 'ssh %s/tcp\n' "$p"
+        done < <(detect_ssh_ports | tr ' ' '\n')
+
+        # 2) Nowhere
+        if [ -x "$BIN_PATH" ] || [ -f "$SERVICE_FILE" ]; then
+            while IFS= read -r spec; do
+                [ -n "$spec" ] && printf 'nowhere %s\n' "$spec"
+            done < <(nowhere_ports 2>/dev/null || true)
+        fi
+
+        # 3) Snell
+        if [ -x "$SNELL_BIN" ] || [ -f "$SNELL_SERVICE" ]; then
+            while IFS= read -r p; do
+                [[ "$p" =~ ^[0-9]+$ ]] && printf 'snell %s/tcp\n' "$p"
+            done < <(snell_all_ports 2>/dev/null || true)
+        fi
+
+        # 4) Xray (nodes + forwards + HTTP-01 80)
+        if [ -x "$XRAY_BIN" ] || [ -f "$XRAY_SERVICE" ]; then
+            while IFS= read -r spec; do
+                [ -n "$spec" ] && printf 'xray %s\n' "$spec"
+            done < <(xray_ports 2>/dev/null || true)
+            if xray_needs_port80 2>/dev/null; then
+                printf 'xray 80/tcp\n'
+            fi
+        fi
+
+        # 5) Realm
+        if realm_installed || [ -f "$REALM_SERVICE" ]; then
+            while IFS= read -r spec; do
+                [ -n "$spec" ] && printf 'realm %s\n' "$spec"
+            done < <(realm_ports 2>/dev/null || true)
+        fi
+
+        # 6) Caddy
+        if caddy_installed || [ -f "$CADDY_SERVICE" ]; then
+            while IFS= read -r spec; do
+                [ -n "$spec" ] && printf 'caddy %s\n' "$spec"
+            done < <(caddy_ports 2>/dev/null || true)
+        fi
+    } | sort -u
+}
+
+# port_reg_check_conflict PORT PROTO [EXCLUDE_SERVICE]
+# 返回 0 表示存在冲突（并输出冲突说明），返回 1 表示端口空闲无冲突
+port_reg_check_conflict() {
+    local port="$1" proto="${2:-tcp}" exclude="${3:-}" svc spec owner=""
+    [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || return 0
+    while IFS=' ' read -r svc spec; do
+        [ -n "$svc" ] || continue
+        [ "$svc" = "$exclude" ] && continue
+        if [ "$spec" = "${port}/${proto}" ]; then
+            owner="$svc"
+            break
+        fi
+    done < <(port_reg_list_all)
+    if [ -n "$owner" ]; then
+        warn "$(L '端口冲突：')${port}/${proto} $(L '已被受管服务占用:') ${owner}"
+        return 0
+    fi
+    if [ "$proto" = "tcp" ] && tcp_port_conflict "$port" "${exclude:-__none__}"; then
+        warn "$(L '端口冲突：')${port}/tcp $(L '当前已被系统其他进程监听')"
+        return 0
+    fi
+    if [ "$proto" = "udp" ] && [ -z "$exclude" ] && udp_listening "$port"; then
+        warn "$(L '端口冲突：')${port}/udp $(L '当前已被系统其他进程监听')"
+        return 0
+    fi
+    return 1
+}
+
+# port_reg_allow_ssh：在目标防火墙后端放行全部已检测的 SSH 端口（失败中止以防锁死 SSH）
+port_reg_allow_ssh() {
+    local backend p ok=0 total=0
+    backend="$(port_reg_backend)"
+    case "$backend" in
+        ufw)
+            fw_allow_ssh
+            return $?
+            ;;
+        firewalld)
+            while IFS= read -r p || [ -n "$p" ]; do
+                [[ "$p" =~ ^[0-9]+$ ]] || continue
+                total=$((total + 1))
+                if firewall-cmd --permanent --add-port="${p}/tcp" >/dev/null 2>&1; then
+                    ok=$((ok + 1))
+                else
+                    warn "$(L 'firewalld 放行 SSH 端口失败:') ${p}/tcp"
+                fi
+            done < <(detect_ssh_ports | tr ' ' '\n')
+            if [ "$total" -eq 0 ] || [ "$ok" -eq 0 ]; then
+                warn "$(L '未能成功放行任何 SSH 端口，已中止防火墙操作以避免锁死 SSH')"
+                return 1
+            fi
+            firewall-cmd --reload >/dev/null 2>&1 || true
+            return 0
+            ;;
+        *)
+            return 0
+            ;;
+    esac
+}
+
+# port_reg_allow SPEC...：跨 UFW / firewalld 放行端口规格（先确保 SSH 放行）
+port_reg_allow() {
+    local backend spec rc=0
+    backend="$(port_reg_backend)"
+    case "$backend" in
+        ufw)
+            fw_allow_ssh || return 1
+            for spec in "$@"; do
+                [ -n "$spec" ] || continue
+                ufw allow "$spec" >/dev/null 2>&1 || { warn "$(L '放行失败:') ${spec}"; rc=1; }
+            done
+            return "$rc"
+            ;;
+        firewalld)
+            port_reg_allow_ssh || return 1
+            for spec in "$@"; do
+                [ -n "$spec" ] || continue
+                firewall-cmd --permanent --add-port="$spec" >/dev/null 2>&1 || { warn "$(L 'firewalld 放行失败:') ${spec}"; rc=1; }
+            done
+            firewall-cmd --reload >/dev/null 2>&1 || true
+            return "$rc"
+            ;;
+        none|nft)
+            warn "$(L '未安装 ufw 或 firewalld，已跳过自动防火墙放行，请手动放行:') $*"
+            return 0
+            ;;
+    esac
+}
+
+# port_reg_deny SPEC [EXCLUDE_SERVICE]：保护 SSH 与其他受管服务仍在使用中的端口，安全撤回放行
+port_reg_deny() {
+    local spec="$1" exclude="${2:-}" p proto backend svc s
+    p="${spec%%/*}"
+    proto="${spec#*/}"
+    [ "$proto" = "$spec" ] && proto="tcp"
+    if [ "$proto" = "tcp" ] && fw_spec_has_ssh_port "$spec"; then
+        warn "$(L '拒绝删除 SSH 端口放行规则以防锁死:') ${spec}"
+        return 1
+    fi
+    while IFS=' ' read -r svc s; do
+        [ -n "$svc" ] || continue
+        [ "$svc" = "$exclude" ] && continue
+        if [ "$s" = "${p}/${proto}" ]; then
+            info "$(L '端口仍被其他受管服务使用，保留防火墙规则:') ${spec} (${svc})"
+            return 0
+        fi
+    done < <(port_reg_list_all)
+    backend="$(port_reg_backend)"
+    case "$backend" in
+        ufw)
+            fw_delete_spec "$spec"
+            ;;
+        firewalld)
+            firewall-cmd --permanent --remove-port="${p}/${proto}" >/dev/null 2>&1 || true
+            firewall-cmd --reload >/dev/null 2>&1 || true
+            ;;
+    esac
+    return 0
+}
+
+# port_reg_reserve_kernel：将全部受管端口写入 ip_local_reserved_ports（只读容器优雅降级）
+port_reg_reserve_kernel() {
+    local csv="" cur="" new=""
+    csv="$(port_reg_list_all | awk '$1 != "ssh" { split($2, a, "/"); if (a[1] ~ /^[0-9]+$/) print a[1] }' | sort -un | paste -sd, - || true)"
+    if [ -z "$csv" ]; then
+        rm -f "$RESERVED_PORTS_FILE" 2>/dev/null || true
+        return 0
+    fi
+    install -d -m 755 "$(dirname "$RESERVED_PORTS_FILE")" 2>/dev/null || true
+    printf '# Managed by Adam Unified Port Registry\nnet.ipv4.ip_local_reserved_ports = %s\n' "$csv" > "$RESERVED_PORTS_FILE" 2>/dev/null || true
+    if reserved_ports_writable; then
+        if cur="$(sysctl -n net.ipv4.ip_local_reserved_ports 2>/dev/null)"; then
+            # shellcheck disable=SC2086
+            new="$(printf '%s\n' ${cur//,/ } ${csv//,/ } | awk 'NF && !s[$0]++' | paste -sd, - || true)"
+            [ -n "$new" ] && sysctl -w "net.ipv4.ip_local_reserved_ports=${new}" >/dev/null 2>&1 || true
+        fi
+    else
+        info "$(L '内核 ip_local_reserved_ports 为只读（容器环境），已仅持久化 sysctl 配置')"
+    fi
+    return 0
+}
+
+# port_reg_sync：同步全部注册端口到活动防火墙后端并刷新内核保留端口
+port_reg_sync() {
+    local backend specs=() svc spec
+    backend="$(port_reg_backend)"
+    while IFS=' ' read -r svc spec; do
+        [ -n "$spec" ] || continue
+        [ "$svc" = "ssh" ] && continue
+        specs+=("$spec")
+    done < <(port_reg_list_all)
+    if [ "$backend" = "ufw" ] || [ "$backend" = "firewalld" ]; then
+        port_reg_allow_ssh || return 1
+        if [ "${#specs[@]}" -gt 0 ]; then
+            port_reg_allow "${specs[@]}" || return 1
+        fi
+    fi
+    port_reg_reserve_kernel || true
+    return 0
+}
+
+port_reg_cli() {
+    local sub="${1:-list}"
+    case "$sub" in
+        list)
+            printf '%-12s %s\n' "SERVICE" "PORT/PROTO"
+            port_reg_list_all | awk '{printf "%-12s %s\n", $1, $2}'
+            ;;
+        check)
+            local spec="${2:-}" p proto
+            [ -n "$spec" ] || { warn "$(L '用法: adam ports check <端口/协议>')"; return 1; }
+            p="${spec%%/*}"; proto="${spec#*/}"
+            [ "$proto" = "$spec" ] && proto="tcp"
+            if port_reg_check_conflict "$p" "$proto"; then
+                return 1
+            fi
+            success "$(L '端口可用，无冲突:') ${p}/${proto}"
+            ;;
+        sync)
+            port_reg_sync
+            success "$(L '已完成统一端口注册表与防火墙/保留端口同步')"
+            ;;
+        *)
+            warn "$(L '用法: adam ports [list|check <端口/协议>|sync]')"
+            return 1
+            ;;
+    esac
+}
+# ══════════════════════════════════════════════════════════════
+#   v9.0 声明式 / 无头自动化部署引擎（adam apply）
+#   非 source 安全解析 answer-file / 环境变量配置档、预检冲突、支持 --dry-run
+# ══════════════════════════════════════════════════════════════
+
+# _apply_parse_profile FILE：严禁 source；逐行白名单校验并设置 APPLY_* 变量
+_apply_parse_profile() {
+    local f="$1" line key rest val
+    [ -f "$f" ] && [ ! -L "$f" ] || { warn "$(L '配置档不存在或为非法符号链接:') ${f}"; return 1; }
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        case "$line" in
+            ""|"#"*) continue ;;
+            *=*) key="${line%%=*}"; rest="${line#*=}" ;;
+            *) warn "$(L '配置档存在非法行:') ${line}"; return 1 ;;
+        esac
+        case "$key" in
+            APPLY_LANG|APPLY_NOWHERE_ENABLE|APPLY_NOWHERE_ROLE|APPLY_NOWHERE_TLS_MODE|\
+            APPLY_NOWHERE_CERT_METHOD|APPLY_NOWHERE_DOMAIN|APPLY_NOWHERE_EMAIL|\
+            APPLY_NOWHERE_PUBLIC_HOST|APPLY_NOWHERE_PORT|APPLY_NOWHERE_NET|\
+            APPLY_NOWHERE_KEY|APPLY_NOWHERE_CRT|APPLY_NOWHERE_KEY_PEM|\
+            APPLY_NOWHERE_MORPH|APPLY_NOWHERE_OUT_TYPE|\
+            APPLY_SNELL_ENABLE|APPLY_SNELL_PORT|APPLY_SNELL_PSK|\
+            APPLY_SNELL_MODE|APPLY_SNELL_DNS_PREF|\
+            APPLY_MAINT_WATCHDOG|APPLY_MAINT_SCRIPT_AUTO|APPLY_MAINT_DAILY_RESTART|\
+            APPLY_FIREWALL_SYNC) ;;
+            *) warn "$(L '配置档包含不支持的键名:') ${key}"; return 1 ;;
+        esac
+        case "$rest" in
+            \"*\") val="${rest:1:${#rest}-2}" ;;
+            *)     val="$rest" ;;
+        esac
+        # 严禁任何 shell 执行元字符、反引号、换行或控制字符
+        case "$val" in
+            *'$'*|*'`'*|*';'*|*'|'*|*'&'*|*'<'*|*'>'*|*'"'*|*'\'*)
+                warn "$(L '配置档键值包含禁止的字符:') ${key}"
+                return 1 ;;
+        esac
+        printf -v "$key" '%s' "$val"
+    done < "$f"
+    return 0
+}
+
+# _apply_validate_plan：在落盘前完整校验全部参数与端口冲突
+_apply_validate_plan() {
+    if [ -n "${APPLY_LANG:-}" ]; then
+        case "$APPLY_LANG" in zh|en) ;; *) warn "$(L '非法 APPLY_LANG（仅支持 zh/en）:') ${APPLY_LANG}"; return 1 ;; esac
+    fi
+    if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ]; then
+        local role="${APPLY_NOWHERE_ROLE:-portal}" tls="${APPLY_NOWHERE_TLS_MODE:-1}"
+        local port="${APPLY_NOWHERE_PORT:-443}" net="${APPLY_NOWHERE_NET:-mix}"
+        local dom="${APPLY_NOWHERE_DOMAIN:-}" pub="${APPLY_NOWHERE_PUBLIC_HOST:-}" key="${APPLY_NOWHERE_KEY:-}"
+        case "$role" in portal|egress) ;; *) warn "$(L '非法 APPLY_NOWHERE_ROLE:') ${role}"; return 1 ;; esac
+        case "$tls" in 1|2) ;; *) warn "$(L '非法 APPLY_NOWHERE_TLS_MODE:') ${tls}"; return 1 ;; esac
+        case "$net" in mix|tcp|udp) ;; *) warn "$(L '非法 APPLY_NOWHERE_NET:') ${net}"; return 1 ;; esac
+        validate_port "$port" || { warn "$(L '非法 Nowhere 端口:') ${port}"; return 1; }
+        if [ -n "$key" ] && ! is_valid_key "$key"; then
+            warn "$(L 'APPLY_NOWHERE_KEY 必须为 32 位小写十六进制')"
+            return 1
+        fi
+        if [ -n "$pub" ] && ! is_safe_host "$pub"; then
+            warn "$(L '非法 APPLY_NOWHERE_PUBLIC_HOST:') ${pub}"
+            return 1
+        fi
+        if [ "$tls" = "2" ]; then
+            [ -n "$dom" ] && is_valid_domain "$dom" || { warn "$(L 'tls=2 模式必须提供合法 APPLY_NOWHERE_DOMAIN')"; return 1; }
+            case "${APPLY_NOWHERE_CERT_METHOD:-manual}" in
+                manual)
+                    [ -f "${APPLY_NOWHERE_CRT:-}" ] && [ -f "${APPLY_NOWHERE_KEY_PEM:-}" ] || { warn "$(L 'manual 证书模式必须提供存在的 APPLY_NOWHERE_CRT 与 APPLY_NOWHERE_KEY_PEM')"; return 1; }
+                    cert_key_matches "$APPLY_NOWHERE_CRT" "$APPLY_NOWHERE_KEY_PEM" || { warn "$(L '提供的证书与私钥不匹配')"; return 1; }
+                    ;;
+                letsencrypt-http|cloudflare-dns|letsencrypt-dns)
+                    [[ "${APPLY_NOWHERE_EMAIL:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { warn "$(L 'ACME 模式必须提供合法 APPLY_NOWHERE_EMAIL')"; return 1; }
+                    ;;
+                *)
+                    warn "$(L '非法 APPLY_NOWHERE_CERT_METHOD:') ${APPLY_NOWHERE_CERT_METHOD}"
+                    return 1 ;;
+            esac
+        fi
+        if [ "$net" = "mix" ] || [ "$net" = "tcp" ]; then
+            if port_reg_check_conflict "$port" tcp "nowhere"; then return 1; fi
+        fi
+        if [ "$net" = "mix" ] || [ "$net" = "udp" ]; then
+            if port_reg_check_conflict "$port" udp "nowhere"; then return 1; fi
+        fi
+    fi
+    if [ "${APPLY_SNELL_ENABLE:-0}" = "1" ]; then
+        local sp="${APPLY_SNELL_PORT:-}" sm="${APPLY_SNELL_MODE:-default}" spsk="${APPLY_SNELL_PSK:-}"
+        validate_port "$sp" || { warn "$(L '非法 Snell 端口:') ${sp}"; return 1; }
+        case "$sm" in default|unshaped|unsafe-raw) ;; *) warn "$(L '非法 APPLY_SNELL_MODE:') ${sm}"; return 1 ;; esac
+        if [ -n "$spsk" ] && { [ "${#spsk}" -lt 16 ] || [ "${#spsk}" -gt 128 ]; }; then
+            warn "$(L 'APPLY_SNELL_PSK 长度须在 16-128 之间')"
+            return 1
+        fi
+        if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ] && [ "${APPLY_NOWHERE_PORT:-443}" = "$sp" ]; then
+            warn "$(L '配置档内部端口冲突：Snell 与 Nowhere 不能共用同一端口') (${sp})"
+            return 1
+        fi
+        if port_reg_check_conflict "$sp" tcp "snell"; then return 1; fi
+    fi
+    return 0
+}
+
+# do_apply [PROFILE.env | --env] [--dry-run]：声明式无头配置应用
+do_apply() {
+    local profile="" dry_run=0 use_env=0 arg
+    for arg in "$@"; do
+        case "$arg" in
+            --dry-run) dry_run=1 ;;
+            --env)     use_env=1 ;;
+            -h|--help)
+                echo "$(L '用法: adam [--lang zh|en] [--yes] [--non-interactive] apply <profile.env|--env> [--dry-run]')"
+                return 0 ;;
+            *)
+                if [ -z "$profile" ]; then profile="$arg"; fi ;;
+        esac
+    done
+    if [ "$use_env" = "0" ]; then
+        [ -n "$profile" ] || { warn "$(L '请指定配置档文件或传入 --env')"; return 1; }
+        _apply_parse_profile "$profile" || return 1
+    fi
+    _apply_validate_plan || return 1
+
+    step "$(L '声明式配置应用') (adam apply)"
+    divider
+    info "$(L '运行环境:') distro=$(svc_distro_family) init=$(svc_init_backend) fw=$(port_reg_backend)"
+    [ -n "${APPLY_LANG:-}" ] && info "  lang       = ${APPLY_LANG}"
+    if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ]; then
+        info "  nowhere    = role=${APPLY_NOWHERE_ROLE:-portal} tls=${APPLY_NOWHERE_TLS_MODE:-1} port=${APPLY_NOWHERE_PORT:-443}/${APPLY_NOWHERE_NET:-mix} domain=${APPLY_NOWHERE_DOMAIN:-none}"
+    fi
+    if [ "${APPLY_SNELL_ENABLE:-0}" = "1" ]; then
+        info "  snell      = port=${APPLY_SNELL_PORT}/tcp mode=${APPLY_SNELL_MODE:-default}"
+    fi
+    [ -n "${APPLY_MAINT_WATCHDOG:-}" ] && info "  watchdog   = ${APPLY_MAINT_WATCHDOG}"
+    [ "${APPLY_FIREWALL_SYNC:-0}" = "1" ] && info "  firewall   = sync ($(port_reg_backend))"
+
+    if [ "$dry_run" = "1" ]; then
+        success "$(L '预演校验通过（--dry-run 未做任何修改）')"
+        return 0
+    fi
+
+    # 1) 语言配置
+    if [ -n "${APPLY_LANG:-}" ]; then
+        set_lang "$APPLY_LANG" || return 1
+    fi
+
+    # 2) Nowhere 声明式配置落盘与证书同步
+    if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ]; then
+        DOMAIN="${APPLY_NOWHERE_DOMAIN:-}"
+        PUBLIC_HOST="${APPLY_NOWHERE_PUBLIC_HOST:-${DOMAIN:-$(detect_public_host 2>/dev/null || echo 127.0.0.1)}}"
+        LISTEN_HOST=""
+        PORT_MODE="same"
+        PORT="${APPLY_NOWHERE_PORT:-443}"
+        TCP_PORT="$PORT"
+        UDP_PORT="$PORT"
+        NET="${APPLY_NOWHERE_NET:-mix}"
+        SHARED_KEY="${APPLY_NOWHERE_KEY:-$(csprng_hex 16)}"
+        TLS_MODE="${APPLY_NOWHERE_TLS_MODE:-1}"
+        CERT_METHOD="${APPLY_NOWHERE_CERT_METHOD:-manual}"
+        CRT=""
+        KEY_PEM=""
+        CRT_RUNTIME=""
+        KEY_PEM_RUNTIME=""
+        MORPH="${APPLY_NOWHERE_MORPH:-1}"
+        MORPH_TCP_PRELUDE="fade"
+        MORPH_UDP_PRELUDE="fade"
+        HANDSHAKE_TIMEOUT="auto"
+        OUT_TYPE="${APPLY_NOWHERE_OUT_TYPE:-direct}"
+        SOCKS="none"
+        DIAL_MODE="single"
+        DIAL="auto"
+        DIAL4="auto"
+        DIAL6="auto"
+        RATE="0"
+        ETAR="0"
+        TCP_FAMILY=""
+        UDP_FAMILY=""
+        GENERATE_VECTOR="0"
+        VECTOR_CARRIER="tcp"
+        VECTOR_SOCKS="$DEFAULT_VECTOR_SOCKS"
+        GENERATE_EGRESS="0"
+        EGRESS_CARRIER="udp"
+        EGRESS_DIAL_MODE="single"
+        EGRESS_DIAL="auto"
+        EGRESS_DIAL4="auto"
+        EGRESS_DIAL6="auto"
+
+        install -d -m 750 "$CONFIG_DIR" "${CONFIG_DIR}/certs" || return 1
+        printf '%s\n' "${APPLY_NOWHERE_ROLE:-portal}" > "$ROLE_FILE"
+        chmod 640 "$ROLE_FILE"
+
+        if [ "$TLS_MODE" = "2" ]; then
+            CRT_RUNTIME="${CONFIG_DIR}/certs/fullchain.pem"
+            KEY_PEM_RUNTIME="${CONFIG_DIR}/certs/privkey.pem"
+            if [ "$CERT_METHOD" = "manual" ]; then
+                CRT="$APPLY_NOWHERE_CRT"
+                KEY_PEM="$APPLY_NOWHERE_KEY_PEM"
+                cert_reg_sync_copy "$CRT" "$KEY_PEM" "$CRT_RUNTIME" "$KEY_PEM_RUNTIME" "nowhere" || return 1
+            else
+                cert_reg_issue "nowhere" "$CERT_METHOD" "$DOMAIN" "$APPLY_NOWHERE_EMAIL" "$CRT_RUNTIME" "$KEY_PEM_RUNTIME" "nowhere" "nowhere" || return 1
+                if [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
+                    CRT="$CRT_RUNTIME"; KEY_PEM="$KEY_PEM_RUNTIME"
+                else
+                    CRT="/etc/letsencrypt/live/${DOMAIN}/fullchain.pem"
+                    KEY_PEM="/etc/letsencrypt/live/${DOMAIN}/privkey.pem"
+                fi
+            fi
+        fi
+
+        NOWHERE_PORTAL="$(build_portal_url)"
+        write_portal_env || return 1
+        svc_install_unit "nowhere" "Adam Nowhere Portal" "${BIN_PATH} ${NOWHERE_PORTAL}" "root" "root" "$CONFIG_DIR" "net_bind" || return 1
+        if [ "$(svc_init_backend)" != "none" ] && [ -x "$BIN_PATH" ]; then
+            svc_control enable nowhere || true
+            svc_control restart nowhere || true
+        fi
+        success "$(L 'Nowhere 声明式配置已应用')"
+    fi
+
+    # 3) Snell 声明式配置落盘
+    if [ "${APPLY_SNELL_ENABLE:-0}" = "1" ]; then
+        local spsk="${APPLY_SNELL_PSK:-$(csprng_alnum 32 A-Za-z0-9_-)}"
+        local sdns="${APPLY_SNELL_DNS_PREF:-default}"
+        install -d -m 750 "$SNELL_DIR" "$SNELL_PORTS_DIR" || return 1
+        cat > "$SNELL_CONF" << SNEOF
+[snell-server]
+listen = 0.0.0.0:${APPLY_SNELL_PORT}
+psk = ${spsk}
+mode = ${APPLY_SNELL_MODE:-default}
+dns-ip-preference = ${sdns}
+SNEOF
+        chmod 640 "$SNELL_CONF"
+        svc_install_unit "snell" "Snell Server v${SNELL_MAJOR}" "${SNELL_BIN} -c ${SNELL_CONF}" "root" "root" "$SNELL_DIR" "strict" || return 1
+        if [ "$(svc_init_backend)" != "none" ] && [ -x "$SNELL_BIN" ]; then
+            svc_control enable snell || true
+            svc_control restart snell || true
+        fi
+        success "$(L 'Snell 声明式配置已应用')"
+    fi
+
+    # 4) 自动维护配置
+    if [ -n "${APPLY_MAINT_WATCHDOG:-}" ] || [ -n "${APPLY_MAINT_SCRIPT_AUTO:-}" ] || [ -n "${APPLY_MAINT_DAILY_RESTART:-}" ]; then
+        maint_load
+        [ -n "${APPLY_MAINT_WATCHDOG:-}" ] && MAINT_WATCHDOG="$APPLY_MAINT_WATCHDOG"
+        [ -n "${APPLY_MAINT_SCRIPT_AUTO:-}" ] && MAINT_SCRIPT_AUTO="$APPLY_MAINT_SCRIPT_AUTO"
+        [ -n "${APPLY_MAINT_DAILY_RESTART:-}" ] && MAINT_DAILY_RESTART="$APPLY_MAINT_DAILY_RESTART"
+        maint_save
+        maint_install_timers >/dev/null 2>&1 || true
+    fi
+
+    # 5) 统一端口与防火墙同步
+    if [ "${APPLY_FIREWALL_SYNC:-0}" = "1" ]; then
+        port_reg_sync || return 1
+    fi
+
+    success "$(L '声明式配置全部应用完成')"
+    return 0
+}
 # record_previous_version TAG：只把符合 ^v?[0-9] 的版本号写入 PREV_VERSION_FILE（M1）
 record_previous_version() {
     local v="$1"
@@ -15764,6 +17104,9 @@ xanmod_install() {
     divider
     local arch virt id="" codename="" suite="" lvl pkg="" free_mb c keyring=/etc/apt/keyrings/xanmod-archive-keyring.gpg
     local -a cands=()
+    if declare -F svc_require_capability >/dev/null 2>&1; then
+        svc_require_capability xanmod || return 1
+    fi
     arch="$(uname -m)"
     if [ "$arch" != "x86_64" ]; then
         warn "$(L 'XanMod 官方只提供 x86_64 构建，本机是') ${arch}"
@@ -20195,6 +21538,10 @@ $(L '其他:')
   lang [zh|en]               $(L '切换界面语言')$(L '（zh=中文 / en=English）')
   backup [--encrypt] | restore [$(L '文件')]  $(L '备份配置') / $(L '恢复配置')
   doctor [--json]            $(L '一键诊断')
+  apply <profile|--env> [--dry-run]  $(L '声明式无头配置部署')
+  certs [list|check|sync]    $(L '统一证书注册表与状态巡检')
+  ports [list|check|sync]    $(L '统一端口注册表与防火墙同步')
+  caps                       $(L '检测系统发行版、init、防火墙与内核能力')
   log-cleanup                $(L '清理日志')
   migrate-tls2               tls=1 $(L '升级为真实证书') (tls=2)
 USAGEEOF
@@ -20266,6 +21613,10 @@ case "$ACTION" in
     backup)     do_backup "${ACTION_ARGS[@]}" ;;
     restore)    do_restore "${ACTION_ARGS[0]:-}" ;;
     doctor)     do_doctor "${ACTION_ARGS[@]}" ;;
+    apply)      do_apply "${ACTION_ARGS[@]}" ;;
+    certs)      cert_reg_cli "${ACTION_ARGS[@]}" ;;
+    ports)      port_reg_cli "${ACTION_ARGS[@]}" ;;
+    caps)       svc_caps_cli ;;
     log-cleanup) do_log_cleanup ;;
     migrate-tls2) do_migrate_tls2 ;;
     help|-h|--help) usage ;;

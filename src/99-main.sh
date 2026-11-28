@@ -67,6 +67,10 @@ $(L '其他:')
   lang [zh|en]               $(L '切换界面语言')$(L '（zh=中文 / en=English）')
   backup [--encrypt] | restore [$(L '文件')]  $(L '备份配置') / $(L '恢复配置')
   doctor [--json]            $(L '一键诊断')
+  apply <profile|--env> [--dry-run]  $(L '声明式无头配置部署')
+  certs [list|check|sync]    $(L '统一证书注册表与状态巡检')
+  ports [list|check|sync]    $(L '统一端口注册表与防火墙同步')
+  caps                       $(L '检测系统发行版、init、防火墙与内核能力')
   log-cleanup                $(L '清理日志')
   migrate-tls2               tls=1 $(L '升级为真实证书') (tls=2)
 USAGEEOF
@@ -138,6 +142,10 @@ case "$ACTION" in
     backup)     do_backup "${ACTION_ARGS[@]}" ;;
     restore)    do_restore "${ACTION_ARGS[0]:-}" ;;
     doctor)     do_doctor "${ACTION_ARGS[@]}" ;;
+    apply)      do_apply "${ACTION_ARGS[@]}" ;;
+    certs)      cert_reg_cli "${ACTION_ARGS[@]}" ;;
+    ports)      port_reg_cli "${ACTION_ARGS[@]}" ;;
+    caps)       svc_caps_cli ;;
     log-cleanup) do_log_cleanup ;;
     migrate-tls2) do_migrate_tls2 ;;
     help|-h|--help) usage ;;

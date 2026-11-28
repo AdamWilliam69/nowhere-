@@ -120,6 +120,9 @@ xanmod_install() {
     divider
     local arch virt id="" codename="" suite="" lvl pkg="" free_mb c keyring=/etc/apt/keyrings/xanmod-archive-keyring.gpg
     local -a cands=()
+    if declare -F svc_require_capability >/dev/null 2>&1; then
+        svc_require_capability xanmod || return 1
+    fi
     arch="$(uname -m)"
     if [ "$arch" != "x86_64" ]; then
         warn "$(L 'XanMod 官方只提供 x86_64 构建，本机是') ${arch}"
