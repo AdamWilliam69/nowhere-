@@ -45,3 +45,23 @@ jobs:
 
       - name: Run v9.0 shared subsystems, multi-distro & adam apply E2E suite
         run: bash ./tests/test_v90_subsystems.sh
+
+      - name: Lint thin bootstrap installer (adam-bootstrap.sh)
+        run: |
+          bash -n ./adam-bootstrap.sh
+          shellcheck -s bash -S warning ./adam-bootstrap.sh
+
+      - name: Setup Go 1.24 for single-binary core
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: core/go.mod
+
+      - name: Vet, test, and cross-compile Go single-binary core (amd64 & arm64)
+        working-directory: core
+        run: |
+          go vet ./...
+          go test -v -race ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/adam-core-amd64 ./cmd/adam
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /tmp/adam-core-arm64 ./cmd/adam
+          ls -lh /tmp/adam-core-amd64 /tmp/adam-core-arm64
