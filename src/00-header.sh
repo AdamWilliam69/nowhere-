@@ -371,13 +371,13 @@ INSTALL_DRAFT_FILE="${CONFIG_DIR}/.install-draft.env"
 VERSION_FILE="${CONFIG_DIR}/version.txt"
 PREV_VERSION_FILE="${CONFIG_DIR}/version.previous.txt"
 SERVICE_FILE="/etc/systemd/system/nowhere.service"
-ACME_HOME="/root/.acme.sh"
+ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
 MANAGER_PATH="/usr/local/bin/adam-nowhere-manager.sh"
 
 DEFAULT_MORPH="1"
 DEFAULT_VECTOR_SOCKS="127.0.0.1:1080"
 DEFAULT_DIAL="auto"
-SCRIPT_VERSION="8.7"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
+SCRIPT_VERSION="8.8"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
 TARGET_NW_VERSION="v3.3.0"   # 本脚本文案与向导所对照的 Nowhere 版本
 MORPH_TCP_PRELUDE="fade"  # NOW_MORPH_TCP_PRELUDE：fade(v3.0.1起默认，v3.1.0不变)/full8/low7，仅影响本机发起的 Morph TCP 连接
 TCP_FAMILY=""             # 监听地址族限制：""/4/6 -> tcp/tcp4/tcp6
@@ -484,28 +484,41 @@ F2B_LOG="/var/log/fail2ban.log"
 info()    { echo -e "${BLUE}[$(L '信息')]${NC} $(L "$1")"; }
 success() { echo -e "${GREEN}[$(L '成功')]${NC} $(L "$1")"; }
 warn()    { echo -e "${YELLOW}[$(L '警告')]${NC} $(L "$1")"; }
-error()   { echo -e "${RED}[$(L '错误')]${NC} $(L "$1")"; exit 1; }
+error()   { echo -e "${RED}[$(L '错误')]${NC} $(L "$1")" >&2; exit 1; }
 step()    { echo -e "\n${BOLD}${CYAN}━━━ $(L "$1") ━━━${NC}"; }
 divider() { echo -e "${CYAN}────────────────────────────────────────────────────────${NC}"; }
 
-# ── 界面语言 v4.4 ────────────────────────────────────────────────
-# ADAM_LANG: zh（默认）/ en。优先级：环境变量 ADAM_LANG > /etc/adam/lang > zh。
+# ── 界面语言 v4.4 / v8.8 ──────────────────────────────────────────
+# ADAM_LANG: zh（默认）/ en。优先级：--lang / 环境变量 ADAM_LANG > /etc/adam/lang > zh。
 # L '中文词条'：英文模式且词条在字典里时返回英文，否则原样返回中文。
-# 菜单/提示用 $(L '词条')；info/success/warn/error/step 把整句过 L，整句命中
-# 词条才翻译（带变量的长句命中不了，原样输出中文，不会翻坏）。
+_ADAM_LANG_ENV_SET=0
 load_lang() {
     # 环境变量只在第一次加载时生效（之后 ADAM_LANG 已是运行期状态，不再当作环境输入，
     # 否则 set_lang 改过的值会在下一次 load_lang 时把文件值盖掉）。
-    local env_lang=""
-    [ -z "${_ADAM_LANG_LOADED:-}" ] && env_lang="${ADAM_LANG:-}"
+    local env_lang="" raw_lang=""
+    if [ -z "${_ADAM_LANG_LOADED:-}" ]; then
+        env_lang="${ADAM_LANG:-}"
+        env_lang="${env_lang//$'\r'/}"
+        env_lang="${env_lang//[[:space:]]/}"
+        env_lang="${env_lang,,}"
+        if [ "$env_lang" = "zh" ] || [ "$env_lang" = "en" ]; then
+            _ADAM_LANG_ENV_SET=1
+        else
+            env_lang=""
+        fi
+    fi
     ADAM_LANG="zh"
     if [ -f "$LANG_FILE" ]; then
-        read -r ADAM_LANG < "$LANG_FILE" 2>/dev/null || ADAM_LANG="zh"
+        read -r raw_lang < "$LANG_FILE" 2>/dev/null || raw_lang="zh"
+        raw_lang="${raw_lang//$'\r'/}"
+        raw_lang="${raw_lang//[[:space:]]/}"
+        ADAM_LANG="${raw_lang,,}"
     fi
-    # 环境变量 ADAM_LANG 优先于持久化文件（临时覆盖：ADAM_LANG=en adam）
+    # 环境变量 ADAM_LANG / --lang 优先于持久化文件（临时覆盖：ADAM_LANG=en adam）
     [ -n "$env_lang" ] && ADAM_LANG="$env_lang"
     case "$ADAM_LANG" in zh|en) : ;; *) ADAM_LANG="zh" ;; esac
     [ "$ADAM_LANG" = "en" ] && init_i18n_en
     _ADAM_LANG_LOADED=1
 }
+
 

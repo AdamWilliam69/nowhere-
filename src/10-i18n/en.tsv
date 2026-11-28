@@ -2218,3 +2218,165 @@ Webhook 通知已保存（0600 权限）	Webhook notification saved (mode 0600)
 暂无已启用的受管服务需要巡检	No enabled managed services to check
 本机回环探测通过：Portal 服务端与出口链路均正常（公网回连失败通常仅因云厂商 NAT 无回流或安全组未放行）	Local loopback probe succeeded: Portal server and egress are healthy (public self-probe failure is usually just cloud NAT lacking hairpinning or a blocked security group port)
 本机监听端口 (1-65535，回车默认 80): 	Local listen port (1-65535, Enter for default 80): 
+  入站网卡 listen_interface（回车保持，输入 - 清空）: 	  Inbound interface listen_interface (Enter to keep, '-' to clear): 
+  出站源 IP through（回车保持，输入 - 清空）: 	  Outbound source IP through (Enter to keep, '-' to clear): 
+  出站网卡 interface（回车保持，输入 - 清空）: 	  Outbound interface (Enter to keep, '-' to clear): 
+  额外目标列表（逗号分隔，回车保持，输入 - 清空）: 	  Extra targets (comma-separated, Enter to keep, '-' to clear): 
+ — ACME CA 优先访问 IPv6，可能导致 HTTP-01 验证失败	 — ACME CAs prefer IPv6 and HTTP-01 validation may fail
+/etc/resolv.conf 被加了不可修改属性（chattr +i），无法恢复，请先解除锁定	/etc/resolv.conf has the immutable flag (chattr +i) and cannot be restored; unlock it first
+30 分钟内已常规重启 3 次，跳过一段重启以防重启风暴	Already performed 3 Stage-1 restarts within 30 minutes; skipping to prevent a restart storm
+80 端口已被其他进程占用（如 Nginx / Caddy / Apache），HTTP-01 签发前请先释放 80 端口或改用 DNS-01	Port 80 is occupied by another process (e.g., Nginx / Caddy / Apache); free port 80 before HTTP-01 issuance or switch to DNS-01
+80 端口当前由 Nowhere 占用，签发期间将临时暂停 Nowhere 并在完成后恢复	Port 80 is currently used by Nowhere; pausing Nowhere temporarily during issuance and resuming afterward
+Host 格式不合法，已中止以避免明文降级	Invalid Host format; aborted to avoid silent plaintext downgrade
+Nowhere 服务恢复后重载失败，请检查日志	Failed to reload Nowhere after recovery; check logs
+Xray 配置改动后校验或重启失败，已恢复原文件	Xray config validation or restart failed after update; restored original files
+certbot.timer 与 cron 均未就绪，自动续期可能不工作，请手动检查	Neither certbot.timer nor cron is ready; automatic renewal may not work — please check manually
+certbot.timer 启用失败，将尝试 cron 兜底	Failed to enable certbot.timer; trying cron fallback
+certbot.timer 未在运行或不可用，改用 cron 兜底（每天 3:00 / 15:00 检查续期）	certbot.timer is inactive or unavailable; using cron fallback (checking renewal daily at 03:00 and 15:00)
+update-grub 执行失败！请手动检查 /boot/grub/grub.cfg 后再重启	update-grub failed! Manually verify /boot/grub/grub.cfg before rebooting
+下载失败或远端内容未通过完整性校验，请检查网络或脚本地址（现有脚本未改动）	Download failed or remote script failed integrity check; check network or SCRIPT_URL (local script unchanged)
+仍要强制禁用 IPv6？	Force disable IPv6 anyway?
+仍要继续安装 XanMod 内核？	Proceed with installing the XanMod kernel anyway?
+保存通知配置失败	Failed to save notification settings
+保留已安装的更高版本管理脚本：	Keeping newer installed management script: 
+停用 Fail2ban 失败，服务仍在运行	Failed to stop Fail2ban; service is still running
+停用防火墙失败，请查看: ufw status verbose	Failed to disable firewall; check: ufw status verbose
+全局选项:	Global options:
+关闭	OFF
+关闭 morph=0	Disabled morph=0
+关闭 morph=0（客户端必须同步关闭）	Disabled morph=0 (clients must disable it too)
+写入 /etc/resolv.conf 失败（只读文件系统或权限受限）	Failed to write /etc/resolv.conf (read-only filesystem or insufficient permissions)
+切换为 Cloudflare DNS-01	Switch to Cloudflare DNS-01
+切换为 HTTP-01	Switch to HTTP-01
+发送失败	Send failed
+同 Vector，pin= 指纹随 Portal 重启变化，重启后需同步更新出口机连接串	Same as Vector: pin= changes whenever Portal restarts, so update the Egress connection URL after restarts
+启动后未正常监听，请检查日志：	is not listening after startup; check logs: 
+告警推送	Alert notification
+地址必须以 https:// 开头且不含引号或反斜杠	URL must start with https:// and contain no quotes or backslashes
+地址格式不合法，请输入有效的域名或 IP	Invalid host format; enter a valid domain name or IP address
+域名格式不合法，已中止以避免明文降级	Invalid domain format; aborted to avoid silent plaintext downgrade
+备份中的 Fail2ban 配置包含禁止指令，已中止	Fail2ban config in backup contains forbidden directives; aborted
+备份中的续期配置包含禁止钩子指令，已中止	Certbot renewal config in backup contains forbidden hook directives; aborted
+备份中的配置文件包含不安全内容，已中止	Config file in backup contains unsafe content; aborted
+备份归档安全校验未通过，已中止恢复：	Backup archive failed security validation; restore aborted: 
+备份归档未通过安全校验，已拒绝导入: 	Backup archive failed security validation; import rejected: 
+备份打包或加密失败	Backup archiving or encryption failed
+备份文件包含 SUID/SGID/sticky 特殊权限，已中止	Backup archive contains SUID/SGID/sticky special mode bits; aborted
+备份文件包含伪造符号链接，已中止	Backup archive contains unauthorized or malformed symlinks; aborted
+备份文件包含禁止路径或脚本，已中止	Backup archive contains forbidden paths or scripts; aborted
+备份文件包含符号链接、特殊设备或 SUID/SGID 权限，已拒绝导入	Backup archive contains symlinks, special devices, or SUID/SGID bits; import rejected
+外部证书与私钥不匹配，跳过同步	External certificate and private key do not match; skipping sync
+外部证书已过期，跳过同步	External certificate has expired; skipping sync
+天！	days!
+天，域名匹配），跳过重新签发	days left, domain matches); skipping re-issuance
+存在指向其他地址的 A/AAAA 记录（如残留旧 AAAA 或多 A 记录）：	has A/AAAA records pointing to other addresses (e.g., stale AAAA or extra A record): 
+安装 Caddy 二进制失败	Failed to install Caddy binary
+安装 cloudflared 二进制失败	Failed to install cloudflared binary
+安装草稿文件安全校验未通过，已忽略	Install draft file failed safety validation; ignored
+已同步 REALITY serverNames	Synced REALITY serverNames
+开启	ON
+开启 morph=1（v3 默认，客户端必须同步开启）	Enabled morph=1 (v3 default; clients must enable it too)
+开启 morph=1（默认）	Enabled morph=1 (default)
+当前为非 systemd 环境，已恢复配置与权限，请手动重启相关服务	Non-systemd environment detected; configs and permissions restored — restart services manually
+当前为非 systemd 环境，已生成配置但无法由 systemctl 启动 nowhere	Non-systemd environment detected; config generated, but systemctl cannot start nowhere
+当前正运行在 XanMod 内核上（	Currently booted into XanMod kernel (
+当前解析不到任何 A/AAAA 记录（DNS 未生效或拼写错误），HTTP-01 很可能失败	currently resolves to no A/AAAA records (DNS not propagated or typo); HTTP-01 will likely fail
+忽略非法 CADDY_EMAIL 值	Ignoring invalid CADDY_EMAIL value
+恢复 /etc/resolv.conf 失败	Failed to restore /etc/resolv.conf
+指定本次运行界面语言（优先级高于持久化配置）	Set UI language for this run (overrides saved preference)
+指纹已变化，客户端需同步新指纹	fingerprint changed — clients must update to the new pin
+提示：当前 Nowhere 使用 tls=1 临时自签证书，每日重启会导致客户端 pinned 指纹失效（建议迁移至 tls=2）	Tip: Nowhere uses an ephemeral tls=1 cert; restarting changes the pinned fingerprint (consider migrating to tls=2)
+提示：该证书链未通过本机系统 CA 校验（可能是自签/测试 CA 或缺少中间证书，tls=2 客户端可能拒连）	Tip: certificate chain failed local system CA verification (self-signed/staging CA or missing intermediate; tls=2 clients may reject it)
+放行 SSH 端口失败:	Failed to allow SSH port:
+敏感文件权限或属主异常:	Sensitive file has unsafe permissions or owner:
+敏感路径为异常符号链接:	Sensitive path is an unexpected symlink:
+新版本脚本启动自检失败，已拒绝替换	New script failed startup self-check; replacement rejected
+新脚本冒烟自检失败，已中止更新	New script failed smoke check; update aborted
+新脚本安装或安装后自检失败，正在自动回滚...	New script installation or post-install check failed; rolling back...
+无法创建临时校验目录	Failed to create temporary validation directory
+无法创建备份目录：	Failed to create backup directory: 
+无法读取备份中的 env 文件	Unable to read .env file from backup
+是否指向本机	points to this server
+显示当前管理脚本版本号（无需 root）	Show current management script version (root not required)
+替换后自检失败，已回滚至旧版本	Post-replace self-check failed; rolled back to previous version
+未找到 journalctl，跳过日志清理	journalctl not found; skipping log cleanup
+未放行 SSH 端口，已跳过启用防火墙	SSH port not allowed; skipped enabling firewall
+未检测到 acme.sh 续期 cron 任务，正在自动安装...	acme.sh renewal cron job not found; installing automatically...
+未检测到 systemd 或 /etc/cron.d，已跳过定时任务安装（可手动调用 adam maintain / adam watchdog）	Neither systemd nor /etc/cron.d detected; skipped timer setup (run 'adam maintain' / 'adam watchdog' manually)
+未检测到 systemd 运行环境，已保存 Tunnel Token 但跳过启动服务	Non-systemd environment detected; Tunnel Token saved, skipping service start
+未检测到 systemd 运行环境，已写入二进制与配置但跳过启动服务	Non-systemd environment detected; binary and config written, skipping service start
+未检测到 systemd 运行环境，已更新 Realm 配置但跳过启动服务	Non-systemd environment detected; Realm config updated, skipping service start
+未检测到 systemd 运行环境，已通过 Caddy 配置校验但跳过启动服务	Non-systemd environment detected; Caddy config validated, skipping service start
+未检测到 systemd 运行环境，已通过配置校验但跳过启动服务	Non-systemd environment detected; config validated, skipping service start
+未检测到 systemd，已写入 cron 定时任务: /etc/cron.d/adam-maintain	systemd not detected; wrote cron schedule: /etc/cron.d/adam-maintain
+未检测到本机 IPv4 默认路由（疑似纯 IPv6 VPS）：禁用 IPv6 将导致本机完全失联！	No IPv4 default route detected (likely an IPv6-only VPS): disabling IPv6 will lock you out completely!
+未能成功放行任何 SSH 端口，已中止防火墙操作以避免锁死 SSH	Failed to allow any SSH port; firewall operation aborted to prevent SSH lockout
+未能探测到本机公网 IP，无法确认域名	Could not detect server public IP to verify domain
+未高于本地	is not newer than local
+来自环境变量（长度	from environment variable (length
+检测到 Nowhere 正在续期证书，本轮跳过巡检	Nowhere certificate renewal in progress; skipping watchdog check this round
+检测到 Nowhere 配置含显式 IPv6 地址，禁用 IPv6 后可能需要通过 adam reconfig 调整监听/出站地址	Nowhere config contains explicit IPv6 addresses; after disabling IPv6 you may need to update listen/dial addresses via 'adam reconfig'
+检测到 systemd 后端缺少 python3-systemd 依赖，尝试补装并重启 ...	Detected missing python3-systemd for systemd backend; installing and restarting...
+检测到系统启用了 UEFI Secure Boot：未签名的 XanMod 内核可能导致重启无法引导	UEFI Secure Boot is enabled: an unsigned XanMod kernel may fail to boot after reboot
+注意：Nowhere 重启后 tls=1 证书指纹已更新（已写入	Notice: tls=1 certificate fingerprint rotated after Nowhere restart (saved to
+源证书与私钥不匹配，无法同步运行副本	Source certificate and private key do not match; cannot sync runtime copy
+源证书与私钥不匹配，跳过同步以避免破坏运行中的 Nowhere 证书	Source certificate and private key do not match; skipping sync to protect live Nowhere cert
+源证书仅剩	Source certificate has only
+源证书缺失或不可读:	Source certificate missing or unreadable:
+现有证书续期方式为	Current certificate renewal method is
+申请证书中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...	Requesting certificate (HTTP-01 on port 80, IPv4/IPv6 dual-stack)...
+真实证书(tls=2，系统 CA + 主机名校验)	CA-signed cert (tls=2, system CA + hostname check)
+管理脚本已安装到	Management script installed to
+系统里没有其他真实可启动内核镜像（/boot/vmlinuz-*），卸载 XanMod 后将无法启动，已拒绝	No other bootable kernel image (/boot/vmlinuz-*) found; refusing to uninstall XanMod to prevent an unbootable host
+续期检查完成（证书尚未到期，无需续签）	Renewal check complete (certificate not yet due for renewal)
+续期检查完成（证书尚未到期，无需重启）	Renewal check complete (certificate unchanged; no restart needed)
+脚本自更新强制 SHA-256 校验（推荐开启）	Require strict SHA-256 verification on script self-update (recommended)
+自动确认普通交互提示（高风险确认仍会拒绝）	Auto-confirm routine prompts (dangerous actions are still rejected)
+自签证书(tls=1，靠 pin= 指纹锁定)	Self-signed cert (tls=1, pinned via pin= fingerprint)
+节点 tag 不合法：	Invalid node tag: 
+草稿续装需要重新输入 DNS-01 API 凭证（草稿不保存明文密钥）：	Resuming from draft requires re-entering DNS-01 API credentials (drafts do not store plaintext secrets):
+警告：未能获取远端 .sha256 文件，当前处于非严格模式（MAINT_SCRIPT_STRICT_SHA=0），跳过校验	Warning: could not fetch remote .sha256 file; skipping check because MAINT_SCRIPT_STRICT_SHA=0
+警告：系统缺少 ss 工具，已降级为仅检查服务 active 状态以防重启风暴	Warning: 'ss' tool missing; degraded to service-active check only to prevent restart storm
+证书与私钥不匹配，已拒绝部署	Certificate and private key do not match; deployment rejected
+证书副本同步失败，保持原运行副本不变	Runtime certificate sync failed; keeping previous runtime copy unchanged
+证书同步后重启失败，请检查日志：journalctl -u adam-xray -n 20	Restart failed after cert sync; check logs: journalctl -u adam-xray -n 20
+证书已更新并重启 Nowhere	Certificate renewed and Nowhere restarted
+证书生效时间（notBefore）晚于当前系统时间，请检查系统时钟同步	Certificate notBefore timestamp is in the future; check system clock / NTP sync
+证书申请中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...	Requesting certificate (HTTP-01 on port 80, IPv4/IPv6 dual-stack)...
+证书缺失:	Certificate missing:
+路径含 ; 或 =，已中止以避免明文降级	Path contains ';' or '='; aborted to avoid silent plaintext downgrade
+路径含非法字符，已中止以避免明文降级	Path contains illegal characters; aborted to avoid silent plaintext downgrade
+软件包卸载失败，请手动移除 fail2ban	Package removal failed; please remove fail2ban manually
+运行副本   :	Runtime copy:
+运行副本与源证书不一致，请检查同步:	Runtime cert copy differs from source cert; check sync:
+运行副本证书仅剩	Runtime cert copy has only
+运行副本证书缺失:	Runtime cert copy missing:
+运行证书副本与源证书不一致，将尝试同步...	Runtime cert copy differs from source cert; syncing...
+运行证书副本与源证书不一致，建议执行 adam repair 同步：	Runtime cert copy differs from source cert; run 'adam repair' to sync: 
+运行证书副本剩余	Runtime cert copy has
+运行证书副本剩余约	Runtime cert copy expires in ~
+运行证书副本已过期	Runtime cert copy has expired
+运行证书副本无法读取：	Unable to read runtime cert copy: 
+运行证书副本缺失：	Runtime cert copy missing: 
+邮箱格式不正确（例: admin@example.com）	Invalid email format (e.g., admin@example.com)
+部分 Snell 附加端口未成功启动，请查看上方日志	Some Snell extra ports failed to start; see logs above
+配置文件安全校验失败（包含非法或可疑语句），已拒绝加载：	Config file failed safety validation (disallowed or suspicious content); refused to load: 
+配置重载失败，正在回滚拦截状态...	Config reload failed; rolling back block status...
+重启失败，请查看 journalctl -u	Restart failed; check journalctl -u
+重试当前方式	Retry current method
+需放行:	Need to allow:
+非 systemd 环境	Non-systemd environment
+非交互模式（按默认安全选项运行）	Non-interactive mode (use safe defaults)
+首次安装启动失败，已清理本次新增文件	First-time install failed to start; cleaned up newly created files
+（CDN）	 (CDN)
+（直连域名证书）	 (Direct Domain TLS)
+（请执行 adam repair 或下方续期同步）	 (run 'adam repair' or renew/sync below)
+（跨 v3.2.0 需先升级对端，跳过自动更新）	 (crossing v3.2.0 requires upgrading peer first; skipping auto-update)
+（通配）	 (wildcard)
+），请同步更新客户端配置！	); please update client configs!
+）：卸载后请务必确认 update-grub 成功再重启	): verify update-grub succeeds before rebooting
+，Prelude 策略	, Prelude policy
+，但本机公网 IP 为	, but this server's public IP is
+，将重新签发以切换为 HTTP-01 standalone 续期...	; re-issuing to switch to HTTP-01 standalone renewal...
+，将重新签发以切换为 dns-cloudflare 续期...	; re-issuing to switch to dns-cloudflare renewal...
+，自动更新跳过	, auto-update skipped

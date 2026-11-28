@@ -371,13 +371,13 @@ INSTALL_DRAFT_FILE="${CONFIG_DIR}/.install-draft.env"
 VERSION_FILE="${CONFIG_DIR}/version.txt"
 PREV_VERSION_FILE="${CONFIG_DIR}/version.previous.txt"
 SERVICE_FILE="/etc/systemd/system/nowhere.service"
-ACME_HOME="/root/.acme.sh"
+ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
 MANAGER_PATH="/usr/local/bin/adam-nowhere-manager.sh"
 
 DEFAULT_MORPH="1"
 DEFAULT_VECTOR_SOCKS="127.0.0.1:1080"
 DEFAULT_DIAL="auto"
-SCRIPT_VERSION="8.7"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
+SCRIPT_VERSION="8.8"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
 TARGET_NW_VERSION="v3.3.0"   # 本脚本文案与向导所对照的 Nowhere 版本
 MORPH_TCP_PRELUDE="fade"  # NOW_MORPH_TCP_PRELUDE：fade(v3.0.1起默认，v3.1.0不变)/full8/low7，仅影响本机发起的 Morph TCP 连接
 TCP_FAMILY=""             # 监听地址族限制：""/4/6 -> tcp/tcp4/tcp6
@@ -484,30 +484,43 @@ F2B_LOG="/var/log/fail2ban.log"
 info()    { echo -e "${BLUE}[$(L '信息')]${NC} $(L "$1")"; }
 success() { echo -e "${GREEN}[$(L '成功')]${NC} $(L "$1")"; }
 warn()    { echo -e "${YELLOW}[$(L '警告')]${NC} $(L "$1")"; }
-error()   { echo -e "${RED}[$(L '错误')]${NC} $(L "$1")"; exit 1; }
+error()   { echo -e "${RED}[$(L '错误')]${NC} $(L "$1")" >&2; exit 1; }
 step()    { echo -e "\n${BOLD}${CYAN}━━━ $(L "$1") ━━━${NC}"; }
 divider() { echo -e "${CYAN}────────────────────────────────────────────────────────${NC}"; }
 
-# ── 界面语言 v4.4 ────────────────────────────────────────────────
-# ADAM_LANG: zh（默认）/ en。优先级：环境变量 ADAM_LANG > /etc/adam/lang > zh。
+# ── 界面语言 v4.4 / v8.8 ──────────────────────────────────────────
+# ADAM_LANG: zh（默认）/ en。优先级：--lang / 环境变量 ADAM_LANG > /etc/adam/lang > zh。
 # L '中文词条'：英文模式且词条在字典里时返回英文，否则原样返回中文。
-# 菜单/提示用 $(L '词条')；info/success/warn/error/step 把整句过 L，整句命中
-# 词条才翻译（带变量的长句命中不了，原样输出中文，不会翻坏）。
+_ADAM_LANG_ENV_SET=0
 load_lang() {
     # 环境变量只在第一次加载时生效（之后 ADAM_LANG 已是运行期状态，不再当作环境输入，
     # 否则 set_lang 改过的值会在下一次 load_lang 时把文件值盖掉）。
-    local env_lang=""
-    [ -z "${_ADAM_LANG_LOADED:-}" ] && env_lang="${ADAM_LANG:-}"
+    local env_lang="" raw_lang=""
+    if [ -z "${_ADAM_LANG_LOADED:-}" ]; then
+        env_lang="${ADAM_LANG:-}"
+        env_lang="${env_lang//$'\r'/}"
+        env_lang="${env_lang//[[:space:]]/}"
+        env_lang="${env_lang,,}"
+        if [ "$env_lang" = "zh" ] || [ "$env_lang" = "en" ]; then
+            _ADAM_LANG_ENV_SET=1
+        else
+            env_lang=""
+        fi
+    fi
     ADAM_LANG="zh"
     if [ -f "$LANG_FILE" ]; then
-        read -r ADAM_LANG < "$LANG_FILE" 2>/dev/null || ADAM_LANG="zh"
+        read -r raw_lang < "$LANG_FILE" 2>/dev/null || raw_lang="zh"
+        raw_lang="${raw_lang//$'\r'/}"
+        raw_lang="${raw_lang//[[:space:]]/}"
+        ADAM_LANG="${raw_lang,,}"
     fi
-    # 环境变量 ADAM_LANG 优先于持久化文件（临时覆盖：ADAM_LANG=en adam）
+    # 环境变量 ADAM_LANG / --lang 优先于持久化文件（临时覆盖：ADAM_LANG=en adam）
     [ -n "$env_lang" ] && ADAM_LANG="$env_lang"
     case "$ADAM_LANG" in zh|en) : ;; *) ADAM_LANG="zh" ;; esac
     [ "$ADAM_LANG" = "en" ] && init_i18n_en
     _ADAM_LANG_LOADED=1
 }
+
 
 declare -A I18N=()
 _I18N_INIT=0
@@ -2734,6 +2747,168 @@ init_i18n_en() {
         ['暂无已启用的受管服务需要巡检']='No enabled managed services to check'
         ['本机回环探测通过：Portal 服务端与出口链路均正常（公网回连失败通常仅因云厂商 NAT 无回流或安全组未放行）']='Local loopback probe succeeded: Portal server and egress are healthy (public self-probe failure is usually just cloud NAT lacking hairpinning or a blocked security group port)'
         ['本机监听端口 (1-65535，回车默认 80): ']='Local listen port (1-65535, Enter for default 80): '
+        ['  入站网卡 listen_interface（回车保持，输入 - 清空）: ']='  Inbound interface listen_interface (Enter to keep, '\''-'\'' to clear): '
+        ['  出站源 IP through（回车保持，输入 - 清空）: ']='  Outbound source IP through (Enter to keep, '\''-'\'' to clear): '
+        ['  出站网卡 interface（回车保持，输入 - 清空）: ']='  Outbound interface (Enter to keep, '\''-'\'' to clear): '
+        ['  额外目标列表（逗号分隔，回车保持，输入 - 清空）: ']='  Extra targets (comma-separated, Enter to keep, '\''-'\'' to clear): '
+        [' — ACME CA 优先访问 IPv6，可能导致 HTTP-01 验证失败']=' — ACME CAs prefer IPv6 and HTTP-01 validation may fail'
+        ['/etc/resolv.conf 被加了不可修改属性（chattr +i），无法恢复，请先解除锁定']='/etc/resolv.conf has the immutable flag (chattr +i) and cannot be restored; unlock it first'
+        ['30 分钟内已常规重启 3 次，跳过一段重启以防重启风暴']='Already performed 3 Stage-1 restarts within 30 minutes; skipping to prevent a restart storm'
+        ['80 端口已被其他进程占用（如 Nginx / Caddy / Apache），HTTP-01 签发前请先释放 80 端口或改用 DNS-01']='Port 80 is occupied by another process (e.g., Nginx / Caddy / Apache); free port 80 before HTTP-01 issuance or switch to DNS-01'
+        ['80 端口当前由 Nowhere 占用，签发期间将临时暂停 Nowhere 并在完成后恢复']='Port 80 is currently used by Nowhere; pausing Nowhere temporarily during issuance and resuming afterward'
+        ['Host 格式不合法，已中止以避免明文降级']='Invalid Host format; aborted to avoid silent plaintext downgrade'
+        ['Nowhere 服务恢复后重载失败，请检查日志']='Failed to reload Nowhere after recovery; check logs'
+        ['Xray 配置改动后校验或重启失败，已恢复原文件']='Xray config validation or restart failed after update; restored original files'
+        ['certbot.timer 与 cron 均未就绪，自动续期可能不工作，请手动检查']='Neither certbot.timer nor cron is ready; automatic renewal may not work — please check manually'
+        ['certbot.timer 启用失败，将尝试 cron 兜底']='Failed to enable certbot.timer; trying cron fallback'
+        ['certbot.timer 未在运行或不可用，改用 cron 兜底（每天 3:00 / 15:00 检查续期）']='certbot.timer is inactive or unavailable; using cron fallback (checking renewal daily at 03:00 and 15:00)'
+        ['update-grub 执行失败！请手动检查 /boot/grub/grub.cfg 后再重启']='update-grub failed! Manually verify /boot/grub/grub.cfg before rebooting'
+        ['下载失败或远端内容未通过完整性校验，请检查网络或脚本地址（现有脚本未改动）']='Download failed or remote script failed integrity check; check network or SCRIPT_URL (local script unchanged)'
+        ['仍要强制禁用 IPv6？']='Force disable IPv6 anyway?'
+        ['仍要继续安装 XanMod 内核？']='Proceed with installing the XanMod kernel anyway?'
+        ['保存通知配置失败']='Failed to save notification settings'
+        ['保留已安装的更高版本管理脚本：']='Keeping newer installed management script: '
+        ['停用 Fail2ban 失败，服务仍在运行']='Failed to stop Fail2ban; service is still running'
+        ['停用防火墙失败，请查看: ufw status verbose']='Failed to disable firewall; check: ufw status verbose'
+        ['全局选项:']='Global options:'
+        ['关闭']='OFF'
+        ['关闭 morph=0']='Disabled morph=0'
+        ['关闭 morph=0（客户端必须同步关闭）']='Disabled morph=0 (clients must disable it too)'
+        ['写入 /etc/resolv.conf 失败（只读文件系统或权限受限）']='Failed to write /etc/resolv.conf (read-only filesystem or insufficient permissions)'
+        ['切换为 Cloudflare DNS-01']='Switch to Cloudflare DNS-01'
+        ['切换为 HTTP-01']='Switch to HTTP-01'
+        ['发送失败']='Send failed'
+        ['同 Vector，pin= 指纹随 Portal 重启变化，重启后需同步更新出口机连接串']='Same as Vector: pin= changes whenever Portal restarts, so update the Egress connection URL after restarts'
+        ['启动后未正常监听，请检查日志：']='is not listening after startup; check logs: '
+        ['告警推送']='Alert notification'
+        ['地址必须以 https:// 开头且不含引号或反斜杠']='URL must start with https:// and contain no quotes or backslashes'
+        ['地址格式不合法，请输入有效的域名或 IP']='Invalid host format; enter a valid domain name or IP address'
+        ['域名格式不合法，已中止以避免明文降级']='Invalid domain format; aborted to avoid silent plaintext downgrade'
+        ['备份中的 Fail2ban 配置包含禁止指令，已中止']='Fail2ban config in backup contains forbidden directives; aborted'
+        ['备份中的续期配置包含禁止钩子指令，已中止']='Certbot renewal config in backup contains forbidden hook directives; aborted'
+        ['备份中的配置文件包含不安全内容，已中止']='Config file in backup contains unsafe content; aborted'
+        ['备份归档安全校验未通过，已中止恢复：']='Backup archive failed security validation; restore aborted: '
+        ['备份归档未通过安全校验，已拒绝导入: ']='Backup archive failed security validation; import rejected: '
+        ['备份打包或加密失败']='Backup archiving or encryption failed'
+        ['备份文件包含 SUID/SGID/sticky 特殊权限，已中止']='Backup archive contains SUID/SGID/sticky special mode bits; aborted'
+        ['备份文件包含伪造符号链接，已中止']='Backup archive contains unauthorized or malformed symlinks; aborted'
+        ['备份文件包含禁止路径或脚本，已中止']='Backup archive contains forbidden paths or scripts; aborted'
+        ['备份文件包含符号链接、特殊设备或 SUID/SGID 权限，已拒绝导入']='Backup archive contains symlinks, special devices, or SUID/SGID bits; import rejected'
+        ['外部证书与私钥不匹配，跳过同步']='External certificate and private key do not match; skipping sync'
+        ['外部证书已过期，跳过同步']='External certificate has expired; skipping sync'
+        ['天！']='days!'
+        ['天，域名匹配），跳过重新签发']='days left, domain matches); skipping re-issuance'
+        ['存在指向其他地址的 A/AAAA 记录（如残留旧 AAAA 或多 A 记录）：']='has A/AAAA records pointing to other addresses (e.g., stale AAAA or extra A record): '
+        ['安装 Caddy 二进制失败']='Failed to install Caddy binary'
+        ['安装 cloudflared 二进制失败']='Failed to install cloudflared binary'
+        ['安装草稿文件安全校验未通过，已忽略']='Install draft file failed safety validation; ignored'
+        ['已同步 REALITY serverNames']='Synced REALITY serverNames'
+        ['开启']='ON'
+        ['开启 morph=1（v3 默认，客户端必须同步开启）']='Enabled morph=1 (v3 default; clients must enable it too)'
+        ['开启 morph=1（默认）']='Enabled morph=1 (default)'
+        ['当前为非 systemd 环境，已恢复配置与权限，请手动重启相关服务']='Non-systemd environment detected; configs and permissions restored — restart services manually'
+        ['当前为非 systemd 环境，已生成配置但无法由 systemctl 启动 nowhere']='Non-systemd environment detected; config generated, but systemctl cannot start nowhere'
+        ['当前正运行在 XanMod 内核上（']='Currently booted into XanMod kernel ('
+        ['当前解析不到任何 A/AAAA 记录（DNS 未生效或拼写错误），HTTP-01 很可能失败']='currently resolves to no A/AAAA records (DNS not propagated or typo); HTTP-01 will likely fail'
+        ['忽略非法 CADDY_EMAIL 值']='Ignoring invalid CADDY_EMAIL value'
+        ['恢复 /etc/resolv.conf 失败']='Failed to restore /etc/resolv.conf'
+        ['指定本次运行界面语言（优先级高于持久化配置）']='Set UI language for this run (overrides saved preference)'
+        ['指纹已变化，客户端需同步新指纹']='fingerprint changed — clients must update to the new pin'
+        ['提示：当前 Nowhere 使用 tls=1 临时自签证书，每日重启会导致客户端 pinned 指纹失效（建议迁移至 tls=2）']='Tip: Nowhere uses an ephemeral tls=1 cert; restarting changes the pinned fingerprint (consider migrating to tls=2)'
+        ['提示：该证书链未通过本机系统 CA 校验（可能是自签/测试 CA 或缺少中间证书，tls=2 客户端可能拒连）']='Tip: certificate chain failed local system CA verification (self-signed/staging CA or missing intermediate; tls=2 clients may reject it)'
+        ['放行 SSH 端口失败:']='Failed to allow SSH port:'
+        ['敏感文件权限或属主异常:']='Sensitive file has unsafe permissions or owner:'
+        ['敏感路径为异常符号链接:']='Sensitive path is an unexpected symlink:'
+        ['新版本脚本启动自检失败，已拒绝替换']='New script failed startup self-check; replacement rejected'
+        ['新脚本冒烟自检失败，已中止更新']='New script failed smoke check; update aborted'
+        ['新脚本安装或安装后自检失败，正在自动回滚...']='New script installation or post-install check failed; rolling back...'
+        ['无法创建临时校验目录']='Failed to create temporary validation directory'
+        ['无法创建备份目录：']='Failed to create backup directory: '
+        ['无法读取备份中的 env 文件']='Unable to read .env file from backup'
+        ['是否指向本机']='points to this server'
+        ['显示当前管理脚本版本号（无需 root）']='Show current management script version (root not required)'
+        ['替换后自检失败，已回滚至旧版本']='Post-replace self-check failed; rolled back to previous version'
+        ['未找到 journalctl，跳过日志清理']='journalctl not found; skipping log cleanup'
+        ['未放行 SSH 端口，已跳过启用防火墙']='SSH port not allowed; skipped enabling firewall'
+        ['未检测到 acme.sh 续期 cron 任务，正在自动安装...']='acme.sh renewal cron job not found; installing automatically...'
+        ['未检测到 systemd 或 /etc/cron.d，已跳过定时任务安装（可手动调用 adam maintain / adam watchdog）']='Neither systemd nor /etc/cron.d detected; skipped timer setup (run '\''adam maintain'\'' / '\''adam watchdog'\'' manually)'
+        ['未检测到 systemd 运行环境，已保存 Tunnel Token 但跳过启动服务']='Non-systemd environment detected; Tunnel Token saved, skipping service start'
+        ['未检测到 systemd 运行环境，已写入二进制与配置但跳过启动服务']='Non-systemd environment detected; binary and config written, skipping service start'
+        ['未检测到 systemd 运行环境，已更新 Realm 配置但跳过启动服务']='Non-systemd environment detected; Realm config updated, skipping service start'
+        ['未检测到 systemd 运行环境，已通过 Caddy 配置校验但跳过启动服务']='Non-systemd environment detected; Caddy config validated, skipping service start'
+        ['未检测到 systemd 运行环境，已通过配置校验但跳过启动服务']='Non-systemd environment detected; config validated, skipping service start'
+        ['未检测到 systemd，已写入 cron 定时任务: /etc/cron.d/adam-maintain']='systemd not detected; wrote cron schedule: /etc/cron.d/adam-maintain'
+        ['未检测到本机 IPv4 默认路由（疑似纯 IPv6 VPS）：禁用 IPv6 将导致本机完全失联！']='No IPv4 default route detected (likely an IPv6-only VPS): disabling IPv6 will lock you out completely!'
+        ['未能成功放行任何 SSH 端口，已中止防火墙操作以避免锁死 SSH']='Failed to allow any SSH port; firewall operation aborted to prevent SSH lockout'
+        ['未能探测到本机公网 IP，无法确认域名']='Could not detect server public IP to verify domain'
+        ['未高于本地']='is not newer than local'
+        ['来自环境变量（长度']='from environment variable (length'
+        ['检测到 Nowhere 正在续期证书，本轮跳过巡检']='Nowhere certificate renewal in progress; skipping watchdog check this round'
+        ['检测到 Nowhere 配置含显式 IPv6 地址，禁用 IPv6 后可能需要通过 adam reconfig 调整监听/出站地址']='Nowhere config contains explicit IPv6 addresses; after disabling IPv6 you may need to update listen/dial addresses via '\''adam reconfig'\'''
+        ['检测到 systemd 后端缺少 python3-systemd 依赖，尝试补装并重启 ...']='Detected missing python3-systemd for systemd backend; installing and restarting...'
+        ['检测到系统启用了 UEFI Secure Boot：未签名的 XanMod 内核可能导致重启无法引导']='UEFI Secure Boot is enabled: an unsigned XanMod kernel may fail to boot after reboot'
+        ['注意：Nowhere 重启后 tls=1 证书指纹已更新（已写入']='Notice: tls=1 certificate fingerprint rotated after Nowhere restart (saved to'
+        ['源证书与私钥不匹配，无法同步运行副本']='Source certificate and private key do not match; cannot sync runtime copy'
+        ['源证书与私钥不匹配，跳过同步以避免破坏运行中的 Nowhere 证书']='Source certificate and private key do not match; skipping sync to protect live Nowhere cert'
+        ['源证书仅剩']='Source certificate has only'
+        ['源证书缺失或不可读:']='Source certificate missing or unreadable:'
+        ['现有证书续期方式为']='Current certificate renewal method is'
+        ['申请证书中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...']='Requesting certificate (HTTP-01 on port 80, IPv4/IPv6 dual-stack)...'
+        ['真实证书(tls=2，系统 CA + 主机名校验)']='CA-signed cert (tls=2, system CA + hostname check)'
+        ['管理脚本已安装到']='Management script installed to'
+        ['系统里没有其他真实可启动内核镜像（/boot/vmlinuz-*），卸载 XanMod 后将无法启动，已拒绝']='No other bootable kernel image (/boot/vmlinuz-*) found; refusing to uninstall XanMod to prevent an unbootable host'
+        ['续期检查完成（证书尚未到期，无需续签）']='Renewal check complete (certificate not yet due for renewal)'
+        ['续期检查完成（证书尚未到期，无需重启）']='Renewal check complete (certificate unchanged; no restart needed)'
+        ['脚本自更新强制 SHA-256 校验（推荐开启）']='Require strict SHA-256 verification on script self-update (recommended)'
+        ['自动确认普通交互提示（高风险确认仍会拒绝）']='Auto-confirm routine prompts (dangerous actions are still rejected)'
+        ['自签证书(tls=1，靠 pin= 指纹锁定)']='Self-signed cert (tls=1, pinned via pin= fingerprint)'
+        ['节点 tag 不合法：']='Invalid node tag: '
+        ['草稿续装需要重新输入 DNS-01 API 凭证（草稿不保存明文密钥）：']='Resuming from draft requires re-entering DNS-01 API credentials (drafts do not store plaintext secrets):'
+        ['警告：未能获取远端 .sha256 文件，当前处于非严格模式（MAINT_SCRIPT_STRICT_SHA=0），跳过校验']='Warning: could not fetch remote .sha256 file; skipping check because MAINT_SCRIPT_STRICT_SHA=0'
+        ['警告：系统缺少 ss 工具，已降级为仅检查服务 active 状态以防重启风暴']='Warning: '\''ss'\'' tool missing; degraded to service-active check only to prevent restart storm'
+        ['证书与私钥不匹配，已拒绝部署']='Certificate and private key do not match; deployment rejected'
+        ['证书副本同步失败，保持原运行副本不变']='Runtime certificate sync failed; keeping previous runtime copy unchanged'
+        ['证书同步后重启失败，请检查日志：journalctl -u adam-xray -n 20']='Restart failed after cert sync; check logs: journalctl -u adam-xray -n 20'
+        ['证书已更新并重启 Nowhere']='Certificate renewed and Nowhere restarted'
+        ['证书生效时间（notBefore）晚于当前系统时间，请检查系统时钟同步']='Certificate notBefore timestamp is in the future; check system clock / NTP sync'
+        ['证书申请中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...']='Requesting certificate (HTTP-01 on port 80, IPv4/IPv6 dual-stack)...'
+        ['证书缺失:']='Certificate missing:'
+        ['路径含 ; 或 =，已中止以避免明文降级']='Path contains '\'';'\'' or '\''='\''; aborted to avoid silent plaintext downgrade'
+        ['路径含非法字符，已中止以避免明文降级']='Path contains illegal characters; aborted to avoid silent plaintext downgrade'
+        ['软件包卸载失败，请手动移除 fail2ban']='Package removal failed; please remove fail2ban manually'
+        ['运行副本   :']='Runtime copy:'
+        ['运行副本与源证书不一致，请检查同步:']='Runtime cert copy differs from source cert; check sync:'
+        ['运行副本证书仅剩']='Runtime cert copy has only'
+        ['运行副本证书缺失:']='Runtime cert copy missing:'
+        ['运行证书副本与源证书不一致，将尝试同步...']='Runtime cert copy differs from source cert; syncing...'
+        ['运行证书副本与源证书不一致，建议执行 adam repair 同步：']='Runtime cert copy differs from source cert; run '\''adam repair'\'' to sync: '
+        ['运行证书副本剩余']='Runtime cert copy has'
+        ['运行证书副本剩余约']='Runtime cert copy expires in ~'
+        ['运行证书副本已过期']='Runtime cert copy has expired'
+        ['运行证书副本无法读取：']='Unable to read runtime cert copy: '
+        ['运行证书副本缺失：']='Runtime cert copy missing: '
+        ['邮箱格式不正确（例: admin@example.com）']='Invalid email format (e.g., admin@example.com)'
+        ['部分 Snell 附加端口未成功启动，请查看上方日志']='Some Snell extra ports failed to start; see logs above'
+        ['配置文件安全校验失败（包含非法或可疑语句），已拒绝加载：']='Config file failed safety validation (disallowed or suspicious content); refused to load: '
+        ['配置重载失败，正在回滚拦截状态...']='Config reload failed; rolling back block status...'
+        ['重启失败，请查看 journalctl -u']='Restart failed; check journalctl -u'
+        ['重试当前方式']='Retry current method'
+        ['需放行:']='Need to allow:'
+        ['非 systemd 环境']='Non-systemd environment'
+        ['非交互模式（按默认安全选项运行）']='Non-interactive mode (use safe defaults)'
+        ['首次安装启动失败，已清理本次新增文件']='First-time install failed to start; cleaned up newly created files'
+        ['（CDN）']=' (CDN)'
+        ['（直连域名证书）']=' (Direct Domain TLS)'
+        ['（请执行 adam repair 或下方续期同步）']=' (run '\''adam repair'\'' or renew/sync below)'
+        ['（跨 v3.2.0 需先升级对端，跳过自动更新）']=' (crossing v3.2.0 requires upgrading peer first; skipping auto-update)'
+        ['（通配）']=' (wildcard)'
+        ['），请同步更新客户端配置！']='); please update client configs!'
+        ['）：卸载后请务必确认 update-grub 成功再重启']='): verify update-grub succeeds before rebooting'
+        ['，Prelude 策略']=', Prelude policy'
+        ['，但本机公网 IP 为']=', but this server'\''s public IP is'
+        ['，将重新签发以切换为 HTTP-01 standalone 续期...']='; re-issuing to switch to HTTP-01 standalone renewal...'
+        ['，将重新签发以切换为 dns-cloudflare 续期...']='; re-issuing to switch to dns-cloudflare renewal...'
+        ['，自动更新跳过']=', auto-update skipped'
     )
     _I18N_INIT=1
 }
@@ -2745,10 +2920,19 @@ L() {
     printf '%s' "${I18N[$k]:-$k}"
 }
 
+# Lf TEMPLATE [ARGS...]：参数化本地化（避免英文语序因拼接变量错乱）
+Lf() {
+    local tmpl="$1"
+    shift
+    # shellcheck disable=SC2059
+    printf "$(L "$tmpl")" "$@"
+}
+
 set_lang_menu() {
+    local _lang_choice=""
     echo "  1) $(L '中文') (zh)"
     echo "  2) English (en)"
-    read -rp "$(L '请选择') [1/2]: " _lang_choice
+    read -rp "$(L '请选择') [1/2]: " _lang_choice || return 0
     case "$_lang_choice" in
         1) set_lang zh ;;
         2) set_lang en ;;
@@ -2757,50 +2941,103 @@ set_lang_menu() {
 }
 
 # 首次使用 / 安装开始时先选语言（双语提示，不依赖当前语言设置）
+# 若已通过 /etc/adam/lang、环境变量 ADAM_LANG 或 --lang 显式指定语言，则不重复提问且不覆盖
 ask_lang_first_time() {
+    local _first_lang=""
     [ -f "$LANG_FILE" ] && return 0
+    [ "${_ADAM_LANG_ENV_SET:-0}" = "1" ] && return 0
+    [ "${ADAM_NON_INTERACTIVE:-0}" = "1" ] && return 0
     [ -t 0 ] || return 0
     echo "  1) 中文 (zh)"
     echo "  2) English (en)"
-    read -rp "请选择语言 / Choose language [1/2, default 1]: " _first_lang
+    read -rp "请选择语言 / Choose language [1/2, default 1]: " _first_lang || return 0
     case "$_first_lang" in 2) set_lang en ;; *) set_lang zh ;; esac
 }
 
 # adam lang [zh|en]：切换界面语言并持久化；不带参数显示当前语言
 set_lang() {
     local want="${1:-}"
+    want="${want//$'\r'/}"
+    want="${want//[[:space:]]/}"
+    want="${want,,}"
     case "$want" in
         zh|en) : ;;
-        "") info "$(L '当前语言：')${ADAM_LANG}$(L '（zh=中文 / en=English，切换：adam lang zh')|$(L 'en）')"; return 0 ;;
+        "") info "$(L '当前语言：') ${ADAM_LANG}$(L '（zh=中文 / en=English，切换：adam lang zh')|$(L 'en）')"; return 0 ;;
         *) warn "$(L '用法：adam lang zh')|$(L 'en（当前：')${ADAM_LANG}$(L '）')"; return 1 ;;
     esac
     mkdir -p "$(dirname "$LANG_FILE")"
     printf '%s\n' "$want" > "$LANG_FILE"
     ADAM_LANG="$want"
+    _ADAM_LANG_ENV_SET=1
     [ "$ADAM_LANG" = "en" ] && init_i18n_en
-    success "$(L '语言已切换为') ${want}$(L '（zh=中文 / en=English），下次打开菜单生效')"
+    success "$(L '语言已切换为') ${want}$(L '（zh=中文 / en=English）')"
 }
 
+# 解析全局前置参数（--lang zh|en / --yes / -y / --non-interactive），在 root 检查之前处理
+_ADAM_PARSED_ARGS=()
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --lang)
+            if [ "$#" -lt 2 ]; then
+                echo "Missing value for --lang (expected zh or en)" >&2
+                exit 1
+            fi
+            ADAM_LANG="$2"
+            _ADAM_LANG_ENV_SET=1
+            shift 2
+            ;;
+        --lang=*)
+            ADAM_LANG="${1#--lang=}"
+            _ADAM_LANG_ENV_SET=1
+            shift
+            ;;
+        --yes|-y)
+            ADAM_ASSUME_YES=1
+            shift
+            ;;
+        --non-interactive)
+            ADAM_NON_INTERACTIVE=1
+            shift
+            ;;
+        --)
+            shift
+            while [ "$#" -gt 0 ]; do _ADAM_PARSED_ARGS+=("$1"); shift; done
+            break
+            ;;
+        *)
+            _ADAM_PARSED_ARGS+=("$1")
+            shift
+            ;;
+    esac
+done
+set -- "${_ADAM_PARSED_ARGS[@]}"
+
 load_lang
-[ "$EUID" -ne 0 ] && error "$(L '请以 root 用户运行此脚本')"
 
 ACTION="${1:-menu}"
 if [ "$#" -gt 0 ]; then shift; fi
 ACTION_ARGS=("$@")
 
-# ── 脚本 v4.0 通用基础设施 ─────────────────────────────────────
+# 允许非 root 查看 help / --version；保持行首精确为 [ "$EUID" -ne 0 ] 以兼容全部测试脚本
+[ "$EUID" -ne 0 ] && case "${ACTION:-menu}" in help|-h|--help|--version|-V) : ;; *) error "$(L '请以 root 用户运行此脚本')" ;; esac
+
+# ── 脚本 v4.0 / v8.8 通用基础设施 ────────────────────────────────
 
 # 临时目录统一登记，脚本（或菜单动作所在的子 shell）退出时清理
 _CLEANUP_DIRS=()
 _cleanup() {
-    local d
+    local d cur_pid="${BASHPID:-$$}"
     for d in "${_CLEANUP_DIRS[@]}"; do
         if [ -n "$d" ] && [ -d "$d" ]; then rm -rf "$d"; fi
     done
+    if [ -n "${_MAINT_LOCK_DIR:-}" ] && [ "${_MAINT_LOCK_PID:-}" = "$cur_pid" ] && [ -d "$_MAINT_LOCK_DIR" ]; then
+        rm -rf "$_MAINT_LOCK_DIR" 2>/dev/null || true
+    fi
     return 0
 }
 trap _cleanup EXIT
-trap '_cleanup; exit 143' TERM HUP
+trap '_cleanup; exit 143' TERM
+trap '_cleanup; exit 129' HUP
 
 # 新建临时工作目录，路径写入全局 WORKDIR（不能用 $(...) 调用，否则登记会丢在子 shell 里）
 make_workdir() {
@@ -2810,16 +3047,36 @@ make_workdir() {
     return 0
 }
 
-# confirm "提示" [y|n]：第二个参数是回车时的默认值；设置 ADAM_ASSUME_YES=1 时非交互自动同意
+# confirm "提示" [y|n] [mode: ""|dangerous|retry]
+#   - dangerous：高风险操作（删 SSH 规则、跳过 SHA256 校验等）在 ADAM_ASSUME_YES=1 / 非交互下绝不自动放行
+#   - retry：在 ADAM_ASSUME_YES=1 下最多自动重试 3 次，防止死循环与 /tmp 耗尽
+_ADAM_AUTO_RETRY_COUNT=0
 confirm() {
-    local prompt="$1" def="${2:-n}" ans=""
-    if [ "${ADAM_ASSUME_YES:-0}" = "1" ]; then return 0; fi
+    local prompt="$1" def="${2:-n}" mode="${3:-}" ans=""
+    if [ "$mode" = "dangerous" ]; then
+        if [ "${ADAM_ASSUME_YES:-0}" = "1" ] || [ "${ADAM_NON_INTERACTIVE:-0}" = "1" ] || [ ! -t 0 ]; then
+            return 1
+        fi
+    elif [ "$mode" = "retry" ]; then
+        if [ "${ADAM_ASSUME_YES:-0}" = "1" ] || [ "${ADAM_NON_INTERACTIVE:-0}" = "1" ]; then
+            _ADAM_AUTO_RETRY_COUNT=$((_ADAM_AUTO_RETRY_COUNT + 1))
+            if [ "$_ADAM_AUTO_RETRY_COUNT" -le 3 ]; then return 0; fi
+            _ADAM_AUTO_RETRY_COUNT=0
+            return 1
+        fi
+    elif [ "${ADAM_ASSUME_YES:-0}" = "1" ]; then
+        return 0
+    elif [ "${ADAM_NON_INTERACTIVE:-0}" = "1" ]; then
+        [ "$def" = "y" ] && return 0 || return 1
+    fi
     if [ "$def" = "y" ]; then
         read -rp "$(L "$prompt") [Y/n]: " ans || { [ -n "$ans" ] || return 1; }
-        [[ ! "$ans" =~ ^[Nn]$ ]]
+        ans="${ans//[[:space:]]/}"
+        [[ ! "${ans,,}" =~ ^(n|no)$ ]]
     else
         read -rp "$(L "$prompt") [y/N]: " ans || { [ -n "$ans" ] || return 1; }
-        [[ "$ans" =~ ^[Yy]$ ]]
+        ans="${ans//[[:space:]]/}"
+        [[ "${ans,,}" =~ ^(y|yes)$ ]]
     fi
 }
 
@@ -2829,13 +3086,14 @@ pause_return() {
 }
 
 # 在子 shell 中执行一个菜单动作：动作里的 error/exit、set -e 触发的中止、Ctrl+C
-# 都只结束这一个动作，不会把整个菜单带走。
+# 都只结束这一个动作，不会把整个菜单带走；动作返回后重新加载语言，确保界面切换立即生效。
 run_action() {
     set +e
     trap ':' INT
     ( trap _cleanup EXIT; trap - INT; _CLEANUP_DIRS=(); set -e; "$@" )
     trap - INT
     set -e
+    load_lang
     return 0
 }
 
@@ -2855,9 +3113,12 @@ _pkg_map_name() {
         dnf:iproute2|yum:iproute2) printf 'iproute' ;;
         dnf:gnupg|yum:gnupg)       printf 'gnupg2' ;;
         dnf:dnsutils|yum:dnsutils) printf 'bind-utils' ;;
+        dnf:cron|yum:cron)         printf 'cronie' ;;
         apk:dnsutils)              printf 'bind-tools' ;;
         apk:gnupg)                 printf 'gnupg' ;;
         apk:qrencode)              printf 'libqrencode-tools' ;;
+        apk:python3-certbot-dns-cloudflare) printf 'certbot-dns-cloudflare' ;;
+        apk:python3-systemd)       printf 'py3-systemd' ;;
         *)                         printf '%s' "$pkg" ;;
     esac
 }
@@ -2938,15 +3199,18 @@ ensure_prereqs() {
     return 0
 }
 
-# version_ge A B：A >= B（只比较 X.Y.Z 数字部分；解析不了的按 0.0.0 处理）
+# version_ge A B：A >= B（支持任意段数如 4 段版本号，无 BusyBox sort -V 依赖，无 set -e 算术陷阱）
 version_ge() {
-    local a="${1#v}" b="${2#v}" i x y an bn asuf bsuf
+    local a="${1#v}" b="${2#v}" i x y an bn asuf bsuf maxn
     local -a A=() B=()
     an="${a%%[^0-9.]*}"; bn="${b%%[^0-9.]*}"
-    asuf="${a#$an}"; bsuf="${b#$bn}"
+    asuf="${a#"$an"}"; bsuf="${b#"$bn"}"
     IFS=. read -r -a A <<< "$an"
     IFS=. read -r -a B <<< "$bn"
-    for i in 0 1 2; do
+    maxn="${#A[@]}"
+    if [ "${#B[@]}" -gt "$maxn" ]; then maxn="${#B[@]}"; fi
+    if [ "$maxn" -lt 3 ]; then maxn=3; fi
+    for ((i = 0; i < maxn; i++)); do
         x="${A[$i]:-0}"; y="${B[$i]:-0}"
         [[ "$x" =~ ^[0-9]+$ ]] || x=0
         [[ "$y" =~ ^[0-9]+$ ]] || y=0
@@ -2961,12 +3225,16 @@ version_ge() {
     as_tag="${asuf%%[0-9]*}"; as_num="${asuf#"$as_tag"}"
     bs_tag="${bsuf%%[0-9]*}"; bs_num="${bsuf#"$bs_tag"}"
     if [ "$as_tag" = "$bs_tag" ] && [[ "$as_num" =~ ^[0-9]+$ ]] && [[ "$bs_num" =~ ^[0-9]+$ ]]; then
-        (( 10#$as_num >= 10#$bs_num ))
-        return $?
+        if (( 10#$as_num >= 10#$bs_num )); then return 0; else return 1; fi
     fi
-    [ "$(printf '%s\n%s\n' "$asuf" "$bsuf" | sort -V | tail -n 1)" = "$asuf" ]
+    # 词法比较后缀（不依赖 GNU sort -V，兼容 Alpine BusyBox）
+    if [[ "$asuf" > "$bsuf" ]]; then return 0; else return 1; fi
 }
 
+# 检测当前环境是否运行真实 systemd（容器 / OpenRC 环境返回 1，避免 set -e 中途崩掉）
+_systemd_available() {
+    [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1
+}
 # ══════════════════════════════════════════════════════════════
 #   v8.6 核心安全下载、CSPRNG 随机引擎、ELF/SHA256 校验与预检
 # ══════════════════════════════════════════════════════════════
@@ -3021,18 +3289,19 @@ csprng_hex() {
 
 # csprng_base64 NBYTES：输出 NBYTES 字节 CSPRNG 的标准 Base64（无换行）
 csprng_base64() {
-    local n="${1:-32}" out=""
+    local n="${1:-32}" out="" exp_len
     [[ "$n" =~ ^[1-9][0-9]*$ ]] || return 1
+    exp_len=$(( ((n + 2) / 3) * 4 ))
     if command -v openssl >/dev/null 2>&1; then
         out="$(openssl rand -base64 "$n" 2>/dev/null | tr -d ' \r\n' || true)"
     fi
-    if [ -z "$out" ] && command -v python3 >/dev/null 2>&1; then
+    if [ "${#out}" -ne "$exp_len" ] && command -v python3 >/dev/null 2>&1; then
         out="$(python3 -c 'import base64,os,sys; print(base64.b64encode(os.urandom(int(sys.argv[1]))).decode())' "$n" 2>/dev/null | tr -d ' \r\n' || true)"
     fi
-    if [ -z "$out" ] && [ -r /dev/urandom ]; then
-        out="$(dd if=/dev/urandom bs="$n" count=1 status=none 2>/dev/null | base64 2>/dev/null | tr -d ' \r\n' || true)"
+    if [ "${#out}" -ne "$exp_len" ] && [ -r /dev/urandom ]; then
+        out="$(dd if=/dev/urandom bs="$n" count=1 iflag=fullblock status=none 2>/dev/null | base64 2>/dev/null | tr -d ' \r\n' || true)"
     fi
-    [ -n "$out" ] || return 1
+    [[ "$out" =~ ^[A-Za-z0-9+/]+=*$ ]] && [ "${#out}" -eq "$exp_len" ] || return 1
     printf '%s' "$out"
 }
 
@@ -3178,7 +3447,7 @@ github_latest_tag() {
 }
 
 # github_asset_sha256 REPO TAG ASSET：提取 GitHub Release 官方资产 SHA256（64 位小写 hex）
-# 1) GitHub API releases/tags（Python 优先，无 Python 用纯 awk 状态机解析，兼容嵌套 uploader 与旧版 mawk）
+# 1) GitHub API releases/tags（Python 优先，无 Python 用纯 awk 状态机解析，兼容嵌套 uploader、mawk 与 BusyBox awk）
 # 2) API 被限流时自动回退抓取 github.com/.../releases/expanded_assets/<tag> 页面
 github_asset_sha256() {
     local repo="$1" tag="$2" asset="$3" json="" html="" digest=""
@@ -3196,9 +3465,9 @@ for a in data.get("assets", []):
         break' 2>/dev/null || true)"
     fi
     if [ -z "$digest" ] && [ -n "$json" ]; then
-        # 纯 awk 兜底：兼容多行、压缩 JSON 及资产内的嵌套 uploader 对象，不使用 {64} 以兼容旧版 mawk
+        # 纯 awk 兜底：单字符 RS="{" 兼容 POSIX / BusyBox / mawk / gawk
         digest="$(printf '%s\n' "$json" | awk -v want="$asset" '
-            BEGIN { RS="\\{"; FS="\""; cur_nm="" }
+            BEGIN { RS="{"; FS="\""; cur_nm="" }
             {
                 dg=""
                 for (i = 2; i <= NF; i += 2) {
@@ -3234,13 +3503,24 @@ for a in data.get("assets", []):
     return 1
 }
 
-# preflight_install_check COMP_NAME BIN_PATH CONF_DIR：安装前架构、磁盘空间与目标路径预检
+# preflight_install_check COMP_NAME BIN_PATH CONF_DIR：安装前架构、磁盘空间（二进制与配置双分区）与目标路径预检
 preflight_install_check() {
-    local comp="$1" binp="$2" confd="$3" arch avail_mb check_dir
+    local comp="$1" binp="$2" confd="$3" arch avail_mb check_dir conf_parent conf_mb
     arch="$(uname -m)"
     check_dir="$(dirname "$binp")"
     [ -d "$check_dir" ] || check_dir="/"
     avail_mb="$(df -Pm "$check_dir" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+    conf_parent="$confd"
+    while [ ! -d "$conf_parent" ] && [ "$conf_parent" != "/" ]; do
+        conf_parent="$(dirname "$conf_parent")"
+    done
+    [ -d "$conf_parent" ] || conf_parent="/"
+    conf_mb="$(df -Pm "$conf_parent" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+    if [[ "$avail_mb" =~ ^[0-9]+$ && "$conf_mb" =~ ^[0-9]+$ ]] && [ "$conf_mb" -lt "$avail_mb" ]; then
+        avail_mb="$conf_mb"
+    elif [[ ! "$avail_mb" =~ ^[0-9]+$ && "$conf_mb" =~ ^[0-9]+$ ]]; then
+        avail_mb="$conf_mb"
+    fi
     info "$(L '安装预检：')${comp}  |  $(L '架构:') ${arch}  |  $(L '二进制:') ${binp}  |  $(L '配置目录:') ${confd}"
     if [[ "$avail_mb" =~ ^[0-9]+$ ]]; then
         if [ "$avail_mb" -lt 30 ]; then
@@ -3256,18 +3536,19 @@ preflight_install_check() {
     return 0
 }
 
-# env_file_safe FILE：source 前校验 .env 文件安全（拒绝符号链接、非法键名、未转义 $ / ` / " 等可执行内容）
-env_file_safe() {
-    local f="$1" line key val rest n=0
+# _env_file_safe_re FILE KEY_REGEX：通用安全 .env 校验（拒绝符号链接、非法键名、未转义 $ / ` / " 等可执行内容）
+_env_file_safe_re() {
+    local f="$1" key_re="$2" line key val rest n=0
     [ -f "$f" ] && [ ! -L "$f" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
         case "$line" in
             ""|"#"*) continue ;;
             *=*) key="${line%%=*}"; rest="${line#*=}" ;;
             *) return 1 ;;
         esac
         n=$((n + 1))
-        [[ "$key" =~ ^(RULE|FWD|SITE|N|CF|NOWHERE|EGRESS|NOTIFY)_[A-Z0-9_]+$ ]] || return 1
+        [[ "$key" =~ $key_re ]] || return 1
         case "$rest" in
             \"*\") val="${rest:1:${#rest}-2}" ;;
             *) return 1 ;;
@@ -3282,6 +3563,16 @@ env_file_safe() {
     return 0
 }
 
+# env_file_safe FILE：source 前校验模块 .env 文件安全
+env_file_safe() {
+    _env_file_safe_re "$1" '^(RULE|FWD|SITE|N|CF|NOWHERE|EGRESS|NOTIFY)_[A-Z0-9_]+$'
+}
+
+# nowhere_env_safe FILE：source 前校验 nowhere.env / egress.env / .install-draft.env 安全
+nowhere_env_safe() {
+    _env_file_safe_re "$1" '^((NOWHERE|EGRESS)_[A-Z0-9_]+|[A-Z][A-Z0-9_]*_VALUE|TLS_MODE|CERT_METHOD|DOMAIN|PUBLIC_HOST|EMAIL|DNS_API|PORT_MODE|PORT|TCP_PORT|UDP_PORT|NET|TCP_FAMILY|UDP_FAMILY|LISTEN_HOST|SHARED_KEY|MORPH|MORPH_TCP_PRELUDE|MORPH_UDP_PRELUDE|HANDSHAKE_TIMEOUT|OUT_TYPE|SOCKS|DIAL_MODE|DIAL|DIAL4|DIAL6|RATE|ETAR|GENERATE_VECTOR|VECTOR_CARRIER|VECTOR_SOCKS|GENERATE_EGRESS|EGRESS_CARRIER|EGRESS_DIAL_MODE|EGRESS_DIAL|EGRESS_DIAL4|EGRESS_DIAL6)$'
+}
+
 # _json_escape STR：将字符串转义为合法 JSON 字符串内容（不含首尾双引号）
 _json_escape() {
     local s="${1:-}"
@@ -3293,6 +3584,10 @@ _json_escape() {
     s="${s//$'\n'/\\n}"
     s="${s//$'\r'/\\r}"
     s="${s//$'\t'/\\t}"
+    s="${s//$'\b'/\\b}"
+    s="${s//$'\f'/\\f}"
+    # 剔除剩余 ASCII 控制字符（0x00-0x1f），防止产生非法 JSON
+    s="$(printf '%s' "$s" | tr -d '\000-\037')"
     printf '%s' "$s"
 }
 
@@ -3325,12 +3620,14 @@ fix_ntp_sync() {
     if command -v timedatectl >/dev/null 2>&1; then
         timedatectl set-ntp true >/dev/null 2>&1 || true
     fi
-    if systemctl list-unit-files systemd-timesyncd.service 2>/dev/null | awk '/^systemd-timesyncd\.service/{f=1} END{exit !f}'; then
-        systemctl enable --now systemd-timesyncd >/dev/null 2>&1 || true
-    elif systemctl list-unit-files chrony.service 2>/dev/null | awk '/^chrony\.service/{f=1} END{exit !f}'; then
-        systemctl enable --now chrony >/dev/null 2>&1 || true
-    elif systemctl list-unit-files chronyd.service 2>/dev/null | awk '/^chronyd\.service/{f=1} END{exit !f}'; then
-        systemctl enable --now chronyd >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        if systemctl list-unit-files systemd-timesyncd.service 2>/dev/null | awk '/^systemd-timesyncd\.service/{f=1} END{exit !f}'; then
+            systemctl enable --now systemd-timesyncd >/dev/null 2>&1 || true
+        elif systemctl list-unit-files chrony.service 2>/dev/null | awk '/^chrony\.service/{f=1} END{exit !f}'; then
+            systemctl enable --now chrony >/dev/null 2>&1 || true
+        elif systemctl list-unit-files chronyd.service 2>/dev/null | awk '/^chronyd\.service/{f=1} END{exit !f}'; then
+            systemctl enable --now chronyd >/dev/null 2>&1 || true
+        fi
     fi
     return 0
 }
@@ -3354,9 +3651,9 @@ notify_save() {
     state_save "$NOTIFY_ENV" "$MAINT_DIR" 755 NOTIFY_ENABLED NOTIFY_TYPE NOTIFY_TG_TOKEN NOTIFY_TG_CHAT_ID NOTIFY_BARK_URL NOTIFY_WEBHOOK_URL
 }
 
-# notify_send TITLE BODY [force]：发送运维告警（走 secure_curl HTTPS TLS>=1.2，不暴露密钥到命令行）
+# notify_send TITLE BODY [force]：发送运维告警（走 secure_curl HTTPS TLS>=1.2，不暴露密钥到命令行，拒绝反斜杠注入并记录投递失败）
 notify_send() {
-    local title="$1" body="$2" force="${3:-}" host full_msg payload url_clean
+    local title="$1" body="$2" force="${3:-}" host full_msg payload url_clean rc=0
     notify_load
     if [ "$force" != "force" ] && [ "$NOTIFY_ENABLED" != "1" ]; then return 0; fi
     host="$(hostname -s 2>/dev/null || echo 'vps')"
@@ -3369,31 +3666,37 @@ notify_send() {
             secure_curl -fsS --max-time 10 -H 'Content-Type: application/json' \
                 -d "$payload" \
                 -K <(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$NOTIFY_TG_TOKEN") \
-                >/dev/null 2>&1 || return 1
+                >/dev/null 2>&1 || rc=$?
             ;;
         bark)
             [[ "$NOTIFY_BARK_URL" == https://* ]] || return 1
-            [[ "$NOTIFY_BARK_URL" != *'"'* && "$NOTIFY_BARK_URL" != *$'\n'* && "$NOTIFY_BARK_URL" != *$'\r'* ]] || return 1
+            [[ "$NOTIFY_BARK_URL" != *'"'* && "$NOTIFY_BARK_URL" != *'\'* && "$NOTIFY_BARK_URL" != *$'\n'* && "$NOTIFY_BARK_URL" != *$'\r'* ]] || return 1
             url_clean="${NOTIFY_BARK_URL%/}"
             payload="{\"title\":\"$(_json_escape "[${host}] ${title}")\",\"body\":\"$(_json_escape "$body")\"}"
             secure_curl -fsS --max-time 10 -H 'Content-Type: application/json' \
                 -d "$payload" \
                 -K <(printf 'url = "%s"\n' "$url_clean") \
-                >/dev/null 2>&1 || return 1
+                >/dev/null 2>&1 || rc=$?
             ;;
         webhook)
             [[ "$NOTIFY_WEBHOOK_URL" == https://* ]] || return 1
-            [[ "$NOTIFY_WEBHOOK_URL" != *'"'* && "$NOTIFY_WEBHOOK_URL" != *$'\n'* && "$NOTIFY_WEBHOOK_URL" != *$'\r'* ]] || return 1
+            [[ "$NOTIFY_WEBHOOK_URL" != *'"'* && "$NOTIFY_WEBHOOK_URL" != *'\'* && "$NOTIFY_WEBHOOK_URL" != *$'\n'* && "$NOTIFY_WEBHOOK_URL" != *$'\r'* ]] || return 1
             payload="{\"host\":\"$(_json_escape "$host")\",\"title\":\"$(_json_escape "$title")\",\"body\":\"$(_json_escape "$body")\",\"text\":\"$(_json_escape "$full_msg")\"}"
             secure_curl -fsS --max-time 10 -H 'Content-Type: application/json' \
                 -d "$payload" \
                 -K <(printf 'url = "%s"\n' "$NOTIFY_WEBHOOK_URL") \
-                >/dev/null 2>&1 || return 1
+                >/dev/null 2>&1 || rc=$?
             ;;
         *)
             return 1
             ;;
     esac
+    if [ "$rc" -ne 0 ]; then
+        if declare -F maint_log >/dev/null 2>&1; then
+            maint_log "[$(L '告警推送')] ${NOTIFY_TYPE} $(L '发送失败') (rc=${rc}): ${title}" >/dev/null 2>&1 || true
+        fi
+        return 1
+    fi
     return 0
 }
 
@@ -3433,8 +3736,9 @@ fw_state_text() {
 
 # Nowhere Portal 需要的入站端口，每行一个 ufw 规格（Egress 角色不需要入站端口）
 nowhere_ports() {
-    [ -f "$CONFIG_FILE" ] || return 0
+    [ -f "$CONFIG_FILE" ] && [ ! -L "$CONFIG_FILE" ] || return 0
     if [ "$(current_role)" = "egress" ]; then return 0; fi
+    if ! nowhere_env_safe "$CONFIG_FILE"; then return 0; fi
     (
         # shellcheck disable=SC1090
         source "$CONFIG_FILE" 2>/dev/null || exit 0
@@ -3472,11 +3776,20 @@ managed_ports() {
 }
 
 fw_allow_ssh() {
-    local p
-    while IFS= read -r p; do
+    local p ok=0 total=0
+    while IFS= read -r p || [ -n "$p" ]; do
         [ -n "$p" ] || continue
-        ufw allow "${p}/tcp" >/dev/null 2>&1 || true
+        total=$((total + 1))
+        if ufw allow "${p}/tcp" >/dev/null 2>&1; then
+            ok=$((ok + 1))
+        else
+            warn "$(L '放行 SSH 端口失败:') ${p}/tcp"
+        fi
     done < <(detect_ssh_ports | tr ' ' '\n')
+    if [ "$total" -eq 0 ] || [ "$ok" -eq 0 ]; then
+        warn "$(L '未能成功放行任何 SSH 端口，已中止防火墙操作以避免锁死 SSH')"
+        return 1
+    fi
     return 0
 }
 
@@ -3495,23 +3808,41 @@ fw_sync_managed() {
     return 0
 }
 
-# fw_is_allowed PORT PROTO：是否已有覆盖该端口的 allow 规则（防火墙未启用时也能查）
-# v8.6（BUG-14b）：兼容 OpenSSH/ssh 命名规则、逗号多端口（80,443/tcp、port 22,2222）及端口段（lo:hi）
+# fw_is_allowed PORT PROTO：是否已有覆盖该端口的全局入站 allow/limit 规则（防火墙未启用时也能查）
+# v8.8（M3）：兼容 ufw limit、log/log-all、comment '...'、带空格引号应用名（'Nginx Full'），
+# 忽略仅限回环（in on lo）或仅限特定源 IP（from <non-any>）的规则，避免误判为全局已放行。
 fw_is_allowed() {
-    local port="$1" proto="$2" added line rest spec rng rp lo hi sp tok
+    local port="$1" proto="$2" added line rest spec rng rp lo hi sp tok from_src
     local -a toks=()
     added="$(LC_ALL=C ufw show added 2>/dev/null || true)"
     while IFS= read -r line; do
         case "$line" in
             "ufw allow "*) rest="${line#ufw allow }" ;;
+            "ufw limit "*) rest="${line#ufw limit }" ;;
             *) continue ;;
         esac
-        # 跳过出站规则，剥离显式入站前缀 "in "
+        # 剥离尾部的 comment '...' / comment "..."
+        rest="$(printf '%s' "$rest" | sed -E "s/[[:space:]]+comment[[:space:]]+('[^']*'|\"[^\"]*\")[[:space:]]*\$//")"
+        # 跳过出站规则，剥离显式入站前缀 "in " 及 "in on <iface> "
         case "$rest" in
             "out "*) continue ;;
-            "in "*)  rest="${rest#in }" ;;
+            "in on lo "*) continue ;;
+            "in on "*) rest="${rest#in on }"; rest="${rest#* }" ;;
+            "in "*) rest="${rest#in }" ;;
         esac
-        # 带来源/接口的规则：ufw allow from 1.2.3.4 to any port 22,2222 proto tcp
+        # 剥离 log / log-all 修饰符
+        case "$rest" in
+            "log-all "*) rest="${rest#log-all }" ;;
+            "log "*)     rest="${rest#log }" ;;
+        esac
+        # 带来源/目标的规则：跳过限定源 IP（非 any / 0.0.0.0/0 / ::/0）的规则
+        if [[ "$rest" == *"from "* ]]; then
+            from_src="$(printf '%s' "$rest" | sed -nE 's/.*from[[:space:]]+([^[:space:]]+).*/\1/p' | head -1 || true)"
+            case "$from_src" in
+                any|0.0.0.0/0|::/0) ;;
+                *) continue ;;
+            esac
+        fi
         if [[ "$rest" == *" port "* ]]; then
             local p pr
             p="$(printf '%s' "$rest" | sed -nE 's/.* port ([^ ]+).*/\1/p' | head -1 || true)"
@@ -3525,9 +3856,16 @@ fw_is_allowed() {
             fi
             continue
         fi
-        spec="${rest%% *}"
-        # 去掉引号（例如 ufw allow 'Nginx Full'）
-        spec="${spec#\'}"; spec="${spec%\'}"; spec="${spec#\"}"; spec="${spec%\"}"
+        # 提取目标规格（支持带空格的单/双引号应用配置名，如 'Nginx Full'）
+        if [[ "$rest" == \'* ]]; then
+            spec="${rest#\'}"
+            spec="${spec%%\'*}"
+        elif [[ "$rest" == \"* ]]; then
+            spec="${rest#\"}"
+            spec="${spec%%\"*}"
+        else
+            spec="${rest%% *}"
+        fi
         rng="${spec%%/*}"; rp="${spec#*/}"; [ "$rp" = "$spec" ] && rp=""
         IFS=',' read -r -a toks <<< "$rng"
         for tok in "${toks[@]}"; do
@@ -3540,6 +3878,12 @@ fw_is_allowed() {
                 case "${tok,,}" in
                     openssh|ssh)
                         if [ "$port" = "22" ] && [ "$proto" = "tcp" ]; then return 0; fi ;;
+                    "nginx full")
+                        if [ "$proto" = "tcp" ] && { [ "$port" = "80" ] || [ "$port" = "443" ]; }; then return 0; fi ;;
+                    "nginx http")
+                        if [ "$proto" = "tcp" ] && [ "$port" = "80" ]; then return 0; fi ;;
+                    "nginx https")
+                        if [ "$proto" = "tcp" ] && [ "$port" = "443" ]; then return 0; fi ;;
                     *)
                         if [ -z "$rp" ] || [ "$rp" = "$proto" ]; then
                             sp="$(getent services "${tok}/${proto}" 2>/dev/null | awk '{print $2}' | cut -d/ -f1 | head -1 || true)"
@@ -3580,6 +3924,7 @@ fw_listening_ports() {
 
 fw_show_unallowed_listening() {
     local line spec proc port proto shown=0
+    _FW_UNALLOWED_COUNT=0
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         spec="${line%% *}"; proc="${line#* }"
@@ -3589,6 +3934,7 @@ fw_show_unallowed_listening() {
                 warn "$(L '以下端口正在对外监听，但还没有在防火墙里放行（启用后外部将无法访问）：')"
                 shown=1
             fi
+            _FW_UNALLOWED_COUNT=$((_FW_UNALLOWED_COUNT + 1))
             echo -e "    ${YELLOW}${spec}${NC}  ${proc}"
         fi
     done < <(fw_listening_ports)
@@ -3621,13 +3967,16 @@ fw_enable() {
         info "$(L '防火墙已是启用状态')"
         return 0
     fi
+    local def_ans="y"
     fw_warn_conflicts
+    if fw_conflict_detected; then def_ans="n"; fi
     info "$(L '启用前先放行 SSH 端口（')$(detect_ssh_ports)$(L '），避免把自己锁在外面')"
-    fw_allow_ssh
+    fw_allow_ssh || return 1
     fw_sync_managed
     fw_show_unallowed_listening
+    if [ "${_FW_UNALLOWED_COUNT:-0}" -gt 0 ]; then def_ans="n"; fi
     echo ""
-    if ! confirm "$(L '确认启用防火墙？（默认拒绝所有入站，仅放行已添加的端口）')" y; then
+    if ! confirm "$(L '确认启用防火墙？（默认拒绝所有入站，仅放行已添加的端口）')" "$def_ans"; then
         info "$(L '已取消，防火墙保持未启用')"
         return 0
     fi
@@ -3652,9 +4001,12 @@ fw_disable() {
         info "$(L '已取消')"
         return 0
     fi
-    ufw disable >/dev/null 2>&1 || true
-    success "$(L '防火墙已停用')"
-    return 0
+    if ufw disable >/dev/null 2>&1 && ! ufw_active; then
+        success "$(L '防火墙已停用')"
+        return 0
+    fi
+    warn "$(L '停用防火墙失败，请查看: ufw status verbose')"
+    return 1
 }
 
 fw_install() {
@@ -3669,17 +4021,17 @@ fw_install() {
     fi
     if ufw_active; then
         success "$(L '防火墙已处于启用状态，补齐 SSH 与本脚本服务端口的放行规则')"
-        fw_allow_ssh
+        fw_allow_ssh || return 1
         fw_sync_managed
         return 0
     fi
     fw_enable
 }
 
-# 解析端口输入：80,443,2053 / 400-500 / 可带 /tcp /udp 后缀。结果写入全局数组 FW_SPECS（ufw 规格）
+# 解析端口输入：80,443,2053 / 400-500 / 400:500 / 可带 /tcp /udp 后缀。结果写入全局数组 FW_SPECS（ufw 规格）
 fw_parse_specs() {
     local input="${1//[[:space:]]/}" item a b proto
-    local re='^([0-9]+)(-([0-9]+))?(/(tcp|udp))?$'
+    local re='^([0-9]+)([-:]([0-9]+))?(/(tcp|udp))?$'
     local -a items=()
     FW_SPECS=()
     [ -n "$input" ] || return 1
@@ -3741,10 +4093,10 @@ fw_spec_has_port() {
     IFS=',' read -r -a toks <<< "$spec"
     for tok in "${toks[@]}"; do
         if [[ "$tok" =~ ^[0-9]+$ ]]; then
-            [ "$tok" = "$p" ] && return 0
+            [ "$((10#$tok))" = "$((10#$p))" ] && return 0
         elif [[ "$tok" =~ ^([0-9]+)[-:]([0-9]+)$ ]]; then
-            lo="${BASH_REMATCH[1]}"; hi="${BASH_REMATCH[2]}"
-            [ "$p" -ge "$lo" ] && [ "$p" -le "$hi" ] && return 0
+            lo=$((10#${BASH_REMATCH[1]})); hi=$((10#${BASH_REMATCH[2]}))
+            [ "$((10#$p))" -ge "$lo" ] && [ "$((10#$p))" -le "$hi" ] && return 0
         else
             case "${tok,,}" in
                 openssh|ssh) [ "$p" = "22" ] && return 0 ;;
@@ -3789,6 +4141,7 @@ fw_delete_spec() {
 
 fw_delete_by_number() {
     local nums n line rule_lhs tok is_ssh listing
+    local -a _nums=() _lhs_toks=()
     if ! ufw_active; then
         warn "$(L '防火墙未启用时 ufw 不显示规则编号，请改用「按端口」删除')"
         return 1
@@ -3800,23 +4153,27 @@ fw_delete_by_number() {
         return 1
     fi
     listing="$(LC_ALL=C ufw status numbered 2>/dev/null || true)"
-    local -a _nums=()
-    while IFS= read -r n; do [ -n "$n" ] && _nums+=("$n"); done < <(printf '%s\n' "$nums" | tr ',' '\n' | sort -rnu)
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        n=$((10#$n))
+        [ "$n" -ge 1 ] && _nums+=("$n")
+    done < <(printf '%s\n' "$nums" | tr ',' '\n' | awk '{print $1 + 0}' | sort -rnu)
     for n in "${_nums[@]}"; do
         line="$(printf '%s\n' "$listing" | grep -E "^\[ *${n}\]" || true)"
         if [ -z "$line" ]; then
             warn "$(L '编号') ${n} $(L '不存在，已跳过')"
             continue
         fi
-        # v8.6（BUG-14b）：取 ALLOW/LIMIT 之前的目标列逐词检测，避免带 IP 前缀或 OpenSSH 命名规则漏判 SSH
+        # v8.6（BUG-14b）/ v8.8（M3）：取 ALLOW/LIMIT 之前的目标列，用数组逐词检测避免通配符展开
         rule_lhs="$(printf '%s' "$line" | sed -E 's/^\[ *[0-9]+\] *//; s/[[:space:]]+(ALLOW|DENY|REJECT|LIMIT).*//')"
         is_ssh=0
-        for tok in $rule_lhs; do
+        read -r -a _lhs_toks <<< "$rule_lhs"
+        for tok in "${_lhs_toks[@]}"; do
             if fw_spec_has_ssh_port "$tok"; then is_ssh=1; break; fi
         done
         if [ "$is_ssh" = "1" ] && [[ "$line" == *"ALLOW"* || "$line" == *"LIMIT"* ]]; then
             warn "$(L '规则') [${n}] $(L '是 SSH 端口的放行规则:') ${line#*] }"
-            if ! confirm "$(L '删除后可能无法再通过 SSH 登录，确认删除？')" n; then
+            if ! confirm "$(L '删除后可能无法再通过 SSH 登录，确认删除？')" n dangerous; then
                 info "$(L '已跳过') [${n}]"
                 continue
             fi
@@ -3856,9 +4213,9 @@ fw_delete_ports() {
             fi
             for spec in "${FW_SPECS[@]}"; do
                 p="${spec%%/*}"
-                if fw_spec_has_ssh_port "$spec"; then
+                if [[ "$spec" != */udp ]] && fw_spec_has_ssh_port "$spec"; then
                     warn "${p} $(L '是当前的 SSH 端口')"
-                    if ! confirm "$(L '删除后可能无法再通过 SSH 登录，确认删除？')" n; then
+                    if ! confirm "$(L '删除后可能无法再通过 SSH 登录，确认删除？')" n dangerous; then
                         info "$(L '已跳过') ${spec}"
                         continue
                     fi
@@ -3897,12 +4254,15 @@ fw_status() {
 # 供安装流程调用：放行指定端口。ufw 已启用时只加规则；未启用时先问再启用，
 # 不再像旧版那样无条件 ufw --force enable（会把机器上其他没放行的服务一起挡掉）。
 fw_allow_for_service() {
-    local spec
+    local spec def_ans="y"
     if ! ufw_installed; then
         warn "$(L '未安装 ufw，已跳过防火墙配置（可用主菜单「5')) $(L '防火墙」安装）；请确认云厂商安全组已放行:') $*"
         return 0
     fi
-    fw_allow_ssh
+    if ! fw_allow_ssh; then
+        warn "$(L '未放行 SSH 端口，已跳过启用防火墙')"
+        return 1
+    fi
     for spec in "$@"; do
         ufw allow "$spec" >/dev/null 2>&1 || warn "$(L '放行失败:') ${spec}"
     done
@@ -3912,9 +4272,11 @@ fw_allow_for_service() {
     fi
     info "$(L 'ufw 当前未启用，已预先保存放行规则:') $*"
     fw_warn_conflicts
+    if fw_conflict_detected; then def_ans="n"; fi
     fw_sync_managed >/dev/null
     fw_show_unallowed_listening
-    if confirm "$(L '是否现在启用防火墙？（默认拒绝入站，仅放行已添加的端口）')" y; then
+    if [ "${_FW_UNALLOWED_COUNT:-0}" -gt 0 ]; then def_ans="n"; fi
+    if confirm "$(L '是否现在启用防火墙？（默认拒绝入站，仅放行已添加的端口）')" "$def_ans"; then
         ufw --force enable >/dev/null 2>&1 || true
         if ufw_active; then success "$(L '防火墙已启用')"; else warn "$(L '启用失败，请查看: ufw status verbose')"; fi
     else
@@ -3923,16 +4285,16 @@ fw_allow_for_service() {
     return 0
 }
 
-# 重新配置换了端口后，清掉旧端口的放行规则（SSH、80、仍在使用的端口不动）
+# 重新配置换了端口后，清掉旧端口的放行规则（SSH TCP、仍在使用的端口不动）
 fw_prune_old_specs() {
     local old="$1" spec keep
     ufw_installed || return 0
     keep=" $(managed_ports | tr '\n' ' ') "
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
-        if [ "$spec" = "80/tcp" ] && xray_needs_port80; then continue; fi
+        if [ "$spec" = "80/tcp" ] && { [ -x "$XRAY_BIN" ] || [ -f "$XRAY_SERVICE" ]; } && xray_needs_port80 2>/dev/null; then continue; fi
         [[ "$keep" == *" ${spec} "* ]] && continue
-        fw_spec_has_ssh_port "$spec" && continue
+        if [[ "$spec" != */udp ]] && fw_spec_has_ssh_port "$spec"; then continue; fi
         info "$(L '端口已变更，清理旧的放行规则:') ${spec}"
         fw_delete_spec "$spec"
     done < <(printf '%s\n' "$old" | tr ' ' '\n' | grep -v '^$')
@@ -3975,14 +4337,14 @@ fw_menu() {
 
 fw_sync_cmd() {
     fw_require || return 1
-    fw_allow_ssh
+    fw_allow_ssh || return 1
     info "$(L '已确认 SSH 端口放行:') $(detect_ssh_ports)"
     fw_sync_managed
     return 0
 }
 
 fw_cli() {
-    local sub="${1:-menu}"
+    local sub="${1:-menu}" joined=""
     if [ "$#" -gt 0 ]; then shift; fi
     case "$sub" in
         menu)            fw_menu ;;
@@ -3993,10 +4355,12 @@ fw_cli() {
         off|disable)     fw_disable ;;
         allow|open)
             [ -n "${1:-}" ] || error "$(L '用法: adam fw allow <端口')[$(L ',端口...')]$(L '>，如 adam fw allow 443/tcp,8000-8100')"
-            fw_open_ports "$1" ;;
+            local IFS=','; joined="$*"
+            fw_open_ports "$joined" ;;
         deny|delete|close)
             [ -n "${1:-}" ] || error "$(L '用法: adam fw deny <端口')[$(L ',端口...')]>"
-            fw_delete_ports "$1" ;;
+            local IFS=','; joined="$*"
+            fw_delete_ports "$joined" ;;
         sync)            fw_sync_cmd ;;
         *) error "$(L '未知的 fw 子命令:') ${sub}$(L '（可用: install / list / status / on / off / allow <端口> / deny <端口> / sync）')" ;;
     esac
@@ -4056,7 +4420,12 @@ f2b_get() {
 }
 
 # 没有活跃 syslog 写入 auth.log 的系统（Debian 12+ 默认不装 rsyslog，但可能残留旧 auth.log）改用 systemd journal（BUG-14a）
+# 非 systemd 环境（容器 / OpenRC）绝不返回 systemd
 f2b_pick_backend() {
+    if [ ! -d /run/systemd/system ]; then
+        printf 'auto'
+        return 0
+    fi
     if { [ -s /var/log/auth.log ] || [ -s /var/log/secure ]; } \
         && { systemctl is-active --quiet rsyslog 2>/dev/null || systemctl is-active --quiet syslog-ng 2>/dev/null || ! systemctl is-active --quiet systemd-journald 2>/dev/null; }; then
         printf 'auto'
@@ -4078,12 +4447,13 @@ f2b_pick_banaction() {
 # f2b_write_jail BANTIME FINDTIME MAXRETRY IGNOREIP [BACKEND]
 f2b_write_jail() {
     local bantime="$1" findtime="$2" maxretry="$3" ignoreip="$4" backend="${5:-}"
-    local ports banaction
+    local ports banaction tmp
     if [ -z "$backend" ]; then backend="$(f2b_pick_backend)"; fi
     ports="$(detect_ssh_ports | tr ' ' ',')"
     banaction="$(f2b_pick_banaction)"
     install -d -m 755 /etc/fail2ban/jail.d
-    cat > "$F2B_JAIL_FILE" << F2BEOF
+    tmp="$(mktemp "${F2B_JAIL_FILE}.tmp.XXXXXX")"
+    cat > "$tmp" << F2BEOF
 # $(L '由 Adam 管理脚本生成（adam -> Fail2ban 管理）。请通过菜单修改，手动改动会在下次调整时被覆盖。')
 # $(L '用 jail.d/')*$(L '.local：读取顺序在 jail.conf、jail.d/')*$(L '.conf、jail.local 之后，同名项以这里为准。')
 [sshd]
@@ -4096,7 +4466,8 @@ findtime = ${findtime}
 maxretry = ${maxretry}
 ignoreip = ${ignoreip}
 F2BEOF
-    chmod 644 "$F2B_JAIL_FILE"
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$F2B_JAIL_FILE"
 }
 
 f2b_rewrite_keep() {
@@ -4107,8 +4478,12 @@ f2b_rewrite_keep() {
 # 重启并确认 sshd jail 真的起来了（服务 active 不等于 jail 已加载）
 f2b_apply() {
     local i
-    systemctl enable fail2ban >/dev/null 2>&1 || true
-    systemctl restart fail2ban >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        systemctl enable fail2ban >/dev/null 2>&1 || true
+        systemctl restart fail2ban >/dev/null 2>&1 || true
+    elif command -v rc-service >/dev/null 2>&1; then
+        rc-service fail2ban restart >/dev/null 2>&1 || true
+    fi
     for i in 1 2 3 4 5 6 7 8 9 10; do
         if fail2ban-client ping >/dev/null 2>&1 && fail2ban-client status "$F2B_JAIL" >/dev/null 2>&1; then
             return 0
@@ -4119,20 +4494,32 @@ f2b_apply() {
 }
 
 f2b_diagnose_and_fix() {
-    local log backend
+    local log backend pm
     log="$( { journalctl -u fail2ban -n 40 --no-pager 2>/dev/null; fail2ban-client -t 2>&1; } || true)"
     backend="$(f2b_get backend auto)"
+    pm="$(_pkg_mgr)"
     if [[ "$log" == *"asynchat"* || "$log" == *"asyncore"* ]]; then
         warn "$(L 'fail2ban 与当前 Python 版本不兼容（缺 asynchat/asyncore，常见于 Ubuntu 24.04 的初版软件包），尝试升级 fail2ban ...')"
-        apt-get update -qq || true
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade fail2ban || true
+        case "$pm" in
+            apt)
+                apt-get update -qq || true
+                DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade fail2ban || true ;;
+            dnf|yum) "$pm" upgrade -y -q fail2ban || true ;;
+            apk) apk upgrade fail2ban || true ;;
+        esac
         if f2b_apply; then return 0; fi
     fi
-    if [ "$backend" != "systemd" ]; then
-        warn "$(L '按日志文件方式启动失败（常见原因：系统没有 /var/log/auth.log），改用 systemd journal 后端重试 ...')"
-        apt_install python3-systemd || true
-        f2b_rewrite_keep systemd
-        if f2b_apply; then return 0; fi
+    if [ -d /run/systemd/system ]; then
+        if [ "$backend" = "systemd" ] && { [[ "$log" == *"systemd"* ]] || ! python3 -c 'import systemd' >/dev/null 2>&1; }; then
+            warn "$(L '检测到 systemd 后端缺少 python3-systemd 依赖，尝试补装并重启 ...')"
+            apt_install python3-systemd || true
+            if f2b_apply; then return 0; fi
+        elif [ "$backend" != "systemd" ]; then
+            warn "$(L '按日志文件方式启动失败（常见原因：系统没有 /var/log/auth.log），改用 systemd journal 后端重试 ...')"
+            apt_install python3-systemd || true
+            f2b_rewrite_keep systemd
+            if f2b_apply; then return 0; fi
+        fi
     fi
     warn "$(L 'Fail2ban 仍未能正常启动，最近日志：')"
     journalctl -u fail2ban -n 15 --no-pager 2>/dev/null || true
@@ -4155,7 +4542,9 @@ f2b_install() {
     local -a pkgs=(fail2ban)
     backend="$(f2b_pick_backend)"
     if [ "$backend" = "systemd" ]; then pkgs+=(python3-systemd); fi
-    if ! command -v iptables >/dev/null 2>&1 && ! command -v nft >/dev/null 2>&1; then pkgs+=(nftables); fi
+    if { ! command -v iptables >/dev/null 2>&1 || ! iptables -L -n >/dev/null 2>&1; } && ! command -v nft >/dev/null 2>&1; then
+        pkgs+=(nftables)
+    fi
     info "$(L '正在安装:') ${pkgs[*]}"
     apt_install "${pkgs[@]}" || { warn "$(L '安装失败，请检查 apt 源/网络')"; return 1; }
 
@@ -4263,7 +4652,7 @@ f2b_banned() {
         ips="$(printf '%s\n' "$out" | sed -n 's/.*Banned IP list:[[:space:]]*//p')"
         echo -e "  ${BOLD}[${j}]${NC} $(L '当前封禁') ${cur:-0} $(L '个，累计') ${total:-0} $(L '次')"
         if [ -n "$ips" ]; then echo "    ${ips}"; fi
-    done < <(printf '%s\n' "$jails" | tr ' ' '\n' | grep -v '^$')
+    done < <(printf '%s\n' "$jails" | tr ' \t' '\n' | grep -v '^$')
     return 0
 }
 
@@ -4283,13 +4672,26 @@ f2b_banlog() {
     return 0
 }
 
+_f2b_norm_ip() {
+    local raw="$1"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -c 'import ipaddress, sys
+try:
+    print(ipaddress.ip_address(sys.argv[1]).compressed)
+except Exception:
+    print(sys.argv[1].lower())' "$raw" 2>/dev/null || printf '%s' "${raw,,}"
+    else
+        printf '%s' "${raw,,}"
+    fi
+}
+
 f2b_ban_ip() {
     f2b_require_running || return 1
     local ip="${1:-}" myip="${SSH_CONNECTION%% *}"
     if [ -z "$ip" ]; then read -rp "$(L '输入要封禁的 IP 地址:') " ip || { [ -n "$ip" ] || return 1; }; fi
     ip="${ip//[[:space:]]/}"
     if ! is_ip "$ip"; then warn "$(L 'IP 地址格式不合法:') ${ip}"; return 1; fi
-    if [ -n "$myip" ] && [ "$ip" = "$myip" ]; then
+    if [ -n "$myip" ] && [ "$(_f2b_norm_ip "$ip")" = "$(_f2b_norm_ip "$myip")" ]; then
         warn "$(L '这是你当前登录所用的 IP，封禁后会立刻断开且无法重连，已拒绝')"
         return 1
     fi
@@ -4342,6 +4744,9 @@ f2b_status() {
 
 f2b_restart() {
     f2b_require || return 1
+    if [ -f "$F2B_JAIL_FILE" ]; then
+        f2b_rewrite_keep || true
+    fi
     if f2b_apply; then
         success "$(L 'Fail2ban 已重启')"
     elif [ -f "$F2B_JAIL_FILE" ]; then
@@ -4356,20 +4761,38 @@ f2b_restart() {
 
 f2b_on() {
     f2b_require || return 1
-    systemctl enable --now fail2ban >/dev/null 2>&1 || true
-    sleep 1
-    if f2b_running; then
-        success "$(L 'Fail2ban 已启用（开机自启）')"
-    else
-        warn "$(L '启动失败: journalctl -u fail2ban -n 30 --no-pager')"
-        return 1
+    local i
+    if [ -d /run/systemd/system ]; then
+        systemctl enable --now fail2ban >/dev/null 2>&1 || true
+    elif command -v rc-service >/dev/null 2>&1; then
+        rc-service fail2ban start >/dev/null 2>&1 || true
     fi
-    return 0
+    for i in 1 2 3 4 5; do
+        if f2b_running && { [ ! -f "$F2B_JAIL_FILE" ] || fail2ban-client status "$F2B_JAIL" >/dev/null 2>&1; }; then
+            success "$(L 'Fail2ban 已启用（开机自启）')"
+            return 0
+        fi
+        sleep 1
+    done
+    if [ -f "$F2B_JAIL_FILE" ] && f2b_diagnose_and_fix; then
+        success "$(L 'Fail2ban 已启用（开机自启）')"
+        return 0
+    fi
+    warn "$(L '启动失败: journalctl -u fail2ban -n 30 --no-pager')"
+    return 1
 }
 
 f2b_off() {
     f2b_require || return 1
-    systemctl disable --now fail2ban >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        systemctl disable --now fail2ban >/dev/null 2>&1 || true
+    elif command -v rc-service >/dev/null 2>&1; then
+        rc-service fail2ban stop >/dev/null 2>&1 || true
+    fi
+    if f2b_running; then
+        warn "$(L '停用 Fail2ban 失败，服务仍在运行')"
+        return 1
+    fi
     success "$(L 'Fail2ban 已停用（现有封禁随服务停止而解除，配置保留）')"
     return 0
 }
@@ -4411,7 +4834,7 @@ f2b_whitelist() {
 
 f2b_uninstall() {
     f2b_require || return 1
-    local choice
+    local choice i pm rm_ok=0
     echo -e "  ${GREEN}1)${NC} $(L '只移除本脚本的 SSH 防护配置（保留 Fail2ban 及其他 jail）')"
     echo -e "  ${GREEN}2)${NC} $(L '卸载 Fail2ban（保留 /etc/fail2ban 下你自己的其他配置）')"
     echo -e "  ${GREEN}0)${NC} $(L '返回')"
@@ -4419,21 +4842,42 @@ f2b_uninstall() {
     case "$choice" in
         1)
             rm -f "$F2B_JAIL_FILE"
-            systemctl restart fail2ban >/dev/null 2>&1 || true
-            sleep 1
-            if fail2ban-client status >/dev/null 2>&1; then
-                success "$(L '已移除本脚本的 SSH 防护配置')"
-            else
-                warn "$(L 'Fail2ban 重启后校验失败，请查看: fail2ban-client status')"
-                return 1
+            if [ -d /run/systemd/system ]; then
+                systemctl restart fail2ban >/dev/null 2>&1 || true
+            elif command -v rc-service >/dev/null 2>&1; then
+                rc-service fail2ban restart >/dev/null 2>&1 || true
             fi
+            for i in 1 2 3 4 5; do
+                if fail2ban-client status >/dev/null 2>&1; then
+                    success "$(L '已移除本脚本的 SSH 防护配置')"
+                    return 0
+                fi
+                sleep 1
+            done
+            warn "$(L 'Fail2ban 重启后校验失败，请查看: fail2ban-client status')"
+            return 1
             ;;
         2)
-            if ! confirm "$(L '确认卸载 Fail2ban？')" n; then info "$(L '已取消')"; return 0; fi
-            systemctl disable --now fail2ban >/dev/null 2>&1 || true
+            if ! confirm "$(L '确认卸载 Fail2ban？')" n dangerous; then info "$(L '已取消')"; return 0; fi
+            if [ -d /run/systemd/system ]; then
+                systemctl disable --now fail2ban >/dev/null 2>&1 || true
+            elif command -v rc-service >/dev/null 2>&1; then
+                rc-service fail2ban stop >/dev/null 2>&1 || true
+            fi
             rm -f "$F2B_JAIL_FILE"
-            DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq fail2ban || warn "$(L 'apt-get remove 失败，请手动处理')"
-            success "$(L 'Fail2ban 已卸载')"
+            pm="$(_pkg_mgr)"
+            case "$pm" in
+                apt)     DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq fail2ban && rm_ok=1 || rm_ok=0 ;;
+                dnf|yum) "$pm" remove -y -q fail2ban && rm_ok=1 || rm_ok=0 ;;
+                apk)     apk del fail2ban && rm_ok=1 || rm_ok=0 ;;
+                *)       rm_ok=0 ;;
+            esac
+            if [ "$rm_ok" -eq 1 ]; then
+                success "$(L 'Fail2ban 已卸载')"
+            else
+                warn "$(L '软件包卸载失败，请手动移除 fail2ban')"
+                return 1
+            fi
             ;;
         *) return 0 ;;
     esac
@@ -4522,8 +4966,46 @@ f2b_cli() {
 #   参考脚本用 cron + 包装脚本，这里统一用 systemd timer（开机补跑、日志进 journal）。
 # ══════════════════════════════════════════════════════════════
 
-# state_load file "VAR=default ..." [whitelist_var "v1 v2 ..."]：读状态文件（不存在则用默认值）；
-# 白名单变量取值非法时重置为默认值。state_save file dir dir_mode VAR...：写状态文件（文件 600）。
+# _sl_unescape STR：安全反转 dq_escape 的转义序列（\\, \", \$, \`），不调用 source/eval
+_sl_unescape() {
+    local s="$1" out="" i ch nxt len
+    len=${#s}
+    for ((i = 0; i < len; i++)); do
+        ch="${s:i:1}"
+        if [ "$ch" = '\' ] && [ $((i + 1)) -lt "$len" ]; then
+            nxt="${s:i+1:1}"
+            case "$nxt" in
+                '\'|'"'|'$'|'`') out="${out}${nxt}"; i=$((i + 1)); continue ;;
+            esac
+        fi
+        out="${out}${ch}"
+    done
+    printf '%s' "$out"
+}
+
+# _sl_dq_valid INNER：校验双引号内部内容是否安全（无未转义的 $ / ` / "，无孤立尾部 \）
+_sl_dq_valid() {
+    local s="$1" i ch nxt len
+    len=${#s}
+    for ((i = 0; i < len; i++)); do
+        ch="${s:i:1}"
+        if [ "$ch" = '\' ]; then
+            if [ $((i + 1)) -ge "$len" ]; then return 1; fi
+            nxt="${s:i+1:1}"
+            case "$nxt" in
+                '\'|'"'|'$'|'`') i=$((i + 1)); continue ;;
+                *) return 1 ;;
+            esac
+        fi
+        case "$ch" in
+            '$'|'`'|'"') return 1 ;;
+        esac
+    done
+    return 0
+}
+
+# state_load file "VAR=default ..." [whitelist_var "v1 v2 ..."]：纯解析读状态文件（绝不 source），
+# v8.8（H11）：去 \r、遇旧版/未知合法键仅跳过不清空整份配置；遇语法损坏或注入特征则整份拒载回退默认。
 state_load() {
     local file="$1" defs="$2" wl_var="${3:-}" wl_vals="${4:-}" kv k v cur ok x wl_def="" allowed=" "
     while IFS= read -r kv; do
@@ -4534,26 +5016,30 @@ state_load() {
         [ "$k" = "$wl_var" ] && wl_def="$v"
     done < <(printf '%s\n' "$defs" | tr ' ' '\n' | grep -v '^$')
     if [ -f "$file" ] && [ ! -L "$file" ]; then
-        # v8.6：逐行安全校验后再 source，仅允许 $defs 中声明的键，拒绝任意变量或命令注入
-        local _sl_ok=1 _sl_line _sl_k _sl_r _sl_v
+        local _sl_ok=1 _sl_line _sl_k _sl_r _sl_v _sl_idx
+        local -a _sl_keys=() _sl_vals=()
         while IFS= read -r _sl_line || [ -n "$_sl_line" ]; do
+            _sl_line="${_sl_line%$'\r'}"
             case "$_sl_line" in
                 ""|"#"*) continue ;;
                 *=*) _sl_k="${_sl_line%%=*}"; _sl_r="${_sl_line#*=}" ;;
                 *) _sl_ok=0; break ;;
             esac
             [[ "$_sl_k" =~ ^[A-Z][A-Z0-9_]+$ ]] || { _sl_ok=0; break; }
-            [[ "$allowed" == *" ${_sl_k} "* ]] || { _sl_ok=0; break; }
             case "$_sl_r" in
                 \"*\") _sl_v="${_sl_r:1:${#_sl_r}-2}" ;;
                 *) _sl_ok=0; break ;;
             esac
-            _sl_v="${_sl_v//\\\\/}"; _sl_v="${_sl_v//\\\$/}"; _sl_v="${_sl_v//\\\`/}"; _sl_v="${_sl_v//\\\"/}"
-            case "$_sl_v" in *'$'*|*'`'*|*'"'*|*'\') _sl_ok=0; break ;; esac
+            _sl_dq_valid "$_sl_v" || { _sl_ok=0; break; }
+            if [[ "$allowed" == *" ${_sl_k} "* ]]; then
+                _sl_keys+=("$_sl_k")
+                _sl_vals+=("$(_sl_unescape "$_sl_v")")
+            fi
         done < "$file"
         if [ "$_sl_ok" = "1" ]; then
-            # shellcheck disable=SC1090
-            source "$file" 2>/dev/null || true
+            for ((_sl_idx = 0; _sl_idx < ${#_sl_keys[@]}; _sl_idx++)); do
+                printf -v "${_sl_keys[$_sl_idx]}" '%s' "${_sl_vals[$_sl_idx]}"
+            done
         fi
     fi
     if [ -n "$wl_var" ] && [ -n "$wl_vals" ]; then
@@ -4578,17 +5064,30 @@ state_save() {
 }
 
 maint_load() {
-    state_load "$MAINT_ENV" "MAINT_WATCHDOG=1 MAINT_SCRIPT_AUTO=0 MAINT_DAILY_RESTART=0 MAINT_SCRIPT_ASKED=0 MAINT_NOWHERE_AUTO=0 MAINT_REALM_AUTO=0 MAINT_CADDY_AUTO=0 MAINT_CF_TUNNEL_AUTO=0 MAINT_SCRIPT_STRICT_SHA=0 GITHUB_TOKEN="
+    # v8.8（H10/H11）：默认开启严格 SHA-256 校验；保留调用环境传入的 GITHUB_TOKEN 且不落盘覆盖
+    local _cur_gh="${GITHUB_TOKEN:-}"
+    if [ -n "$_cur_gh" ] && [ "$_cur_gh" != "${_MAINT_DISK_GH_TOKEN:-}" ]; then
+        _MAINT_ENV_GH_TOKEN="$_cur_gh"
+    fi
+    state_load "$MAINT_ENV" "MAINT_WATCHDOG=1 MAINT_SCRIPT_AUTO=0 MAINT_DAILY_RESTART=0 MAINT_SCRIPT_ASKED=0 MAINT_NOWHERE_AUTO=0 MAINT_REALM_AUTO=0 MAINT_CADDY_AUTO=0 MAINT_CF_TUNNEL_AUTO=0 MAINT_SCRIPT_STRICT_SHA=1 GITHUB_TOKEN="
+    _MAINT_DISK_GH_TOKEN="${GITHUB_TOKEN:-}"
+    if [ -n "${_MAINT_ENV_GH_TOKEN:-}" ]; then
+        GITHUB_TOKEN="$_MAINT_ENV_GH_TOKEN"
+    fi
     return 0
 }
 
 maint_save() {
-    state_save "$MAINT_ENV" "$MAINT_DIR" 755 MAINT_WATCHDOG MAINT_SCRIPT_AUTO MAINT_DAILY_RESTART MAINT_SCRIPT_ASKED MAINT_NOWHERE_AUTO MAINT_REALM_AUTO MAINT_CADDY_AUTO MAINT_CF_TUNNEL_AUTO MAINT_SCRIPT_STRICT_SHA GITHUB_TOKEN
+    local _orig_gh="${GITHUB_TOKEN:-}" rc=0
+    GITHUB_TOKEN="${_MAINT_DISK_GH_TOKEN:-}"
+    state_save "$MAINT_ENV" "$MAINT_DIR" 755 MAINT_WATCHDOG MAINT_SCRIPT_AUTO MAINT_DAILY_RESTART MAINT_SCRIPT_ASKED MAINT_NOWHERE_AUTO MAINT_REALM_AUTO MAINT_CADDY_AUTO MAINT_CF_TUNNEL_AUTO MAINT_SCRIPT_STRICT_SHA GITHUB_TOKEN || rc=$?
+    GITHUB_TOKEN="$_orig_gh"
+    return "$rc"
 }
 
-# 事件日志：保活重启、自动更新结果。超过约 200KB 时只留最后 400 行（权限收紧为 0600）
+# 事件日志：保活重启、自动更新结果。超过约 200KB 时只留最后 400 行（权限收紧为 0600，mktemp 防并发踩踏）
 maint_log() {
-    local msg="$*" size=0
+    local msg="$*" size=0 tmp=""
     echo "$msg"
     install -d -m 755 "$(dirname "$MAINT_LOG")" 2>/dev/null || true
     if [ ! -e "$MAINT_LOG" ]; then ( umask 077; : > "$MAINT_LOG" ) 2>/dev/null || true; fi
@@ -4596,7 +5095,10 @@ maint_log() {
     chmod 600 "$MAINT_LOG" 2>/dev/null || true
     size="$(stat -c %s "$MAINT_LOG" 2>/dev/null || echo 0)"
     if [ "${size:-0}" -gt 204800 ]; then
-        ( umask 077; tail -n 400 "$MAINT_LOG" > "${MAINT_LOG}.tmp" ) 2>/dev/null && mv -f "${MAINT_LOG}.tmp" "$MAINT_LOG"
+        tmp="$(umask 077; mktemp "${MAINT_LOG}.tmp.XXXXXX" 2>/dev/null || true)"
+        if [ -n "$tmp" ]; then
+            ( umask 077; tail -n 400 "$MAINT_LOG" > "$tmp" ) 2>/dev/null && mv -f "$tmp" "$MAINT_LOG" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+        fi
     fi
     return 0
 }
@@ -4610,6 +5112,7 @@ reserved_ports_sync() {
         rm -f "$RESERVED_PORTS_FILE"
         return 0
     fi
+    install -d -m 755 "$(dirname "$RESERVED_PORTS_FILE")" 2>/dev/null || true
     cat > "$RESERVED_PORTS_FILE" << RSVEOF
 # $(L '由 Adam 管理脚本维护：Snell / Xray / Nowhere 的监听端口，避免被本机出站连接当作临时端口占用')
 net.ipv4.ip_local_reserved_ports = ${csv}
@@ -4658,14 +5161,18 @@ udp_listening() {
 
 
 # TCP 端口是否被"名字不含 $2"的进程占用
-# v8.6（BUG-14d）：逐行检查全部监听套接字；只要有任意一行不属于 own（或拿不到进程名）即判定冲突
+# v8.6（BUG-14d）/ v8.8（M4）：逐行检查全部监听套接字；若 hidepid=2 隐藏了全部 users:( 且自有进程确实存活，则不误判自冲突
 tcp_port_conflict() {
-    local p="$1" own="${2:-__none__}" out line
+    local p="$1" own="${2:-__none__}" out line has_users=0
     out="$(ss_port_lines tcp "$p" || true)"
     [ -n "$out" ] || return 1
     while IFS= read -r line; do
         [ -n "$line" ] || continue
+        [[ "$line" == *"users:("* ]] && has_users=1
         if [[ "$line" != *"\"${own}\""* ]]; then
+            if [ "$has_users" = "0" ] && [[ "$out" != *"users:("* ]] && [ "$own" != "__none__" ] && pgrep -x "$own" >/dev/null 2>&1; then
+                return 1
+            fi
             return 0
         fi
     done <<< "$out"
@@ -4694,19 +5201,20 @@ maint_unit_installed() {
 }
 
 nowhere_healthy() {
-    # v4.4：只看 active 不够——端口掉了服务仍可显示 active。
-    # Egress 没有监听端口，只看 active；Portal 要求全部已配载体端口真实在监听。
+    # v4.4 / v8.8（H8）：子 shell 隔离避免污染全局变量；Portal 缺失配置或读配置失败时 fail-closed 返回 1
     systemctl is-active --quiet nowhere 2>/dev/null || return 1
     [ "$(current_role)" = "portal" ] || return 0
-    [ -f "$CONFIG_FILE" ] || return 0
-    load_saved_config 2>/dev/null || return 0
-    if has_tcp; then
-        tcp_listening "$(tcp_port)" || return 1
-    fi
-    if has_udp; then
-        udp_listening "$(udp_port)" || return 1
-    fi
-    return 0
+    [ -f "$CONFIG_FILE" ] || return 1
+    (
+        load_saved_config 2>/dev/null || exit 1
+        if has_tcp; then
+            tcp_listening "$(tcp_port)" || exit 1
+        fi
+        if has_udp; then
+            udp_listening "$(udp_port)" || exit 1
+        fi
+        exit 0
+    )
 }
 
 maint_unit_healthy() {
@@ -4728,6 +5236,25 @@ maint_install_timers() {
         return 1
     fi
     maint_load
+    [ -f "$MAINT_ENV" ] || maint_save
+    if ! _systemd_available; then
+        # v8.8（H12）：非 systemd 容器/OpenRC 降级为 /etc/cron.d/adam-maintain
+        if [ -d /etc/cron.d ]; then
+            {
+                echo "SHELL=/bin/bash"
+                echo "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                if [ "$MAINT_WATCHDOG" = "1" ]; then
+                    echo "*/5 * * * * root ${MANAGER_PATH} watchdog >/dev/null 2>&1"
+                fi
+                echo "0 4 * * * root ${MANAGER_PATH} maintain >/dev/null 2>&1"
+            } > /etc/cron.d/adam-maintain
+            chmod 644 /etc/cron.d/adam-maintain 2>/dev/null || true
+            info "$(L '未检测到 systemd，已写入 cron 定时任务: /etc/cron.d/adam-maintain')"
+        else
+            warn "$(L '未检测到 systemd 或 /etc/cron.d，已跳过定时任务安装（可手动调用 adam maintain / adam watchdog）')"
+        fi
+        return 0
+    fi
     cat > /etc/systemd/system/adam-watchdog.service << WDSVC
 [Unit]
 Description=Adam manager: keep Snell / Xray / Nowhere / Realm alive
@@ -4736,6 +5263,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=${MANAGER_PATH} watchdog
+TimeoutStartSec=5min
 WDSVC
     cat > /etc/systemd/system/adam-watchdog.timer << WDTMR
 [Unit]
@@ -4782,34 +5310,81 @@ MTTMR
     else
         systemctl disable --now adam-watchdog.timer >/dev/null 2>&1 || true
     fi
-    [ -f "$MAINT_ENV" ] || maint_save
     return 0
 }
 
 maint_remove_timers() {
     warn "$(L '移除定时器后，Xray 证书同步与自动续期将停止（证书到期前需手动续期或重装定时器）')"
-    systemctl disable --now adam-watchdog.timer adam-maintain.timer >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/adam-watchdog.timer /etc/systemd/system/adam-watchdog.service \
-          /etc/systemd/system/adam-maintain.timer /etc/systemd/system/adam-maintain.service
-    systemctl daemon-reload
+    rm -f /etc/cron.d/adam-maintain
+    if _systemd_available; then
+        systemctl disable --now adam-watchdog.timer adam-maintain.timer >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/adam-watchdog.timer /etc/systemd/system/adam-watchdog.service \
+              /etc/systemd/system/adam-maintain.timer /etc/systemd/system/adam-maintain.service
+        systemctl daemon-reload
+    fi
     return 0
 }
 
-maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志（L17）
-    command -v flock >/dev/null 2>&1 || return 0
-    # 同 fd 9 已持锁时可重入（M18）：直接再 flock，成功即返回
-    if [ -e /proc/self/fd/9 ]; then
-        if flock -w "${1:-0}" 9; then return 0; fi
-        maint_log "$(L '另一个维护任务仍在运行，本次跳过')"
-        return 1
+_flock_acquire() {
+    local wait_s="${1:-0}" fd="${2:-9}" i=0
+    if flock -w 0 "$fd" 2>/dev/null; then return 0; fi
+    # BusyBox flock 不支持 -w：检测并回退 -n + 轮询等待（H9）
+    if [ "$wait_s" -gt 0 ]; then
+        if flock -w "$wait_s" "$fd" 2>/dev/null; then return 0; fi
+        while [ "$i" -lt "$wait_s" ]; do
+            sleep 1
+            i=$((i + 1))
+            if flock -n "$fd" 2>/dev/null; then return 0; fi
+        done
+    else
+        if flock -n "$fd" 2>/dev/null; then return 0; fi
     fi
-    exec 9> "$MAINT_LOCK" || return 0
-    if ! flock -w "${1:-0}" 9; then
-        exec 9>&-
-        maint_log "$(L '另一个维护任务仍在运行，本次跳过')"
-        return 1
+    return 1
+}
+
+maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志（H9：按 PID 追踪持有权 + BusyBox/无 flock 降级）
+    local lock_dir wait_s="${1:-0}" cur_pid="${BASHPID:-$$}"
+    if [ "${_MAINT_LOCK_PID:-}" = "$cur_pid" ]; then
+        if [ -e /proc/self/fd/9 ] || { [ -n "${_MAINT_LOCK_DIR:-}" ] && [ -d "$_MAINT_LOCK_DIR" ]; }; then
+            return 0
+        fi
     fi
-    return 0
+    lock_dir="$(dirname "$MAINT_LOCK")"
+    if [ ! -w "$lock_dir" ] && [ ! -w "$MAINT_LOCK" ]; then
+        return 0
+    fi
+    if command -v flock >/dev/null 2>&1; then
+        exec 9> "$MAINT_LOCK" 2>/dev/null || return 0
+        if ! _flock_acquire "$wait_s" 9; then
+            exec 9>&- 2>/dev/null || true
+            maint_log "$(L '另一个维护任务仍在运行，本次跳过')"
+            return 1
+        fi
+        _MAINT_LOCK_PID="$cur_pid"
+        _MAINT_LOCK_DIR=""
+        return 0
+    fi
+    # 无 flock 环境（BusyBox / 精简容器）降级为原子 mkdir + PID 锁（带过期 PID 回收）
+    local mlock="${MAINT_LOCK}.d" waited=0 holder=""
+    while true; do
+        if mkdir "$mlock" 2>/dev/null; then
+            printf '%s\n' "$cur_pid" > "${mlock}/pid" 2>/dev/null || true
+            _MAINT_LOCK_PID="$cur_pid"
+            _MAINT_LOCK_DIR="$mlock"
+            return 0
+        fi
+        holder="$(cat "${mlock}/pid" 2>/dev/null | tr -dc '0-9' || true)"
+        if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+            rm -rf "$mlock" 2>/dev/null || true
+            continue
+        fi
+        if [ "$waited" -ge "$wait_s" ]; then
+            maint_log "$(L '另一个维护任务仍在运行，本次跳过')"
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
 }
 
 # maint_lock_manual：手动入口拿 maint 锁；拿不到则警告并确认是否仍继续（默认否，M18）
@@ -4820,15 +5395,17 @@ maint_lock_manual() {
 }
 
 # 定时器每 5 分钟调用：全程不提问
-# v8.6：两段式自愈 + 告警推送
-#   第 1 段：reset-failed + 常规重启
-#   第 2 段：若第 1 段未恢复（且距上次同类自愈 ≥ 30 分钟冷却），触发对应服务的权限收敛/证书同步/配置重建/保留端口同步，再复验
+# v8.6 / v8.8（H6/H7/H8）：两段式自愈 + 告警推送 + 缺少 ss 降级 + 续期哨兵避让 + 一段重启限频 + 时钟回拨保护
 maint_watchdog() {
-    local unit stamp now last heal_ok old_pin new_pin checked=0 unhealthy=0
+    local unit stamp r1_stamp heal_key now last heal_ok old_pin new_pin checked=0 unhealthy=0 has_ss=1 r1_cnt=0
     maint_load
     [ "$MAINT_WATCHDOG" = "1" ] || return 0
     # 正在更新 / 安装时不插手，下一轮再看（maint_lock 内部已记日志）
     maint_lock 0 || return 0
+    if ! command -v ss >/dev/null 2>&1; then
+        has_ss=0
+        maint_log "[$(L '保活')] $(L '警告：系统缺少 ss 工具，已降级为仅检查服务 active 状态以防重启风暴')"
+    fi
     local -a units=(snell)
     while IFS= read -r unit; do units+=("snell-port@${unit}"); done < <(snell_extra_ports)
     units+=(adam-xray nowhere adam-realm adam-caddy adam-cloudflared)
@@ -4836,32 +5413,57 @@ maint_watchdog() {
         maint_unit_installed "$unit" || continue
         # 只管"设为开机自启"的服务：手动 disable 掉的不会被拉起
         systemctl is-enabled --quiet "$unit" 2>/dev/null || continue
-        checked=$((checked + 1))
-        if maint_unit_healthy "$unit"; then continue; fi
-        unhealthy=$((unhealthy + 1))
-        maint_log "[$(L '保活')] ${unit} $(L '状态异常（未运行或端口未监听），正在重启')"
-        old_pin=""
-        [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
-        systemctl reset-failed "$unit" >/dev/null 2>&1 || true
-        systemctl restart "$unit" >/dev/null 2>&1 || true
-        sleep 3
-        if maint_unit_healthy "$unit"; then
-            maint_log "[$(L '保活')] ${unit} $(L '已恢复')"
-            if [ "$unit" = "nowhere" ]; then
-                save_current_pin >>"$MAINT_LOG" 2>&1 || true
-                new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
-                if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
-                    notify_send "Nowhere TLS Pin Changed" "Nowhere restarted and tls=1 pin updated. Check ${TLS_PIN_FILE}." || true
-                fi
-            fi
+        # H6：certbot 续期占用 80 端口期间跳过 nowhere 巡检，避免抢占端口导致续期失败
+        if [ "$unit" = "nowhere" ] && [ -f /run/nowhere-certbot-renewing ]; then
+            maint_log "[$(L '保活')] $(L '检测到 Nowhere 正在续期证书，本轮跳过巡检')"
             continue
         fi
-        # 第 2 段自愈：30 分钟冷却，避免持久性故障下每 5 分钟反复重建
-        stamp="/run/adam-wd-heal.${unit//@/_}"
+        checked=$((checked + 1))
+        if [ "$has_ss" = "1" ]; then
+            if maint_unit_healthy "$unit"; then continue; fi
+        else
+            if systemctl is-active --quiet "$unit" 2>/dev/null; then continue; fi
+        fi
+        unhealthy=$((unhealthy + 1))
         now="$(date +%s 2>/dev/null || echo 0)"
+        [[ "$now" =~ ^[0-9]+$ ]] || now=0
+        old_pin=""
+        [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+        # H8：一段重启限频（30 分钟内最多 3 次常规重启，防持续故障导致重启风暴）
+        r1_stamp="/run/adam-wd-heal.r1.${unit//@/_}"
+        r1_cnt=0
+        if [ -f "$r1_stamp" ]; then
+            r1_cnt="$(awk -v now="$now" '$1 ~ /^[0-9]+$/ && now >= $1 && (now - $1) < 1800 {c++} END{print c+0}' "$r1_stamp" 2>/dev/null || echo 0)"
+        fi
+        if [ "${r1_cnt:-0}" -lt 3 ]; then
+            { awk -v now="$now" '$1 ~ /^[0-9]+$/ && now >= $1 && (now - $1) < 1800' "$r1_stamp" 2>/dev/null || true; printf '%s\n' "$now"; } > "${r1_stamp}.tmp" 2>/dev/null \
+                && mv -f "${r1_stamp}.tmp" "$r1_stamp" 2>/dev/null || rm -f "${r1_stamp}.tmp" 2>/dev/null || true
+            maint_log "[$(L '保活')] ${unit} $(L '状态异常（未运行或端口未监听），正在重启')"
+            systemctl reset-failed "$unit" >/dev/null 2>&1 || true
+            systemctl restart "$unit" >/dev/null 2>&1 || true
+            sleep 3
+            if { [ "$has_ss" = "1" ] && maint_unit_healthy "$unit"; } || { [ "$has_ss" = "0" ] && systemctl is-active --quiet "$unit" 2>/dev/null; }; then
+                maint_log "[$(L '保活')] ${unit} $(L '已恢复')"
+                if [ "$unit" = "nowhere" ]; then
+                    _CACHED_TLS_FP=""
+                    save_current_pin >>"$MAINT_LOG" 2>&1 || true
+                    new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                    if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
+                        notify_send "Nowhere TLS Pin Changed" "Nowhere restarted and tls=1 pin updated. Check ${TLS_PIN_FILE}." || true
+                    fi
+                fi
+                continue
+            fi
+        else
+            maint_log "[$(L '保活')] ${unit} $(L '30 分钟内已常规重启 3 次，跳过一段重启以防重启风暴')"
+        fi
+        # 第 2 段自愈：30 分钟冷却，避免持久性故障下每 5 分钟反复重建；Snell 主/额外端口共享冷却；防范时钟回拨
+        heal_key="${unit//@/_}"
+        case "$unit" in snell|snell-port@*) heal_key="snell" ;; esac
+        stamp="/run/adam-wd-heal.${heal_key}"
         last="$(cat "$stamp" 2>/dev/null || echo 0)"
         [[ "$last" =~ ^[0-9]+$ ]] || last=0
-        if [ $((now - last)) -lt 1800 ]; then
+        if [ "$now" -ge "$last" ] && [ $((now - last)) -lt 1800 ]; then
             maint_log "[$(L '保活')] ${unit} $(L '重启后仍异常（二段自愈冷却中），请查看: journalctl -u') ${unit} -n 50 --no-pager"
             continue
         fi
@@ -4876,10 +5478,11 @@ maint_watchdog() {
             adam-caddy)       _caddy_repair_core quiet >/dev/null 2>&1 && heal_ok=1 ;;
             adam-cloudflared) _cf_tunnel_repair_core quiet >/dev/null 2>&1 && heal_ok=1 ;;
         esac
-        if [ "$heal_ok" = "1" ] && maint_unit_healthy "$unit"; then
+        if [ "$heal_ok" = "1" ] && { { [ "$has_ss" = "1" ] && maint_unit_healthy "$unit"; } || { [ "$has_ss" = "0" ] && systemctl is-active --quiet "$unit" 2>/dev/null; }; }; then
             maint_log "[$(L '保活')] ${unit} $(L '经二段自动修复已恢复')"
             notify_send "Service Self-Healed: ${unit}" "${unit} failed normal restart and recovered via stage-2 auto-repair." || true
             if [ "$unit" = "nowhere" ]; then
+                _CACHED_TLS_FP=""
                 save_current_pin >>"$MAINT_LOG" 2>&1 || true
                 new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
                 if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
@@ -4901,10 +5504,11 @@ maint_watchdog() {
     return 0
 }
 
-# 取远端脚本到 $1 并做完整性与 SHA-256 校验；远端版本写入 REMOTE_SCRIPT_VERSION
+# 取远端脚本到 $1 并做完整性与 SHA-256 校验；远端版本写入 REMOTE_SCRIPT_VERSION，是否通过校验写入 REMOTE_SCRIPT_SHA_VERIFIED
 script_fetch_remote() {
     local dst="$1" sha_url sha_txt expected actual ts
     REMOTE_SCRIPT_VERSION=""
+    REMOTE_SCRIPT_SHA_VERIFIED=0
     ts="$(date +%s)"
     secure_curl -fsSL --max-time 60 "${SCRIPT_URL}?t=${ts}" -o "$dst" 2>/dev/null \
         || secure_curl -fsSL --max-time 60 "$SCRIPT_URL" -o "$dst" 2>/dev/null || return 1
@@ -4912,7 +5516,7 @@ script_fetch_remote() {
     grep -q "Adam Nowhere" "$dst" 2>/dev/null || return 1
     grep -q '^case "\$ACTION" in' "$dst" 2>/dev/null || return 1
     bash -n "$dst" 2>/dev/null || return 1
-    # v8.6：拉取官方 .sha256 校验文件并强制比对（命中即严格校验，不匹配立即拒绝；缺失时仅在 MAINT_SCRIPT_STRICT_SHA=1 下拒绝）
+    # v8.8（H10）：默认严格校验官方 .sha256；命中则强比对，缺失时 MAINT_SCRIPT_STRICT_SHA=1（默认）直接拒绝
     sha_url="${SCRIPT_SHA256_URL:-${SCRIPT_URL}.sha256}"
     sha_txt="$(secure_curl -fsSL --max-time 20 "${sha_url}?t=${ts}" 2>/dev/null \
         || secure_curl -fsSL --max-time 20 "$sha_url" 2>/dev/null || true)"
@@ -4923,50 +5527,93 @@ script_fetch_remote() {
             warn "$(L '远端脚本 SHA-256 校验失败，已拒绝替换！预期:') ${expected} $(L '实际:') ${actual}"
             return 1
         fi
-    elif [ "${MAINT_SCRIPT_STRICT_SHA:-0}" = "1" ]; then
+        REMOTE_SCRIPT_SHA_VERIFIED=1
+    elif [ "${MAINT_SCRIPT_STRICT_SHA:-1}" = "1" ]; then
         warn "$(L '严格校验已开启，但未能获取远端 .sha256 文件，已中止更新')"
         return 1
+    else
+        warn "$(L '警告：未能获取远端 .sha256 文件，当前处于非严格模式（MAINT_SCRIPT_STRICT_SHA=0），跳过校验')"
     fi
     REMOTE_SCRIPT_VERSION="$(grep -m1 '^SCRIPT_VERSION=' "$dst" | cut -d'"' -f2 || true)"
     [ -n "$REMOTE_SCRIPT_VERSION" ]
 }
 
-# 自动更新管理脚本（不提问）：远端内容与本地不同、且远端版本号不低于本地时才替换。
+# 自动更新管理脚本（不提问）：远端版本号严格高于本地、SHA 校验通过且冒烟自检通过才替换，失败自动回滚。
 # 返回 0 = 已更新；1 = 无需更新或失败
 script_self_update_auto() {
-    local tmp
+    local tmp local_ver sha_note
     make_workdir || return 1
     tmp="$WORKDIR/manager.sh"
     if ! script_fetch_remote "$tmp"; then
         maint_log "[$(L '脚本')] $(L '未能从') ${SCRIPT_URL} $(L '取得完整脚本，本次跳过')"
         return 1
     fi
-    if [ -f "$MANAGER_PATH" ] && cmp -s "$tmp" "$MANAGER_PATH"; then
-        echo "[$(L '脚本')] $(L '已是仓库最新（')${SCRIPT_VERSION}$(L '）')"
+    local_ver="$SCRIPT_VERSION"
+    if [ -f "$MANAGER_PATH" ]; then
+        local _mv
+        _mv="$(grep -m1 '^SCRIPT_VERSION=' "$MANAGER_PATH" 2>/dev/null | cut -d'"' -f2 || true)"
+        [ -n "$_mv" ] && local_ver="$_mv"
+        if cmp -s "$tmp" "$MANAGER_PATH"; then
+            echo "[$(L '脚本')] $(L '已是仓库最新（')${local_ver}$(L '）')"
+            return 1
+        fi
+    fi
+    if [ "$REMOTE_SCRIPT_VERSION" = "$local_ver" ] || ! version_ge "$REMOTE_SCRIPT_VERSION" "$local_ver"; then
+        maint_log "[$(L '脚本')] $(L '仓库版本') ${REMOTE_SCRIPT_VERSION} $(L '未高于本地') ${local_ver}$(L '，自动更新跳过')"
         return 1
     fi
-    if ! version_ge "$REMOTE_SCRIPT_VERSION" "$SCRIPT_VERSION"; then
-        maint_log "[$(L '脚本')] $(L '仓库版本') ${REMOTE_SCRIPT_VERSION} $(L '低于本地') ${SCRIPT_VERSION}$(L '，不降级')"
+    chmod 755 "$tmp"
+    if ! bash "$tmp" --version >/dev/null 2>&1; then
+        maint_log "[$(L '脚本')] $(L '新版本脚本启动自检失败，已拒绝替换')"
         return 1
     fi
     if [ -f "$MANAGER_PATH" ]; then cp -f "$MANAGER_PATH" "${MANAGER_PATH}.bak"; fi
-    install -m 755 "$tmp" "$MANAGER_PATH"
-    maint_log "[$(L '脚本')] $(L '已从仓库更新:') ${SCRIPT_VERSION} -> ${REMOTE_SCRIPT_VERSION}$(L '（旧版备份') ${MANAGER_PATH}$(L '.bak）')"
-    notify_send "Adam Script Updated" "Updated ${SCRIPT_VERSION} -> ${REMOTE_SCRIPT_VERSION} (SHA-256 verified)." || true
+    if ! install -m 755 "$tmp" "$MANAGER_PATH" || ! bash "$MANAGER_PATH" --version >/dev/null 2>&1; then
+        if [ -f "${MANAGER_PATH}.bak" ]; then mv -f "${MANAGER_PATH}.bak" "$MANAGER_PATH"; fi
+        maint_log "[$(L '脚本')] $(L '替换后自检失败，已回滚至旧版本')"
+        return 1
+    fi
+    install_shortcuts >/dev/null 2>&1 || true
+    maint_install_timers >/dev/null 2>&1 || true
+    sha_note="SHA-256 unverified"
+    [ "${REMOTE_SCRIPT_SHA_VERIFIED:-0}" = "1" ] && sha_note="SHA-256 verified"
+    maint_log "[$(L '脚本')] $(L '已从仓库更新:') ${local_ver} -> ${REMOTE_SCRIPT_VERSION} (${sha_note})$(L '（旧版备份') ${MANAGER_PATH}$(L '.bak）')"
+    notify_send "Adam Script Updated" "Updated ${local_ver} -> ${REMOTE_SCRIPT_VERSION} (${sha_note})." || true
     return 0
 }
 
-# 巡检 Nowhere / Xray TLS 证书剩余有效期，小于 14 天发告警通知
+# 巡检 Nowhere（含源证书与运行副本 CRT_RUNTIME）/ Xray / Caddy TLS 证书剩余有效期，小于 14 天或缺失/漂移发告警通知（H4）
 maint_check_cert_alerts() {
-    local days tag
-    if [ -f "$CONFIG_FILE" ] && [ "$(current_role)" = "portal" ]; then
+    local days rdays tag cfile
+    if { [ -x "$BIN_PATH" ] || [ -f "$SERVICE_FILE" ]; } && [ -f "$CONFIG_FILE" ] && [ "$(current_role)" = "portal" ]; then
         (
             load_saved_config 2>/dev/null || exit 0
-            if [ "${TLS_MODE:-}" = "2" ] && [ -n "${CRT:-}" ] && [ -f "$CRT" ]; then
-                days="$(cert_expiry_days "$CRT" 2>/dev/null || echo "")"
-                if [[ "$days" =~ ^-?[0-9]+$ ]] && [ "$days" -lt 14 ]; then
-                    maint_log "[$(L '证书告警')] Nowhere TLS $(L '证书仅剩') ${days} $(L '天')"
-                    notify_send "Certificate Expiry Warning" "Nowhere TLS certificate expires in ${days} days (${CRT})." || true
+            if [ "${TLS_MODE:-}" = "2" ]; then
+                if [ -n "${CRT:-}" ] && [ -f "$CRT" ]; then
+                    days="$(cert_expiry_days "$CRT" 2>/dev/null || echo "")"
+                    if [[ "$days" =~ ^-?[0-9]+$ ]] && [ "$days" -lt 14 ]; then
+                        maint_log "[$(L '证书告警')] Nowhere TLS $(L '源证书仅剩') ${days} $(L '天') (${CRT})"
+                        notify_send "Certificate Expiry Warning" "Nowhere TLS source certificate expires in ${days} days (${CRT})." || true
+                    fi
+                elif [ -n "${CRT:-}" ]; then
+                    maint_log "[$(L '证书告警')] Nowhere TLS $(L '源证书缺失或不可读:') ${CRT}"
+                    notify_send "Certificate Missing Warning" "Nowhere TLS source certificate missing or unreadable (${CRT})." || true
+                fi
+                if [ -n "${CRT_RUNTIME:-}" ] && [ "$CRT_RUNTIME" != "${CRT:-}" ]; then
+                    if [ ! -f "$CRT_RUNTIME" ]; then
+                        maint_log "[$(L '证书告警')] Nowhere TLS $(L '运行副本证书缺失:') ${CRT_RUNTIME}"
+                        notify_send "Certificate Runtime Copy Missing" "Nowhere runtime certificate copy is missing (${CRT_RUNTIME})." || true
+                    else
+                        rdays="$(cert_expiry_days "$CRT_RUNTIME" 2>/dev/null || echo "")"
+                        if [[ "$rdays" =~ ^-?[0-9]+$ ]] && [ "$rdays" -lt 14 ]; then
+                            maint_log "[$(L '证书告警')] Nowhere TLS $(L '运行副本证书仅剩') ${rdays} $(L '天') (${CRT_RUNTIME})"
+                            notify_send "Certificate Expiry Warning" "Nowhere TLS runtime certificate expires in ${rdays} days (${CRT_RUNTIME})." || true
+                        fi
+                        if [ -f "${CRT:-}" ] && ! cmp -s "$CRT" "$CRT_RUNTIME"; then
+                            maint_log "[$(L '证书告警')] Nowhere TLS $(L '运行副本与源证书不一致，请检查同步:') ${CRT_RUNTIME}"
+                            notify_send "Certificate Sync Drift" "Nowhere runtime certificate (${CRT_RUNTIME}) differs from source (${CRT})." || true
+                        fi
+                    fi
                 fi
             fi
         ) || true
@@ -4982,24 +5629,39 @@ maint_check_cert_alerts() {
                             maint_log "[$(L '证书告警')] Xray [${tag}] $(L '证书仅剩') ${days} $(L '天')"
                             notify_send "Certificate Expiry Warning" "Xray [${tag}] certificate expires in ${days} days." || true
                         fi
+                    else
+                        maint_log "[$(L '证书告警')] Xray [${tag}] $(L '证书缺失:') ${XRAY_CERT_DIR}/${tag}/fullchain.pem"
+                        notify_send "Certificate Missing Warning" "Xray [${tag}] certificate missing." || true
                     fi
                 fi
             ) || true
         done < <(xray_node_tags)
+    fi
+    if caddy_installed && [ -d "${CADDY_DATA_DIR}/certificates" ]; then
+        while IFS= read -r cfile; do
+            [ -f "$cfile" ] || continue
+            days="$(cert_expiry_days "$cfile" 2>/dev/null || echo "")"
+            if [[ "$days" =~ ^-?[0-9]+$ ]] && [ "$days" -lt 14 ]; then
+                maint_log "[$(L '证书告警')] Caddy $(L '证书仅剩') ${days} $(L '天') (${cfile})"
+                notify_send "Certificate Expiry Warning" "Caddy certificate expires in ${days} days (${cfile})." || true
+            fi
+        done < <(find "${CADDY_DATA_DIR}/certificates" -type f -name '*.crt' 2>/dev/null || true)
     fi
     return 0
 }
 
 # 定时器每日调用：全程不提问
 maint_daily() {
-    local unit
+    local unit old_pin new_pin
     maint_load
     maint_lock 300 || return 0
     if [ "$MAINT_SCRIPT_AUTO" = "1" ] && [ "${ADAM_REEXEC:-0}" != "1" ]; then
         if script_self_update_auto; then
             # 换成新脚本继续跑后面的步骤，让新逻辑当天就生效（exec 前显式清理临时目录）
             _cleanup
-            exec 9>&- || true
+            exec 9>&- 2>/dev/null || true
+            _MAINT_LOCK_PID=""
+            _MAINT_LOCK_DIR=""
             ADAM_REEXEC=1 exec "$MANAGER_PATH" maintain
         fi
     fi
@@ -5030,13 +5692,29 @@ maint_daily() {
     if [ "$MAINT_DAILY_RESTART" = "1" ]; then
         local -a runits=(snell)
         while IFS= read -r unit; do runits+=("snell-port@${unit}"); done < <(snell_extra_ports)
-        runits+=(adam-xray nowhere adam-realm)
+        runits+=(adam-xray nowhere adam-realm adam-caddy adam-cloudflared)
         for unit in "${runits[@]}"; do
             if systemctl is-active --quiet "$unit" 2>/dev/null; then
-                systemctl restart "$unit" >/dev/null 2>&1 || true
-                maint_log "[$(L '每日重启')] ${unit} $(L '已重启')"
-                # v8.6（BUG-15c）：重启 Nowhere 后留出监听就绪时间再刷 TLS 指纹
-                if [ "$unit" = "nowhere" ]; then sleep 3; save_current_pin >>"$MAINT_LOG" 2>&1 || true; fi
+                old_pin=""
+                [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                if systemctl restart "$unit" >/dev/null 2>&1; then
+                    maint_log "[$(L '每日重启')] ${unit} $(L '已重启')"
+                else
+                    maint_log "[$(L '每日重启')] ${unit} $(L '重启失败，请查看 journalctl -u') ${unit}"
+                    notify_send "Daily Restart Failed: ${unit}" "Failed to restart ${unit} during daily maintenance." || true
+                    continue
+                fi
+                # v8.6（BUG-15c）/ v8.8（H7）：重启 Nowhere 后清指纹缓存、刷指纹并在 tls=1 指纹变化时告警通知
+                if [ "$unit" = "nowhere" ]; then
+                    sleep 3
+                    _CACHED_TLS_FP=""
+                    save_current_pin >>"$MAINT_LOG" 2>&1 || true
+                    new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                    if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
+                        maint_log "[$(L '每日重启')] Nowhere tls=1 $(L '指纹已变化，客户端需同步新指纹')"
+                        notify_send "Nowhere TLS Pin Changed" "Daily restart rotated Nowhere tls=1 pin. Check ${TLS_PIN_FILE}." || true
+                    fi
+                fi
             fi
         done
     fi
@@ -5044,8 +5722,10 @@ maint_daily() {
 }
 
 maint_timer_state() {
-    if systemctl is-active --quiet "$1" 2>/dev/null; then
+    if _systemd_available && systemctl is-active --quiet "$1" 2>/dev/null; then
         printf '%s' "${GREEN}$(L '运行中')${NC}"
+    elif [ ! -d /run/systemd/system ] && [ -f /etc/cron.d/adam-maintain ]; then
+        printf '%s' "${GREEN}cron${NC}"
     else
         printf '%s' "${YELLOW}$(L '未启用')${NC}"
     fi
@@ -5059,8 +5739,15 @@ maint_toggle() {   # maint_toggle 变量名
     cur="${!name}"
     if [ "$cur" = "1" ]; then printf -v "$name" '%s' "0"; else printf -v "$name" '%s' "1"; fi
     maint_save
-    maint_install_timers || return 1
-    success "$(L '已切换，当前:') $([ "${!name}" = "1" ] && echo 开 || echo 关)"
+    if [ "$name" = "MAINT_DAILY_RESTART" ] && [ "${!name}" = "1" ] && [ -f "$CONFIG_FILE" ]; then
+        if grep -q '^TLS_MODE_VALUE="1"$' "$CONFIG_FILE" 2>/dev/null; then
+            warn "$(L '提示：当前 Nowhere 使用 tls=1 临时自签证书，每日重启会导致客户端 pinned 指纹失效（建议迁移至 tls=2）')"
+        fi
+    fi
+    if [ "$name" != "MAINT_SCRIPT_STRICT_SHA" ]; then
+        maint_install_timers || return 1
+    fi
+    success "$(L '已切换，当前:') $([ "${!name}" = "1" ] && L '开' || L '关')"
     return 0
 }
 
@@ -5076,16 +5763,22 @@ maint_toggle_xray() {
     if [ "$XRAY_AUTO_UPDATE" = "1" ]; then XRAY_AUTO_UPDATE="0"; else XRAY_AUTO_UPDATE="1"; fi
     xray_save_state
     if [ "$XRAY_AUTO_UPDATE" = "1" ]; then maint_install_timers || return 1; fi
-    success "$(L 'Xray 自动更新:') $([ "$XRAY_AUTO_UPDATE" = "1" ] && echo "开（${XRAY_CHANNEL} 通道）" || echo 关)"
+    if [ "$XRAY_AUTO_UPDATE" = "1" ]; then
+        success "$(L 'Xray 自动更新:') $(L '开')$(L '（')${XRAY_CHANNEL} $(L '通道')$(L '）')"
+    else
+        success "$(L 'Xray 自动更新:') $(L '关')"
+    fi
     return 0
 }
 
 maint_run_now() {
     info "$(L '立即执行一次每日维护（脚本自更新 / Snell / Xray 更新检查）...')"
-    maint_daily
+    # 子 shell 执行 maint_daily，避免自更新 exec 替换当前进程导致跳过保活巡检（H9）
+    ( maint_daily )
     echo ""
     info "$(L '立即执行一次保活巡检...')"
     exec 9>&- 2>/dev/null || true
+    _MAINT_LOCK_PID=""
     maint_watchdog
     success "$(L '执行完毕')"
     return 0
@@ -5105,19 +5798,34 @@ _backup_decrypt_file() {
 }
 
 do_backup() {
-    local want_enc=0 arg bdir ts dest tmp_tgz pass="" pass2=""
+    local want_enc=0 arg bdir ts dest pass="" pass2=""
     for arg in "$@"; do
         case "$arg" in --encrypt|-e) want_enc=1 ;; esac
     done
     step "$(L '备份全部配置')"
     divider
+    maint_lock_manual || return 1
     bdir="${ADAM_BACKUP_DIR:-/root}"
-    local -a dirs=()
+    install -d -m 700 "$bdir" || error "$(L '无法创建备份目录：')${bdir}"
+    local -a dirs=() excludes=(
+        "--exclude=etc/letsencrypt/renewal-hooks"
+        "--exclude=/etc/letsencrypt/renewal-hooks"
+        "--exclude=etc/nowhere/cert-sync.sh"
+        "--exclude=/etc/nowhere/cert-sync.sh"
+    )
     ts="$(date +%Y%m%d-%H%M%S)"
-    local d
+    local d f
     for d in /etc/nowhere /etc/snell /etc/adam-xray /etc/adam-realm /etc/adam-caddy /etc/adam-cloudflared /etc/adam /etc/fail2ban/jail.d/adam-sshd.local /etc/cloudflare/credentials.ini /etc/letsencrypt; do
         [ -e "$d" ] && dirs+=("$d")
     done
+    if [ -d "${CADDY_DATA_DIR:-/var/lib/adam-caddy}/certificates" ]; then
+        dirs+=("${CADDY_DATA_DIR:-/var/lib/adam-caddy}/certificates")
+    fi
+    if [ -d "${ACME_HOME:-/root/.acme.sh}" ]; then
+        while IFS= read -r f; do
+            [ -f "$f" ] && dirs+=("$f")
+        done < <(find "${ACME_HOME:-/root/.acme.sh}" -maxdepth 2 -type f \( -name '*.cer' -o -name '*.key' -o -name '*.pem' \) 2>/dev/null || true)
+    fi
     [ "${#dirs[@]}" -gt 0 ] || { warn "$(L '没有找到可备份的配置目录')"; return 1; }
     if [ "$want_enc" = "0" ] && [ -n "${ADAM_BACKUP_PASSPHRASE:-}" ]; then
         want_enc=1
@@ -5130,21 +5838,22 @@ do_backup() {
         command -v openssl >/dev/null 2>&1 || error "$(L '未找到 openssl，无法加密备份')"
         if [ -n "${ADAM_BACKUP_PASSPHRASE:-}" ]; then
             pass="$ADAM_BACKUP_PASSPHRASE"
+            [ "${#pass}" -ge 8 ] || error "$(L '加密口令过短（至少 8 位）')"
         else
             read -rsp "$(L '输入备份加密口令（至少 8 位）:') " pass || return 1; echo ""
             [ "${#pass}" -ge 8 ] || error "$(L '加密口令过短（至少 8 位）')"
             read -rsp "$(L '再次输入加密口令:') " pass2 || return 1; echo ""
             [ "$pass" = "$pass2" ] || error "$(L '两次输入的口令不一致')"
         fi
-        make_workdir || return 1
-        tmp_tgz="${WORKDIR}/backup.tgz"
-        ( umask 077; tar -czf "$tmp_tgz" "${dirs[@]}" 2>/dev/null ) || error "$(L '打包失败')"
         dest="${bdir}/adam-backup-${ts}.tgz.enc"
-        _backup_encrypt_file "$tmp_tgz" "$dest" "$pass" || { rm -f "$dest" "$tmp_tgz"; error "$(L '备份加密失败')"; }
+        # v8.8（M5）：流式管道 tar | openssl 直接加密落盘，绝不写明文 backup.tgz 到临时目录
+        (
+            set -o pipefail
+            umask 077
+            tar -czf - "${excludes[@]}" "${dirs[@]}" 2>/dev/null \
+                | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -out "$dest" -pass fd:3 3<<<"$pass" 2>/dev/null
+        ) || { rm -f "$dest"; error "$(L '备份打包或加密失败')"; }
         chmod 600 "$dest"
-        # 展示明文清单前先读取，再删除明文临时文件
-        tar -tzf "$tmp_tgz" 2>/dev/null | awk 'NR<=20' || true
-        rm -f "$tmp_tgz"
         { ls -1t "${bdir}"/adam-backup-*.tgz "${bdir}"/adam-backup-*.tgz.enc 2>/dev/null || true; } | tail -n +6 | tr '\n' '\0' | xargs -r -0 rm -f
         success "$(L '加密备份已保存：')${dest}$(L '（AES-256-CBC PBKDF2，只留最近 5 份）')"
         info "$(L '注意：请妥善牢记加密口令，遗忘后无法恢复；定时器单元文件不在备份中，异机恢复后需重装定时器（自动维护菜单 11）')"
@@ -5152,13 +5861,295 @@ do_backup() {
     fi
     dest="${bdir}/adam-backup-${ts}.tgz"
     # v8.6（BUG-10）：创建即 umask 077，消除 tar 写入与 chmod 600 之间的世界可读窗口
-    ( umask 077; tar -czf "$dest" "${dirs[@]}" 2>/dev/null ) || error "$(L '打包失败')"
+    ( umask 077; tar -czf "$dest" "${excludes[@]}" "${dirs[@]}" 2>/dev/null ) || error "$(L '打包失败')"
     chmod 600 "$dest"
     { ls -1t "${bdir}"/adam-backup-*.tgz "${bdir}"/adam-backup-*.tgz.enc 2>/dev/null || true; } | tail -n +6 | tr '\n' '\0' | xargs -r -0 rm -f
     success "$(L '备份已保存：')${dest}$(L '（只留最近 5 份）')"
     warn "$(L '备份含共享密钥与证书私钥，只能放本机，勿外发、勿传网盘')"
     info "$(L '注意：定时器单元文件不在备份中，异机恢复后需重装定时器（自动维护菜单 11）')"
     tar -tzf "$dest" 2>/dev/null | awk 'NR<=20' || true
+}
+
+# v8.8（C1 + C2）：解包前深度静态校验备份归档
+# - 优先使用 Python tarfile 精确解析成员类型、mode（禁 SUID/SGID/sticky）、规范路径与符号链接目标；
+# - 严格路径白名单：拒绝 etc/letsencrypt/renewal-hooks/*、etc/nowhere/cert-sync.sh、任意 *.sh、非 adam-sshd.local 的 fail2ban 文件；
+# - 严格符号链接白名单：仅允许 ^etc/letsencrypt/live/[A-Za-z0-9._-]+/(fullchain|privkey|cert|chain)\.pem$ -> ^\.\./\.\./archive/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$；
+# - 解包前校验全部 .env、adam-sshd.local、renewal/*.conf、credentials.ini 的内容，阻断任何 root 命令注入或钩子劫持。
+_restore_validate_archive() {
+    local archive="$1" reason=""
+    if command -v python3 >/dev/null 2>&1; then
+        if ! reason="$(python3 - "$archive" 2>&1 << 'PYEOF'
+import os
+import re
+import sys
+import tarfile
+
+archive = sys.argv[1]
+
+SYM_SRC_RE = re.compile(r'^etc/letsencrypt/live/[A-Za-z0-9._-]+/(fullchain|privkey|cert|chain)\.pem$')
+SYM_DST_RE = re.compile(r'^\.\./\.\./archive/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$')
+
+ALLOWED_DIRS = [
+    re.compile(r'^etc/nowhere(/certs)?$'),
+    re.compile(r'^etc/snell(/ports)?$'),
+    re.compile(r'^etc/adam-xray(/(conf\.d|nodes|fwd|certs(/[A-Za-z0-9._-]+)?))?$'),
+    re.compile(r'^etc/adam-realm(/(conf\.d|rules))?$'),
+    re.compile(r'^etc/adam-caddy(/sites)?$'),
+    re.compile(r'^etc/adam-cloudflared$'),
+    re.compile(r'^etc/adam$'),
+    re.compile(r'^etc/fail2ban(/jail\.d)?$'),
+    re.compile(r'^etc/cloudflare$'),
+    re.compile(r'^etc/letsencrypt(/(live(/[A-Za-z0-9._-]+)?|archive(/[A-Za-z0-9._-]+)?|renewal|accounts(/[A-Za-z0-9._@:+-]+)*|csr|keys))?$'),
+    re.compile(r'^var/lib/adam-caddy(/certificates(/[A-Za-z0-9._@:+-]+)*)?$'),
+    re.compile(r'^root/\.acme\.sh(/[A-Za-z0-9._-]+)?$'),
+]
+
+ALLOWED_FILES = [
+    re.compile(r'^etc/nowhere/(nowhere\.env|egress\.env|role|version\.txt|prev-version\.txt|tls-pin\.txt|config\.txt|egress-config\.txt|\.install-draft\.env)$'),
+    re.compile(r'^etc/nowhere/certs/[A-Za-z0-9._-]+\.pem$'),
+    re.compile(r'^etc/snell/(snell-server\.conf|adam-snell\.env)$'),
+    re.compile(r'^etc/snell/ports/[0-9]+\.conf$'),
+    re.compile(r'^etc/adam-xray/(config\.json|state\.env|[A-Za-z0-9._-]+\.json)$'),
+    re.compile(r'^etc/adam-xray/conf\.d/[A-Za-z0-9._-]+\.json$'),
+    re.compile(r'^etc/adam-xray/(nodes|fwd)/[A-Za-z0-9._-]+\.env$'),
+    re.compile(r'^etc/adam-xray/certs/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$'),
+    re.compile(r'^etc/adam-realm/(config\.toml|state\.env)$'),
+    re.compile(r'^etc/adam-realm/conf\.d/[A-Za-z0-9._-]+\.toml$'),
+    re.compile(r'^etc/adam-realm/rules/[A-Za-z0-9._-]+\.env$'),
+    re.compile(r'^etc/adam-caddy/(Caddyfile|adam-caddy\.env)$'),
+    re.compile(r'^etc/adam-caddy/sites/[A-Za-z0-9._-]+\.(env|caddy)$'),
+    re.compile(r'^etc/adam-cloudflared/[A-Za-z0-9._-]+\.(env|yml|yaml|json)$'),
+    re.compile(r'^etc/adam/(maintain\.env|notify\.env|lang)$'),
+    re.compile(r'^etc/fail2ban/jail\.d/adam-sshd\.local$'),
+    re.compile(r'^etc/cloudflare/credentials\.ini$'),
+    re.compile(r'^etc/letsencrypt/live/[A-Za-z0-9._-]+/(fullchain\.pem|privkey\.pem|cert\.pem|chain\.pem|README)$'),
+    re.compile(r'^etc/letsencrypt/archive/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$'),
+    re.compile(r'^etc/letsencrypt/renewal/[A-Za-z0-9._-]+\.conf$'),
+    re.compile(r'^etc/letsencrypt/(accounts|csr|keys)/[A-Za-z0-9._@:+/-]+$'),
+    re.compile(r'^var/lib/adam-caddy/certificates/[A-Za-z0-9._@:+/-]+$'),
+    re.compile(r'^root/\.acme\.sh/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.(cer|key|pem)$'),
+]
+
+F2B_SAFE_KEYS = {"enabled", "port", "backend", "banaction", "bantime", "findtime", "maxretry", "ignoreip"}
+F2B_SAFE_VAL_RE = re.compile(r'^[A-Za-z0-9_.,:/\[\]= -]+$')
+RENEWAL_HOOK_RE = re.compile(r'^\s*(pre_hook|post_hook|deploy_hook|renew_hook|manual_auth_hook|manual_cleanup_hook)\s*=', re.I)
+CF_CRED_RE = re.compile(r'^\s*dns_cloudflare_(api_token|email|api_key)\s*=\s*[A-Za-z0-9._@+-]+\s*$')
+
+def fail(msg):
+    sys.stderr.write(msg + "\n")
+    sys.exit(1)
+
+def has_ctrl(s):
+    return any(ord(c) < 32 or ord(c) == 127 for c in s)
+
+def dq_inner_valid(val):
+    i = 0
+    n = len(val)
+    while i < n:
+        c = val[i]
+        if c == '\\':
+            if i + 1 >= n:
+                return False
+            nxt = val[i + 1]
+            if nxt in ('\\', '"', '$', '`'):
+                i += 2
+                continue
+            return False
+        if c in ('$', '`', '"'):
+            return False
+        if ord(c) < 32 and c != '\t':
+            return False
+        i += 1
+    return True
+
+def validate_env_content(norm, data):
+    if len(data) > 1024 * 1024 or b'\x00' in data:
+        fail(f"invalid env file (binary or oversized): {norm}")
+    try:
+        text = data.decode('utf-8')
+    except UnicodeDecodeError:
+        fail(f"invalid utf-8 in env file: {norm}")
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        line = raw_line.rstrip('\r')
+        if not line or line.startswith('#'):
+            continue
+        if '=' not in line:
+            fail(f"invalid env syntax in {norm}:{lineno}")
+        k, r = line.split('=', 1)
+        if not re.match(r'^[A-Z][A-Z0-9_]+$', k):
+            fail(f"invalid env key in {norm}:{lineno}: {k}")
+        if not (len(r) >= 2 and r[0] == '"' and r[-1] == '"'):
+            fail(f"unquoted env value in {norm}:{lineno}")
+        if not dq_inner_valid(r[1:-1]):
+            fail(f"unsafe shell metacharacter in {norm}:{lineno}")
+
+def validate_f2b_jail(norm, data):
+    if len(data) > 65536 or b'\x00' in data:
+        fail(f"invalid fail2ban jail file: {norm}")
+    text = data.decode('utf-8', errors='strict')
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        line = raw_line.strip()
+        if not line or line.startswith('#') or line.startswith(';'):
+            continue
+        if line == '[sshd]':
+            continue
+        if line.startswith('['):
+            fail(f"forbidden section in {norm}:{lineno}: {line}")
+        if '=' not in line:
+            fail(f"invalid line in {norm}:{lineno}")
+        k, v = line.split('=', 1)
+        k = k.strip().lower()
+        v = v.strip()
+        if k not in F2B_SAFE_KEYS:
+            fail(f"forbidden fail2ban directive in {norm}:{lineno}: {k}")
+        if not F2B_SAFE_VAL_RE.match(v) or '$(' in v or '`' in v:
+            fail(f"unsafe fail2ban value in {norm}:{lineno}: {k}")
+
+try:
+    tf = tarfile.open(archive, "r:gz")
+except Exception as exc:
+    fail(f"corrupt tar.gz archive: {exc}")
+
+with tf:
+    for m in tf.getmembers():
+        raw = m.name
+        if not raw or has_ctrl(raw):
+            fail(f"control character or empty path in archive: {raw!r}")
+        if "//" in raw or "/./" in raw or raw == "." or raw.startswith("./") or raw.endswith("/."):
+            fail(f"non-canonical path in archive: {raw}")
+        if (m.mode & 0o7000) != 0:
+            fail(f"special permission bits (SUID/SGID/sticky) forbidden: {raw} ({oct(m.mode)})")
+        norm = raw[1:] if raw.startswith("/") else raw
+        if m.isdir() and norm.endswith("/"):
+            norm = norm[:-1]
+        if not norm or norm.startswith("/"):
+            fail(f"illegal leading slash or empty path: {raw}")
+        parts = norm.split("/")
+        if any(p in ("", ".", "..") or ".." in p for p in parts):
+            fail(f"path traversal component forbidden: {raw}")
+
+        if m.islnk() or m.isdev() or m.ischr() or m.isblk() or m.isfifo():
+            fail(f"unsafe archive member type (hardlink/device/fifo): {raw}")
+        if m.issym():
+            dst = m.linkname
+            if not dst or has_ctrl(dst) or "//" in dst or "/./" in dst or dst.startswith("/"):
+                fail(f"unsafe symlink target: {raw} -> {dst}")
+            if not SYM_SRC_RE.match(norm):
+                fail(f"disallowed symlink source path: {raw}")
+            if not SYM_DST_RE.match(dst):
+                fail(f"disallowed symlink target path: {raw} -> {dst}")
+            tparts = dst.split("/")
+            if len(tparts) != 5 or any(p in ("", ".", "..") or ".." in p for p in tparts[3:]):
+                fail(f"traversal in symlink target: {raw} -> {dst}")
+            continue
+        if m.isdir():
+            if not any(rx.match(norm) for rx in ALLOWED_DIRS):
+                fail(f"disallowed directory in archive: {raw}")
+            continue
+        if not m.isfile():
+            fail(f"unsupported archive member type: {raw}")
+
+        if norm.endswith(".sh") or norm == "etc/nowhere/cert-sync.sh" or norm.startswith("etc/letsencrypt/renewal-hooks"):
+            fail(f"executable script or renewal-hook forbidden in archive: {raw}")
+        if not any(rx.match(norm) for rx in ALLOWED_FILES):
+            fail(f"disallowed file path in archive: {raw}")
+
+        fobj = tf.extractfile(m)
+        data = fobj.read() if fobj is not None else b""
+        if norm.endswith(".env"):
+            validate_env_content(norm, data)
+        elif norm == "etc/fail2ban/jail.d/adam-sshd.local":
+            validate_f2b_jail(norm, data)
+        elif norm.startswith("etc/letsencrypt/renewal/") and norm.endswith(".conf"):
+            text = data.decode('utf-8', errors='replace')
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if RENEWAL_HOOK_RE.match(line):
+                    fail(f"forbidden renewal hook directive in {norm}:{lineno}")
+        elif norm == "etc/cloudflare/credentials.ini":
+            text = data.decode('utf-8', errors='strict')
+            for lineno, raw_line in enumerate(text.splitlines(), 1):
+                line = raw_line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                if not CF_CRED_RE.match(line):
+                    fail(f"invalid cloudflare credentials line in {norm}:{lineno}")
+        elif norm == "etc/adam/lang":
+            val = data.decode('utf-8', errors='replace').strip().lower()
+            if val not in ("zh", "en"):
+                fail(f"invalid lang file value: {val!r}")
+        elif norm == "etc/nowhere/role":
+            val = data.decode('utf-8', errors='replace').strip().lower()
+            if val not in ("portal", "egress"):
+                fail(f"invalid role file value: {val!r}")
+PYEOF
+)"; then
+            warn "$(L '备份归档安全校验未通过，已中止恢复：')${reason}"
+            return 1
+        fi
+        return 0
+    fi
+    # 无 python3 时的纯 Bash 严格降级校验（同样阻断 SUID、//、/./、-> 伪造、脚本/钩子和恶意 env）
+    local tvline mode perms link_src link_dst m norm
+    local sym_src_re='^etc/letsencrypt/live/[A-Za-z0-9._-]+/(fullchain|privkey|cert|chain)\.pem$'
+    local sym_dst_re='^\.\./\.\./archive/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$'
+    while IFS= read -r tvline; do
+        [ -n "$tvline" ] || continue
+        perms="${tvline%% *}"
+        mode="${perms:0:1}"
+        case "$perms" in *[sStT]*) warn "$(L '备份文件包含 SUID/SGID/sticky 特殊权限，已中止'): $tvline"; return 1 ;; esac
+        case "$mode" in
+            h|b|c|s|p) warn "$(L '备份文件包含不安全的链接或设备节点，已中止'): $tvline"; return 1 ;;
+            l)
+                # 含多次 " -> " 即判为文件名注入攻击
+                local _rest="${tvline#* -> }"
+                if [[ "$_rest" == *" -> "* ]]; then
+                    warn "$(L '备份文件包含伪造符号链接，已中止'): $tvline"; return 1
+                fi
+                link_dst="$_rest"
+                link_src="${tvline% -> *}"
+                link_src="${link_src##* }"
+                link_src="${link_src#/}"
+                case "$link_src" in *"//"*|*"/./"*|*".."*|./*) warn "$(L '备份文件包含越界符号链接，已中止'): $tvline"; return 1 ;; esac
+                case "$link_dst" in *"//"*|*"/./"*|/*) warn "$(L '备份文件包含越界符号链接，已中止'): $tvline"; return 1 ;; esac
+                if [[ ! "$link_src" =~ $sym_src_re ]] || [[ ! "$link_dst" =~ $sym_dst_re ]]; then
+                    warn "$(L '备份文件包含不允许的符号链接，已中止'): $tvline"; return 1
+                fi
+                local _ldom="${link_dst#../../archive/}"
+                case "$_ldom" in *".."*) warn "$(L '备份文件包含越界符号链接，已中止'): $tvline"; return 1 ;; esac
+                ;;
+        esac
+    done < <(tar -tvzf "$archive" 2>/dev/null || true)
+    while IFS= read -r m; do
+        [ -n "$m" ] || continue
+        case "$m" in
+            *".."*|*"//"*|*"/./"*|./*|*".sh"|*"renewal-hooks"*|*"cert-sync.sh"*)
+                warn "$(L '备份文件包含禁止路径或脚本，已中止'): $m"; return 1 ;;
+        esac
+        norm="${m#/}"; norm="${norm%/}"
+        case "$norm" in
+            etc/fail2ban/jail.d|etc/fail2ban/jail.d/adam-sshd.local) ;;
+            etc/fail2ban/*) warn "$(L '备份文件包含非法路径，已中止'): $m"; return 1 ;;
+            etc/nowhere|etc/nowhere/*|etc/snell|etc/snell/*|etc/adam-realm|etc/adam-realm/*|etc/adam-caddy|etc/adam-caddy/*|etc/adam-cloudflared|etc/adam-cloudflared/*|etc/adam-xray|etc/adam-xray/*|etc/adam|etc/adam/*|etc/cloudflare|etc/cloudflare/*|etc/letsencrypt|etc/letsencrypt/*|var/lib/adam-caddy|var/lib/adam-caddy/certificates|var/lib/adam-caddy/certificates/*|root/.acme.sh|root/.acme.sh/*/*.cer|root/.acme.sh/*/*.key|root/.acme.sh/*/*.pem) ;;
+            *) warn "$(L '备份文件包含非法路径，已中止'): $m"; return 1 ;;
+        esac
+        if [[ "$norm" == *.env ]]; then
+            local _etmp=""
+            make_workdir || { warn "$(L '无法创建临时校验目录')"; return 1; }
+            _etmp="${WORKDIR}/check.env"
+            tar -xzOf "$archive" "$m" > "$_etmp" 2>/dev/null || { warn "$(L '无法读取备份中的 env 文件'): $m"; return 1; }
+            nowhere_env_safe "$_etmp" || { rm -f "$_etmp"; warn "$(L '备份中的配置文件包含不安全内容，已中止'): $m"; return 1; }
+            rm -f "$_etmp"
+        elif [ "$norm" = "etc/fail2ban/jail.d/adam-sshd.local" ]; then
+            if tar -xzOf "$archive" "$m" 2>/dev/null | grep -Eiq '(^[[:space:]]*action|^[[:space:]]*filter|^[[:space:]]*logpath|\$\(|`|;|\||&)'; then
+                warn "$(L '备份中的 Fail2ban 配置包含禁止指令，已中止'): $m"; return 1
+            fi
+        elif [[ "$norm" == etc/letsencrypt/renewal/*.conf ]]; then
+            if tar -xzOf "$archive" "$m" 2>/dev/null | grep -Eiq '^[[:space:]]*(pre_hook|post_hook|deploy_hook|renew_hook|manual_auth_hook|manual_cleanup_hook)[[:space:]]*='; then
+                warn "$(L '备份中的续期配置包含禁止钩子指令，已中止'): $m"; return 1
+            fi
+        fi
+    done < <(tar -tzf "$archive" 2>/dev/null || true)
+    return 0
 }
 
 do_restore() {
@@ -5188,52 +6179,36 @@ do_restore() {
         work_tgz="$file"
     fi
     tar -tzf "$work_tgz" >/dev/null 2>&1 || error "$(L '备份文件损坏或不是有效的 tgz')"
+    # v8.8（C1 + C2）：先执行完整归档静态与内容安全校验，任何非法成员/符号链接/注入载荷均在解包前拒绝
+    _restore_validate_archive "$work_tgz" || error "$(L '备份归档安全校验未通过，已中止恢复：')${work_tgz}"
     local bak_role="" cur_role=""
     bak_role="$(tar -xzOf "$work_tgz" etc/nowhere/role 2>/dev/null | tr -d ' \r\n' || true)"
     if [ -z "$bak_role" ]; then bak_role="$(tar -xzOf "$work_tgz" /etc/nowhere/role 2>/dev/null | tr -d ' \r\n' || true)"; fi
     cur_role="$(current_role)"
     if [ -n "$bak_role" ] && [ "$cur_role" != "none" ] && [ "$bak_role" != "$cur_role" ]; then error "$(L '备份内的角色与本机角色不一致，已中止恢复')"; fi
-    # v8.6（BUG-10）：拒绝硬链接/设备文件/FIFO；符号链接仅允许 /etc/letsencrypt/live/* 指向 /etc/letsencrypt/archive/*
-    local tvline mode link_src link_dst
-    while IFS= read -r tvline; do
-        [ -n "$tvline" ] || continue
-        mode="${tvline:0:1}"
-        case "$mode" in
-            h|b|c|s|p) error "$(L '备份文件包含不安全的链接或设备节点，已中止'): $tvline" ;;
-            l)
-                link_src="$(printf '%s' "$tvline" | sed -nE 's/^.* ([^ ]+) -> (.*)$/\1/p')"
-                link_dst="$(printf '%s' "$tvline" | sed -nE 's/^.* ([^ ]+) -> (.*)$/\2/p')"
-                link_src="${link_src#/}"
-                case "$link_src" in
-                    etc/letsencrypt/live/*/*)
-                        case "$link_dst" in
-                            ../../archive/*/*)
-                                local _lrel="${link_dst#../../archive/}"
-                                case "$_lrel" in *".."*|/*) error "$(L '备份文件包含越界符号链接，已中止'): $tvline" ;; esac ;;
-                            *) error "$(L '备份文件包含越界符号链接，已中止'): $tvline" ;;
-                        esac ;;
-                    *) error "$(L '备份文件包含不允许的符号链接，已中止'): $tvline" ;;
-                esac ;;
-        esac
-    done < <(tar -tvzf "$work_tgz" 2>/dev/null || true)
-    # 校验成员路径：只允许恢复到本脚本管理的配置目录，拒绝 ../ 越界成员
-    local m
-    while IFS= read -r m; do
-        case "$m" in
-            *".."*) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
-            etc/nowhere|etc/nowhere/*|etc/snell|etc/snell/*|etc/adam-realm|etc/adam-realm/*|etc/adam-caddy|etc/adam-caddy/*|etc/adam-cloudflared|etc/adam-cloudflared/*|etc/adam-xray|etc/adam-xray/*|etc/adam|etc/adam/*|etc/fail2ban/jail.d|etc/fail2ban/jail.d/*|etc/cloudflare|etc/cloudflare/*|etc/letsencrypt|etc/letsencrypt/*|/etc/nowhere|/etc/nowhere/*|/etc/snell|/etc/snell/*|/etc/adam-realm|/etc/adam-realm/*|/etc/adam-caddy|/etc/adam-caddy/*|/etc/adam-cloudflared|/etc/adam-cloudflared/*|/etc/adam-xray|/etc/adam-xray/*|/etc/adam|/etc/adam/*|/etc/fail2ban/jail.d|/etc/fail2ban/jail.d/*|/etc/cloudflare|/etc/cloudflare/*|/etc/letsencrypt|/etc/letsencrypt/*) ;;
-            *) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
-        esac
-    done < <(tar -tzf "$work_tgz" 2>/dev/null || true)
     tar -tzf "$work_tgz" 2>/dev/null | awk 'NR<=20' || true
     warn "$(L '恢复会覆盖 /etc/nowhere、/etc/snell、/etc/adam-xray、/etc/adam-realm、/etc/adam-caddy、/etc/adam-cloudflared 等现有配置，并重启已启用的服务')"
-    confirm "$(L '确认从') ${file} $(L '恢复？')" n || { info "$(L '已取消')"; return 0; }
-    local u
-    for u in nowhere snell adam-xray adam-realm adam-caddy adam-cloudflared; do
-        systemctl is-active --quiet "$u" 2>/dev/null && systemctl stop "$u" >/dev/null 2>&1 || true
-    done
-    tar -xzf "$work_tgz" --no-same-owner -C / || error "$(L '解包失败，现有配置可能已不完整，请检查')"
-    # v8.6：恢复后统一收敛全部敏感目录/文件权限，防异机 UID/GID 错位
+    confirm "$(L '确认从') ${file} $(L '恢复？')" n dangerous || { info "$(L '已取消')"; return 0; }
+    maint_lock_manual || return 1
+    local u sp
+    if _systemd_available; then
+        for u in nowhere snell adam-xray adam-realm adam-caddy adam-cloudflared; do
+            systemctl is-active --quiet "$u" 2>/dev/null && systemctl stop "$u" >/dev/null 2>&1 || true
+        done
+        while IFS= read -r sp; do
+            [ -n "$sp" ] || continue
+            systemctl is-active --quiet "snell-port@${sp}" 2>/dev/null && systemctl stop "snell-port@${sp}" >/dev/null 2>&1 || true
+        done < <(snell_extra_ports 2>/dev/null || true)
+    fi
+    # v8.8（C1）：同时传入 --no-same-owner --no-same-permissions，绝不还原归档中的 SUID/过宽权限
+    ( umask 077; tar -xzf "$work_tgz" --no-same-owner --no-same-permissions -C / ) || error "$(L '解包失败，现有配置可能已不完整，请检查')"
+    # v8.8（C1/M5）：先确保全部系统服务用户存在，再收敛权限，防止异机恢复 chown 失败
+    [ -d "$CONFIG_DIR" ] && setup_nowhere_user >/dev/null 2>&1 || true
+    [ -d "$SNELL_DIR" ] && snell_ensure_user >/dev/null 2>&1 || true
+    [ -d "$XRAY_CONF_DIR" ] && xray_ensure_user >/dev/null 2>&1 || true
+    [ -d "$REALM_DIR" ] && realm_ensure_user >/dev/null 2>&1 || true
+    [ -d "$CADDY_DIR" ] && caddy_ensure_user >/dev/null 2>&1 || true
+    [ -d "$CF_TUNNEL_DIR" ] && cf_tunnel_ensure_user >/dev/null 2>&1 || true
     [ -d "$CONFIG_DIR" ] && nowhere_fix_perms || true
     [ -d "$SNELL_DIR" ] && snell_fix_perms || true
     [ -d "$XRAY_CONF_DIR" ] && xray_fix_perms || true
@@ -5243,40 +6218,82 @@ do_restore() {
     [ -f "$MAINT_ENV" ] && chmod 600 "$MAINT_ENV" 2>/dev/null || true
     [ -f "$NOTIFY_ENV" ] && chmod 600 "$NOTIFY_ENV" 2>/dev/null || true
     [ -f /etc/cloudflare/credentials.ini ] && chmod 600 /etc/cloudflare/credentials.ini 2>/dev/null || true
-    systemctl daemon-reload
-    for u in nowhere snell adam-xray adam-realm adam-caddy adam-cloudflared; do
-        if systemctl is-enabled --quiet "$u" 2>/dev/null; then
-            systemctl restart "$u" >/dev/null 2>&1 || warn "${u} $(L '重启失败，请看 journalctl -u') ${u}"
+    # 重新生成可信的证书同步脚本与续期钩子，并同步运行证书副本
+    if [ -f "$CONFIG_FILE" ] && [ "$(current_role)" = "portal" ]; then
+        (
+            load_saved_config 2>/dev/null || exit 0
+            if [ "${TLS_MODE:-}" = "2" ]; then
+                sync_portal_cert_copy 2>/dev/null || true
+                if [ "${CERT_METHOD:-}" = "letsencrypt-http" ] || [ "${CERT_METHOD:-}" = "cloudflare-dns" ]; then
+                    setup_certbot_renewal 2>/dev/null || true
+                elif [ "${CERT_METHOD:-}" = "acmesh-dns" ]; then
+                    setup_acmesh_renewal 2>/dev/null || true
+                fi
+            fi
+        ) || true
+    fi
+    if [ -x "$XRAY_BIN" ]; then
+        xray_sync_certs >/dev/null 2>&1 || true
+    fi
+    if _systemd_available; then
+        # 异机恢复：二进制在位但 unit 缺失时为全部组件自动补齐 unit
+        if [ -x "$BIN_PATH" ] && [ ! -f "$SERVICE_FILE" ] && [ -f "$CONFIG_FILE" ]; then
+            _nowhere_repair_core quiet >/dev/null 2>&1 || warn "$(L 'Nowhere 服务恢复后重载失败，请检查日志')"
         fi
-    done
-    snell_sync_extras_after_restore || true
-    # 异机恢复：二进制在位但 unit 缺失时自动补齐并拉起
-    if realm_installed && [ "$(realm_enabled_count)" -gt 0 ]; then
-        [ -f "$REALM_SERVICE" ] || realm_write_service
-        realm_reload_service >/dev/null 2>&1 || warn "$(L 'Realm 服务恢复后重载失败，请检查日志')"
-    fi
-    if caddy_installed && [ "$(caddy_enabled_count)" -gt 0 ]; then
-        [ -f "$CADDY_SERVICE" ] || caddy_write_service
-        caddy_reload_service >/dev/null 2>&1 || warn "$(L 'Caddy 服务恢复后重载失败，请检查日志')"
-    fi
-    if cf_tunnel_installed && [ -s "$CF_TUNNEL_ENV" ]; then
-        [ -f "$CF_TUNNEL_SERVICE" ] || cf_tunnel_write_service
+        if [ -x "$SNELL_BIN" ] && [ ! -f "$SNELL_SERVICE" ] && [ -f "$SNELL_CONF" ]; then
+            snell_write_service >/dev/null 2>&1 || true
+        fi
+        if [ -x "$XRAY_BIN" ] && [ ! -f "$XRAY_SERVICE" ] && [ -f "$XRAY_BASE_CONF" ]; then
+            xray_write_service >/dev/null 2>&1 || true
+        fi
         systemctl daemon-reload
-        systemctl enable --now adam-cloudflared >/dev/null 2>&1 || warn "$(L 'cloudflared 服务恢复后启动失败，请检查日志')"
+        for u in nowhere snell adam-xray adam-realm adam-caddy adam-cloudflared; do
+            if systemctl is-enabled --quiet "$u" 2>/dev/null; then
+                systemctl restart "$u" >/dev/null 2>&1 || warn "${u} $(L '重启失败，请看 journalctl -u') ${u}"
+            fi
+        done
+        if [ -f "$CONFIG_FILE" ] && [ "$(current_role)" = "portal" ]; then
+            _CACHED_TLS_FP=""
+            save_current_pin >/dev/null 2>&1 || true
+        fi
+        snell_sync_extras_after_restore || true
+        if realm_installed && [ "$(realm_enabled_count)" -gt 0 ]; then
+            [ -f "$REALM_SERVICE" ] || realm_write_service
+            realm_reload_service >/dev/null 2>&1 || warn "$(L 'Realm 服务恢复后重载失败，请检查日志')"
+        fi
+        if caddy_installed && [ "$(caddy_enabled_count)" -gt 0 ]; then
+            [ -f "$CADDY_SERVICE" ] || caddy_write_service
+            caddy_reload_service >/dev/null 2>&1 || warn "$(L 'Caddy 服务恢复后重载失败，请检查日志')"
+        fi
+        if cf_tunnel_installed && [ -s "$CF_TUNNEL_ENV" ]; then
+            [ -f "$CF_TUNNEL_SERVICE" ] || cf_tunnel_write_service
+            systemctl daemon-reload
+            systemctl enable --now adam-cloudflared >/dev/null 2>&1 || warn "$(L 'cloudflared 服务恢复后启动失败，请检查日志')"
+        fi
+        if f2b_installed; then systemctl restart fail2ban 2>/dev/null || true; fi
+    else
+        warn "$(L '当前为非 systemd 环境，已恢复配置与权限，请手动重启相关服务')"
     fi
     reserved_ports_sync || true
     fw_sync_managed >/dev/null 2>&1 || true
-    if f2b_installed; then systemctl restart fail2ban 2>/dev/null || true; fi
     success "$(L '恢复完成（已重启启用的服务）')"
 }
 
-# _doctor_check_perm PATH MODE_CLASS [QUIET]（strict=禁组写与全部其他用户；group_ro=禁组写与全部其他用户）
+# _doctor_check_perm PATH MODE_CLASS [QUIET]
+# v8.8（M5）：检查过宽权限、SUID/SGID/sticky（07000）、意外符号链接及（root 下）属主非 root
 _doctor_check_perm() {
-    local p="$1" cls="${2:-strict}" quiet="${3:-}" mode dec bad=0
-    [ -e "$p" ] && [ ! -L "$p" ] || return 0
+    local p="$1" cls="${2:-strict}" quiet="${3:-}" mode dec bad=0 uid=""
+    if [ -L "$p" ]; then
+        if [ "$quiet" != "quiet" ]; then
+            warn "$(L '敏感路径为异常符号链接:') ${p}"
+        fi
+        return 1
+    fi
+    [ -e "$p" ] || return 0
     mode="$(stat -c '%a' "$p" 2>/dev/null || true)"
     [[ "$mode" =~ ^[0-7]{3,4}$ ]] || return 0
     dec=$((8#$mode))
+    if [ $((dec & 07000)) -ne 0 ]; then bad=1; fi
     if [ "$cls" = "strict" ]; then
         # 仅限属主（0600/0700）：组或其他用户有任何位即告警
         if [ $((dec & 077)) -ne 0 ]; then bad=1; fi
@@ -5284,9 +6301,13 @@ _doctor_check_perm() {
         # 属主+只读组（0640/0750）：组写或任何其他用户位即告警
         if [ $((dec & 027)) -ne 0 ]; then bad=1; fi
     fi
+    if [ "${EUID:-$(id -u)}" -eq 0 ] && [ "$p" != "$CADDY_DATA_DIR" ]; then
+        uid="$(stat -c '%u' "$p" 2>/dev/null || echo 0)"
+        if [ "$uid" != "0" ]; then bad=1; fi
+    fi
     if [ "$bad" = "1" ]; then
         if [ "$quiet" != "quiet" ]; then
-            warn "$(L '敏感文件权限过宽:') ${p} (${mode}) — $(L '建议执行 adam repair 收敛权限')"
+            warn "$(L '敏感文件权限或属主异常:') ${p} (${mode}) — $(L '建议执行 adam repair 收敛权限')"
         fi
         return 1
     fi
@@ -5295,7 +6316,7 @@ _doctor_check_perm() {
 
 _svc_state_plain() {
     local u="$1" inst="${2:-0}"
-    if systemctl is-active --quiet "$u" 2>/dev/null; then printf 'active';
+    if _systemd_available && systemctl is-active --quiet "$u" 2>/dev/null; then printf 'active';
     elif [ -f "/etc/systemd/system/${u}.service" ]; then printf 'inactive';
     elif [ "$inst" = "1" ]; then printf 'unconfigured';
     else printf 'not-installed'; fi
@@ -5313,17 +6334,17 @@ _doctor_json() {
         fw_st="$(LC_ALL=C ufw status 2>/dev/null | awk 'NR==1 {print $2}' || true)"
         [ -n "$fw_st" ] || fw_st="unknown"
     fi
-    for _pf in "$CONFIG_FILE" "$EGRESS_CONFIG_FILE" "$TLS_PIN_FILE" "$SNELL_STATE_FILE" "$XRAY_NODE_DIR" "$XRAY_FWD_DIR" "$XRAY_STATE_FILE" "$CADDY_DATA_DIR" "$CF_TUNNEL_DIR" "$CF_TUNNEL_ENV" "$MAINT_ENV" "$NOTIFY_ENV" /etc/cloudflare/credentials.ini; do
+    for _pf in "$CONFIG_FILE" "$EGRESS_CONFIG_FILE" "$TLS_PIN_FILE" "${CONFIG_DIR}/config.txt" "$EGRESS_CONFIG_TXT" "$INSTALL_DRAFT_FILE" "$SNELL_STATE_FILE" "$XRAY_NODE_DIR" "$XRAY_FWD_DIR" "$XRAY_STATE_FILE" "$REALM_RULE_DIR" "$CADDY_DATA_DIR" "$CADDY_STATE_FILE" "$CF_TUNNEL_DIR" "$CF_TUNNEL_ENV" "$MAINT_ENV" "$NOTIFY_ENV" "$MAINT_LOG" /etc/cloudflare/credentials.ini; do
         _doctor_check_perm "$_pf" strict quiet || perm_list+=("$_pf")
     done
-    for _pf in "$CONFIG_DIR" "$SNELL_DIR" "$SNELL_CONF" "$SNELL_PORTS_DIR" "$XRAY_CONF_DIR" "$XRAY_CONF_D" "$XRAY_CERT_DIR" "$REALM_DIR" "$REALM_CONF_D" "$CADDY_DIR" "$CADDY_SITES_DIR"; do
+    for _pf in "$CONFIG_DIR" "${CONFIG_DIR}/certs" "$SNELL_DIR" "$SNELL_CONF" "$SNELL_PORTS_DIR" "$XRAY_CONF_DIR" "$XRAY_CONF_D" "$XRAY_CERT_DIR" "$REALM_DIR" "$REALM_CONF_D" "$CADDY_DIR" "$CADDY_SITES_DIR" "$CADDY_FILE"; do
         _doctor_check_perm "$_pf" group_ro quiet || perm_list+=("$_pf")
     done
-    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env; do
-        [ -e "$_pf" ] || continue
+    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem; do
+        [ -e "$_pf" ] || [ -L "$_pf" ] || continue
         case "$_pf" in
-            *.conf) _doctor_check_perm "$_pf" group_ro quiet || perm_list+=("$_pf") ;;
-            *)      _doctor_check_perm "$_pf" strict   quiet || perm_list+=("$_pf") ;;
+            *.conf|*.pem) _doctor_check_perm "$_pf" group_ro quiet || perm_list+=("$_pf") ;;
+            *)            _doctor_check_perm "$_pf" strict   quiet || perm_list+=("$_pf") ;;
         esac
     done
     local perm_json="" p_item
@@ -5331,8 +6352,12 @@ _doctor_json() {
         perm_json="${perm_json:+${perm_json}, }\"$(_json_escape "$p_item")\""
     done
     local wd_st="inactive" mt_st="inactive"
-    systemctl is-active --quiet adam-watchdog.timer 2>/dev/null && wd_st="active"
-    systemctl is-active --quiet adam-maintain.timer 2>/dev/null && mt_st="active"
+    if _systemd_available; then
+        systemctl is-active --quiet adam-watchdog.timer 2>/dev/null && wd_st="active"
+        systemctl is-active --quiet adam-maintain.timer 2>/dev/null && mt_st="active"
+    elif [ -f /etc/cron.d/adam-maintain ]; then
+        wd_st="cron"; mt_st="cron"
+    fi
     local nw_i=0 sn_i=0 xr_i=0 rm_i=0 cd_i=0 cf_i=0
     [ -x "$BIN_PATH" ] && nw_i=1
     [ -x "$SNELL_BIN" ] && sn_i=1
@@ -5436,18 +6461,33 @@ do_doctor() {
     fi
     echo ""
     if [ -f "$CONFIG_FILE" ] && [ "$(current_role)" = "portal" ]; then
-        load_saved_config 2>/dev/null || true
-        if [ "${TLS_MODE:-}" = "2" ] && [ -n "${CRT:-}" ]; then
-            local days
-            days="$(cert_expiry_days "$CRT" 2>/dev/null || echo "")"
-            if [ -n "$days" ]; then
-                [ "$days" -lt 0 ] && warn "$(L '证书已过期') $((-days)) $(L '天')" || info "$(L '证书剩余约') ${days} $(L '天')"
-            else
-                warn "$(L '证书文件无法读取：')${CRT}"
+        (
+            load_saved_config 2>/dev/null || exit 0
+            if [ "${TLS_MODE:-}" = "2" ] && [ -n "${CRT:-}" ]; then
+                local days rdays
+                days="$(cert_expiry_days "$CRT" 2>/dev/null || echo "")"
+                if [ -n "$days" ]; then
+                    [ "$days" -lt 0 ] && warn "$(L '证书已过期') $((-days)) $(L '天') (${CRT})" || info "$(L '证书剩余约') ${days} $(L '天') (${CRT})"
+                else
+                    warn "$(L '证书文件无法读取：')${CRT}"
+                fi
+                if [ -n "${CRT_RUNTIME:-}" ] && [ "$CRT_RUNTIME" != "$CRT" ]; then
+                    if [ ! -f "$CRT_RUNTIME" ]; then
+                        warn "$(L '运行证书副本缺失：')${CRT_RUNTIME}"
+                    else
+                        rdays="$(cert_expiry_days "$CRT_RUNTIME" 2>/dev/null || echo "")"
+                        if [ -n "$rdays" ]; then
+                            [ "$rdays" -lt 0 ] && warn "$(L '运行证书副本已过期') $((-rdays)) $(L '天') (${CRT_RUNTIME})" || info "$(L '运行证书副本剩余约') ${rdays} $(L '天') (${CRT_RUNTIME})"
+                        fi
+                        if [ -f "$CRT" ] && ! cmp -s "$CRT" "$CRT_RUNTIME"; then
+                            warn "$(L '运行证书副本与源证书不一致，建议执行 adam repair 同步：')${CRT_RUNTIME}"
+                        fi
+                    fi
+                fi
+            elif [ "${TLS_MODE:-}" = "1" ]; then
+                if [ -f "$TLS_PIN_FILE" ]; then info "$(L 'tls=1 当前指纹见') ${TLS_PIN_FILE}"; else warn "$(L 'tls=1 且无指纹记录文件，请用 Nowhere 菜单 10 生成')"; fi
             fi
-        elif [ "${TLS_MODE:-}" = "1" ]; then
-            if [ -f "$TLS_PIN_FILE" ]; then info "$(L 'tls=1 当前指纹见') ${TLS_PIN_FILE}"; else warn "$(L 'tls=1 且无指纹记录文件，请用 Nowhere 菜单 10 生成')"; fi
-        fi
+        ) || true
     fi
     if [ -x "$XRAY_BIN" ] && [ "$(xray_node_count)" -gt 0 ]; then
         local _dtag _ddays
@@ -5465,33 +6505,32 @@ do_doctor() {
             fi
         done < <(xray_node_tags)
     fi
-    # v8.6：敏感配置文件/密钥/证书目录权限巡检
+    # v8.6 / v8.8：敏感配置文件/密钥/证书目录权限巡检
     local _perm_bad=0 _pf
-    for _pf in "$CONFIG_FILE" "$EGRESS_CONFIG_FILE" "$TLS_PIN_FILE" "$SNELL_STATE_FILE" "$XRAY_NODE_DIR" "$XRAY_FWD_DIR" "$XRAY_STATE_FILE" "$CADDY_DATA_DIR" "$CF_TUNNEL_DIR" "$CF_TUNNEL_ENV" "$MAINT_ENV" "$NOTIFY_ENV" /etc/cloudflare/credentials.ini; do
+    for _pf in "$CONFIG_FILE" "$EGRESS_CONFIG_FILE" "$TLS_PIN_FILE" "${CONFIG_DIR}/config.txt" "$EGRESS_CONFIG_TXT" "$INSTALL_DRAFT_FILE" "$SNELL_STATE_FILE" "$XRAY_NODE_DIR" "$XRAY_FWD_DIR" "$XRAY_STATE_FILE" "$REALM_RULE_DIR" "$CADDY_DATA_DIR" "$CADDY_STATE_FILE" "$CF_TUNNEL_DIR" "$CF_TUNNEL_ENV" "$MAINT_ENV" "$NOTIFY_ENV" "$MAINT_LOG" /etc/cloudflare/credentials.ini; do
         _doctor_check_perm "$_pf" strict || _perm_bad=$((_perm_bad + 1))
     done
-    for _pf in "$CONFIG_DIR" "$SNELL_DIR" "$SNELL_CONF" "$SNELL_PORTS_DIR" "$XRAY_CONF_DIR" "$XRAY_CONF_D" "$XRAY_CERT_DIR" "$REALM_DIR" "$REALM_CONF_D" "$CADDY_DIR" "$CADDY_SITES_DIR"; do
+    for _pf in "$CONFIG_DIR" "${CONFIG_DIR}/certs" "$SNELL_DIR" "$SNELL_CONF" "$SNELL_PORTS_DIR" "$XRAY_CONF_DIR" "$XRAY_CONF_D" "$XRAY_CERT_DIR" "$REALM_DIR" "$REALM_CONF_D" "$CADDY_DIR" "$CADDY_SITES_DIR" "$CADDY_FILE"; do
         _doctor_check_perm "$_pf" group_ro || _perm_bad=$((_perm_bad + 1))
     done
-    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env; do
-        [ -e "$_pf" ] || continue
+    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem; do
+        [ -e "$_pf" ] || [ -L "$_pf" ] || continue
         case "$_pf" in
-            *.conf) _doctor_check_perm "$_pf" group_ro || _perm_bad=$((_perm_bad + 1)) ;;
-            *)      _doctor_check_perm "$_pf" strict   || _perm_bad=$((_perm_bad + 1)) ;;
+            *.conf|*.pem) _doctor_check_perm "$_pf" group_ro || _perm_bad=$((_perm_bad + 1)) ;;
+            *)            _doctor_check_perm "$_pf" strict   || _perm_bad=$((_perm_bad + 1)) ;;
         esac
     done
     if [ "$_perm_bad" -eq 0 ]; then
         info "$(L '敏感文件权限巡检：正常')"
     fi
-    # Fail2ban SSH 端口漂移检查
+    # Fail2ban SSH 端口漂移检查（支持 port = ssh 语义等价 22，并检测多余旧端口）
     if f2b_installed && [ -f "$F2B_JAIL_FILE" ]; then
-        local _f2b_p _ssh_p _drift=0
-        _f2b_p=",$(f2b_get port ""),"
-        for _ssh_p in $(detect_ssh_ports); do
-            case "$_f2b_p" in *",${_ssh_p},"*) ;; *) _drift=1 ;; esac
-        done
-        if [ "$_drift" = "1" ]; then
-            warn "$(L 'Fail2ban 监控的 SSH 端口（')$(f2b_get port "")$(L '）与当前 SSH 端口（')$(detect_ssh_ports)$(L '）不一致，建议在 Fail2ban 菜单重新应用')"
+        local _f2b_raw _f2b_norm _ssh_norm
+        _f2b_raw="$(f2b_get port "")"
+        _f2b_norm="$(printf '%s\n' "$_f2b_raw" | tr ', ' '\n' | sed 's/^ssh$/22/i' | grep -v '^$' | sort -un | paste -sd, - || true)"
+        _ssh_norm="$(detect_ssh_ports | tr ' ' '\n' | grep -v '^$' | sort -un | paste -sd, - || true)"
+        if [ -n "$_ssh_norm" ] && [ "$_f2b_norm" != "$_ssh_norm" ]; then
+            warn "$(L 'Fail2ban 监控的 SSH 端口（')${_f2b_raw}$(L '）与当前 SSH 端口（')$(detect_ssh_ports)$(L '）不一致，建议在 Fail2ban 菜单重新应用')"
         fi
     fi
     if command -v ufw >/dev/null 2>&1; then
@@ -5512,6 +6551,7 @@ do_repair_all() {
     local ok=0 fail=0 total=0
     step "$(L '全局一键修复（全部已安装组件）')"
     divider
+    maint_lock_manual || return 1
     if [ -x "$BIN_PATH" ] || [ -f "$SERVICE_FILE" ]; then
         total=$((total + 1))
         info ">>> Nowhere"
@@ -5600,11 +6640,19 @@ do_repair_all() {
 do_log_cleanup() {
     step "$(L '清理日志')"
     divider
+    if ! command -v journalctl >/dev/null 2>&1; then
+        warn "$(L '未找到 journalctl，跳过日志清理')"
+        return 1
+    fi
     journalctl --disk-usage 2>/dev/null || true
     confirm "$(L '清理 journal 日志，只保留最近 200M？')" n || { info "$(L '已取消')"; return 0; }
-    journalctl --vacuum-size=200M || warn "$(L '清理失败')"
-    journalctl --disk-usage 2>/dev/null || true
-    success "$(L '日志清理完成')"
+    if journalctl --vacuum-size=200M; then
+        journalctl --disk-usage 2>/dev/null || true
+        success "$(L '日志清理完成')"
+        return 0
+    fi
+    warn "$(L '清理失败')"
+    return 1
 }
 
 maint_show_log() {
@@ -5633,28 +6681,31 @@ notify_menu() {
     read -rp "$(L '请选择') [0-5]: " ch || return 0
     case "$ch" in
         1)
-            read -rp "$(L '输入 Telegram Bot Token（格式 123456:ABC...）:') " tok || return 0
+            read -rsp "$(L '输入 Telegram Bot Token（格式 123456:ABC...）:') " tok || return 0; echo ""
             tok="$(printf '%s' "$tok" | tr -d ' \r\n')"
             [[ "$tok" =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]] || { warn "$(L 'Bot Token 格式无效')"; return 1; }
             read -rp "$(L '输入 Chat ID（数字，群组可带负号）:') " cid || return 0
             cid="$(printf '%s' "$cid" | tr -d ' \r\n')"
             [[ "$cid" =~ ^-?[0-9]+$ ]] || { warn "$(L 'Chat ID 格式无效')"; return 1; }
             NOTIFY_TYPE="telegram"; NOTIFY_TG_TOKEN="$tok"; NOTIFY_TG_CHAT_ID="$cid"; NOTIFY_ENABLED="1"
-            notify_save && success "$(L 'Telegram 通知已保存（0600 权限）')"
+            notify_save || { warn "$(L '保存通知配置失败')"; return 1; }
+            success "$(L 'Telegram 通知已保存（0600 权限）')"
             ;;
         2)
-            read -rp "$(L '输入 Bark 推送地址（须以 https:// 开头）:') " url || return 0
+            read -rsp "$(L '输入 Bark 推送地址（须以 https:// 开头）:') " url || return 0; echo ""
             url="$(printf '%s' "$url" | tr -d ' \r\n')"
-            [[ "$url" == https://* ]] || { warn "$(L '地址必须以 https:// 开头')"; return 1; }
+            [[ "$url" == https://* ]] && [[ "$url" != *[\"\'\\]* ]] || { warn "$(L '地址必须以 https:// 开头且不含引号或反斜杠')"; return 1; }
             NOTIFY_TYPE="bark"; NOTIFY_BARK_URL="$url"; NOTIFY_ENABLED="1"
-            notify_save && success "$(L 'Bark 通知已保存（0600 权限）')"
+            notify_save || { warn "$(L '保存通知配置失败')"; return 1; }
+            success "$(L 'Bark 通知已保存（0600 权限）')"
             ;;
         3)
-            read -rp "$(L '输入 Webhook 地址（须以 https:// 开头）:') " url || return 0
+            read -rsp "$(L '输入 Webhook 地址（须以 https:// 开头）:') " url || return 0; echo ""
             url="$(printf '%s' "$url" | tr -d ' \r\n')"
-            [[ "$url" == https://* ]] || { warn "$(L '地址必须以 https:// 开头')"; return 1; }
+            [[ "$url" == https://* ]] && [[ "$url" != *[\"\'\\]* ]] || { warn "$(L '地址必须以 https:// 开头且不含引号或反斜杠')"; return 1; }
             NOTIFY_TYPE="webhook"; NOTIFY_WEBHOOK_URL="$url"; NOTIFY_ENABLED="1"
-            notify_save && success "$(L 'Webhook 通知已保存（0600 权限）')"
+            notify_save || { warn "$(L '保存通知配置失败')"; return 1; }
+            success "$(L 'Webhook 通知已保存（0600 权限）')"
             ;;
         4)
             if notify_send "Adam Test Alert" "Notification channel (${NOTIFY_TYPE:-unset}) is working." force; then
@@ -5666,7 +6717,8 @@ notify_menu() {
             ;;
         5)
             if [ "$NOTIFY_ENABLED" = "1" ]; then NOTIFY_ENABLED="0"; else NOTIFY_ENABLED="1"; fi
-            notify_save && success "$(L '告警推送已切换为:') $([ "$NOTIFY_ENABLED" = "1" ] && echo "$(L '开')" || echo "$(L '关')")"
+            notify_save || { warn "$(L '保存通知配置失败')"; return 1; }
+            success "$(L '告警推送已切换为:') $([ "$NOTIFY_ENABLED" = "1" ] && L '开' || L '关')"
             ;;
         0|"") return 0 ;;
         *) warn "$(L '无效选择')" ;;
@@ -5681,8 +6733,10 @@ maint_set_github_token() {
     step "$(L '配置只读 GitHub Token（可选）')"
     divider
     info "$(L '仅对 https://api.github.com/ 注入 Bearer Token，避免共享 VPS 出口 IP 触发 60 次/小时匿名限流；留空输入 clear 可清除')"
-    if [ -n "${GITHUB_TOKEN:-}" ]; then
-        echo "  $(L '当前状态:') $(L '已配置（长度') ${#GITHUB_TOKEN}$(L '）')"
+    if [ -n "${_MAINT_DISK_GH_TOKEN:-}" ]; then
+        echo "  $(L '当前状态:') $(L '已配置（长度') ${#_MAINT_DISK_GH_TOKEN}$(L '）')"
+    elif [ -n "${GITHUB_TOKEN:-}" ]; then
+        echo "  $(L '当前状态:') $(L '来自环境变量（长度') ${#GITHUB_TOKEN}$(L '）')"
     else
         echo "  $(L '当前状态:') $(L '未配置')"
     fi
@@ -5691,7 +6745,8 @@ maint_set_github_token() {
     tok="$(printf '%s' "$tok" | tr -d ' \r\n')"
     if [ -z "$tok" ]; then info "$(L '未修改')"; return 0; fi
     if [ "$tok" = "clear" ]; then
-        GITHUB_TOKEN=""
+        _MAINT_DISK_GH_TOKEN=""
+        GITHUB_TOKEN="${_MAINT_ENV_GH_TOKEN:-}"
         maint_save && success "$(L '已清除 GitHub Token')"
         return 0
     fi
@@ -5699,6 +6754,7 @@ maint_set_github_token() {
         warn "$(L 'Token 格式无效（仅允许字母/数字/_.-，长度 10-256）')"
         return 1
     fi
+    _MAINT_DISK_GH_TOKEN="$tok"
     GITHUB_TOKEN="$tok"
     maint_save && success "$(L 'GitHub Token 已保存（0600 权限，仅对 api.github.com 生效）')"
     return 0
@@ -5744,6 +6800,7 @@ do_export_clients() {
                                 fi
                                 printf '  - name: "%s"\n    type: vless\n    server: "%s"\n    port: %s\n    uuid: "%s"\n    network: tcp\n    tls: true\n    udp: true\n    flow: xtls-rprx-vision\n    servername: "%s"\n    client-fingerprint: %s\n    reality-opts:\n      public-key: "%s"\n      short-id: "%s"\n' \
                                     "$(_json_escape "${N_NAME:-$tag}")" "$(_json_escape "$host")" "$N_PORT" "$(_json_escape "$N_UUID")" "$(_json_escape "$N_SNI")" "$mfp" "$(_json_escape "$N_PBK")" "$(_json_escape "$N_SID")"
+                                if [ -n "${N_ENC:-}" ] && [ "$N_ENC" != "none" ]; then printf '    # Note: VLESS Encryption active (check client support)\n'; fi
                                 if [ -n "${N_PQV:-}" ]; then printf '      # ML-DSA-65 pqv: %s\n' "$N_PQV"; fi
                                 ;;
                             xhttp-reality)
@@ -5753,14 +6810,24 @@ do_export_clients() {
                                 fi
                                 printf '  - name: "%s"\n    type: vless\n    server: "%s"\n    port: %s\n    uuid: "%s"\n    network: xhttp\n    tls: true\n    udp: true\n    servername: "%s"\n    client-fingerprint: %s\n    reality-opts:\n      public-key: "%s"\n      short-id: "%s"\n    xhttp-opts:\n      path: "%s"\n      mode: auto\n' \
                                     "$(_json_escape "${N_NAME:-$tag}")" "$(_json_escape "$host")" "$N_PORT" "$(_json_escape "$N_UUID")" "$(_json_escape "$N_SNI")" "$mfp" "$(_json_escape "$N_PBK")" "$(_json_escape "$N_SID")" "$(_json_escape "$N_PATH")"
+                                if [ -n "${N_ENC:-}" ] && [ "$N_ENC" != "none" ]; then printf '    # Note: VLESS Encryption active (check client support)\n'; fi
                                 if [ -n "${N_XPAD:-}" ]; then printf '      # xPaddingBytes: %s\n' "$N_XPAD"; fi
                                 if [ -n "${N_PQV:-}" ]; then printf '    # ML-DSA-65 pqv: %s\n' "$N_PQV"; fi
                                 ;;
                             xhttp-tls|xhttp-cdn)
-                                local srv="$host" prt="$N_PORT" mode="auto"
-                                if [ "$N_TYPE" = "xhttp-cdn" ]; then srv="$N_DOMAIN"; prt="$N_CPORT"; mode="packet-up"; fi
-                                printf '  - name: "%s"\n    type: vless\n    server: "%s"\n    port: %s\n    uuid: "%s"\n    network: xhttp\n    tls: true\n    udp: true\n    servername: "%s"\n    client-fingerprint: %s\n    xhttp-opts:\n      host: "%s"\n      path: "%s"\n      mode: %s\n' \
-                                    "$(_json_escape "${N_NAME:-$tag}")" "$(_json_escape "$srv")" "$prt" "$(_json_escape "$N_UUID")" "$(_json_escape "$N_DOMAIN")" "$mfp" "$(_json_escape "$N_DOMAIN")" "$(_json_escape "$N_PATH")" "$mode"
+                                local srv="$host" prt="$N_PORT" mode="auto" tls_flag="true"
+                                if [ "$N_TYPE" = "xhttp-cdn" ]; then
+                                    srv="$N_DOMAIN"; prt="$N_CPORT"; mode="packet-up"
+                                    if [ "${N_CSEC:-tls}" = "none" ]; then tls_flag="false"; fi
+                                fi
+                                printf '  - name: "%s"\n    type: vless\n    server: "%s"\n    port: %s\n    uuid: "%s"\n    network: xhttp\n    tls: %s\n    udp: true\n' \
+                                    "$(_json_escape "${N_NAME:-$tag}")" "$(_json_escape "$srv")" "$prt" "$(_json_escape "$N_UUID")" "$tls_flag"
+                                if [ "$tls_flag" = "true" ]; then
+                                    printf '    servername: "%s"\n    client-fingerprint: %s\n' "$(_json_escape "$N_DOMAIN")" "$mfp"
+                                fi
+                                printf '    xhttp-opts:\n      host: "%s"\n      path: "%s"\n      mode: %s\n' \
+                                    "$(_json_escape "$N_DOMAIN")" "$(_json_escape "$N_PATH")" "$mode"
+                                if [ -n "${N_ENC:-}" ] && [ "$N_ENC" != "none" ]; then printf '    # Note: VLESS Encryption active (check client support)\n'; fi
                                 if [ -n "${N_XPAD:-}" ]; then printf '      # xPaddingBytes: %s\n' "$N_XPAD"; fi
                                 ;;
                             ss2022)
@@ -5775,6 +6842,9 @@ do_export_clients() {
             if [ -f "$SNELL_CONF" ]; then
                 snell_load_state 2>/dev/null || true
                 local shost="${SNELL_PUBLIC_HOST:-$host}"
+                if [ "${SNELL_MAJOR:-5}" -ge 6 ] 2>/dev/null; then
+                    printf '  # Note: Snell v%s may require Surge or updated Mihomo support\n' "$SNELL_MAJOR"
+                fi
                 port="$(snell_port 2>/dev/null || true)"
                 psk="$(snell_conf_get psk "$SNELL_CONF" 2>/dev/null || true)"
                 if [ -n "$port" ] && [ -n "$psk" ]; then
@@ -5802,14 +6872,15 @@ do_export_clients() {
                     local frag=""
                     frag="$(
                         xray_node_load "$tag" || exit 0
+                        [[ "${N_PORT:-}" =~ ^[0-9]+$ ]] || exit 0
                         case "$N_TYPE" in
                             vision)
-                                printf '    {"type":"vless","tag":"%s","server":"%s","server_port":%s,"uuid":"%s","flow":"xtls-rprx-vision","tls":{"enabled":true,"server_name":"%s","utls":{"enabled":true,"fingerprint":"%s"},"reality":{"enabled":true,"public_key":"%s","short_id":"%s"}}}' \
-                                    "$(_json_escape "${N_NAME:-$tag}")" "$(_json_escape "$host")" "$N_PORT" "$N_UUID" "$(_json_escape "$N_SNI")" "${N_FP:-chrome}" "$N_PBK" "$N_SID"
+                                printf '    {"type":"vless","tag":"%s","server":"%s","server_port":%d,"uuid":"%s","flow":"xtls-rprx-vision","tls":{"enabled":true,"server_name":"%s","utls":{"enabled":true,"fingerprint":"%s"},"reality":{"enabled":true,"public_key":"%s","short_id":"%s"}}}' \
+                                    "$(_json_escape "${N_NAME:-$tag}")" "$(_json_escape "$host")" "$((10#$N_PORT))" "$(_json_escape "$N_UUID")" "$(_json_escape "$N_SNI")" "$(_json_escape "${N_FP:-chrome}")" "$(_json_escape "$N_PBK")" "$(_json_escape "$N_SID")"
                                 ;;
                             ss2022)
-                                printf '    {"type":"shadowsocks","tag":"%s","server":"%s","server_port":%s,"method":"%s","password":"%s"}' \
-                                    "$(_json_escape "${N_NAME:-$tag}")" "$(_json_escape "$host")" "$N_PORT" "$N_METHOD" "$(_json_escape "$N_PASS")"
+                                printf '    {"type":"shadowsocks","tag":"%s","server":"%s","server_port":%d,"method":"%s","password":"%s"}' \
+                                    "$(_json_escape "${N_NAME:-$tag}")" "$(_json_escape "$host")" "$((10#$N_PORT))" "$(_json_escape "$N_METHOD")" "$(_json_escape "$N_PASS")"
                                 ;;
                         esac
                     )"
@@ -5842,8 +6913,10 @@ do_export_clients() {
                     (
                         xray_node_load "$tag" || exit 0
                         if [ "$N_TYPE" = "ss2022" ]; then
+                            local _sname="${N_NAME:-$tag}"
+                            _sname="${_sname//=/_}"; _sname="${_sname//,/_}"; _sname="${_sname//$'\n'/}"
                             printf '%s = ss, %s, %s, encrypt-method=%s, password=%s, udp-relay=true\n' \
-                                "${N_NAME:-$tag}" "$host" "$N_PORT" "$N_METHOD" "$N_PASS"
+                                "$_sname" "$host" "$N_PORT" "$N_METHOD" "$N_PASS"
                         fi
                         exit 0
                     )
@@ -5887,9 +6960,10 @@ maint_menu() {
         echo -e "  ${GREEN}19)${NC} $(L '告警通知设置（Telegram / Bark / Webhook）')                [$(maint_onoff "${NOTIFY_ENABLED:-0}")]"
         echo -e "  ${GREEN}20)${NC} $(L '导出多客户端配置（Mihomo / sing-box / Surge）')"
         echo -e "  ${GREEN}21)${NC} $(L '配置只读 GitHub Token（提升 API 限额）')                  [$([ -n "${GITHUB_TOKEN:-}" ] && printf '%s' "${GREEN}$(L '已设')${NC}" || printf '%s' "${YELLOW}$(L '未设')${NC}")]"
+        echo -e "  ${GREEN}22)${NC} $(L '脚本自更新强制 SHA-256 校验（推荐开启）')                  [$(maint_onoff "${MAINT_SCRIPT_STRICT_SHA:-1}")]"
         echo -e "  ${GREEN}0)${NC} $(L '返回主菜单')"
         divider
-        read -rp "$(L '请选择') [0-21]: " choice || return 0
+        read -rp "$(L '请选择') [0-22]: " choice || return 0
         case "$choice" in
             1) run_action maint_toggle MAINT_WATCHDOG ;;
             2) run_action maint_toggle MAINT_SCRIPT_AUTO ;;
@@ -5912,6 +6986,7 @@ maint_menu() {
             19) run_action notify_menu ;;
             20) run_action do_export_clients ;;
             21) run_action maint_set_github_token ;;
+            22) run_action maint_toggle MAINT_SCRIPT_STRICT_SHA ;;
             0) return 0 ;;
             *) warn "$(L '无效选择')" ;;
         esac
@@ -5950,7 +7025,12 @@ pick_udp_port_avoiding() {
 }
 
 # 本机 nowhere.service 当前扮演的角色：portal / egress / none
+# v8.8（H16）：必须二进制或 service unit 在位才认为已安装，避免卸载残留文件触发幽灵 Portal
 current_role() {
+    if [ ! -x "$BIN_PATH" ] && [ ! -f "$SERVICE_FILE" ]; then
+        printf 'none'
+        return 0
+    fi
     local r=""
     if [ -f "$ROLE_FILE" ]; then r="$(tr -d ' \r\n' < "$ROLE_FILE" 2>/dev/null || true)"; fi
     case "$r" in portal|egress) printf '%s' "$r"; return 0 ;; esac
@@ -5984,7 +7064,7 @@ fetch_nowhere_release() {
         return 1
     fi
     verify_release_checksum "$tag" "$workdir" || { warn "$(L '安装包 SHA256 校验失败，已中止')"; return 1; }
-    tar -xzf "$workdir/nowhere.tar.gz" --no-same-owner -C "$workdir/" || { warn "$(L '解压失败')"; return 1; }
+    tar -xzf "$workdir/nowhere.tar.gz" --no-same-owner --no-same-permissions -C "$workdir/" || { warn "$(L '解压失败')"; return 1; }
     DL_BINARY="$(find "$workdir" -type f -name nowhere 2>/dev/null | head -1 || true)"
     if [ -z "$DL_BINARY" ]; then warn "$(L '解压后未找到 nowhere 二进制')"; return 1; fi
     if ! verify_elf_binary "$DL_BINARY"; then
@@ -6013,13 +7093,24 @@ print_upgrade_notes() {
     return 0
 }
 
-# SSH 实际监听端口（空格分隔）：当前会话端口 + sshd 生效配置 + 实际监听，取并集
+# SSH 实际监听端口（空格分隔）：当前会话端口 + sshd 生效配置 + sshd_config.d + systemd ssh.socket + 实际监听，取并集（H16）
 detect_ssh_ports() {
-    local ports="" p
+    local ports="" p cfg sock_p
     p="$(echo "${SSH_CONNECTION:-}" | awk '{print $4}')"
     if [[ "$p" =~ ^[0-9]+$ ]]; then ports="$p"; fi
     if command -v sshd >/dev/null 2>&1; then
         ports="${ports} $(sshd -T 2>/dev/null | awk '/^port /{print $2}' | tr '\n' ' ' || true)"
+    fi
+    for cfg in /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf; do
+        [ -f "$cfg" ] || continue
+        ports="${ports} $(awk 'tolower($1)=="port" && $2 ~ /^[0-9]+$/ {print $2}' "$cfg" 2>/dev/null | tr '\n' ' ' || true)"
+    done
+    if _systemd_available; then
+        for sock_p in ssh.socket sshd.socket; do
+            if systemctl is-active --quiet "$sock_p" 2>/dev/null || systemctl is-enabled --quiet "$sock_p" 2>/dev/null; then
+                ports="${ports} $(systemctl show -p Listen "$sock_p" 2>/dev/null | grep -oE ':[0-9]+|=[0-9]+' | tr -d ':=' | tr '\n' ' ' || true)"
+            fi
+        done
     fi
     if command -v ss >/dev/null 2>&1; then
         ports="${ports} $(ss -tlnp 2>/dev/null | awk '/"sshd"/ {n=split($4,a,":"); print a[n]}' | tr '\n' ' ' || true)"
@@ -6052,14 +7143,38 @@ except Exception:
     return 1
 }
 
-# 主机名 / IP（可带方括号的 IPv6）字符集校验：这些值会写进被 source 的配置文件
+# 严格域名校验（FQDN：含点、无非法字符/前导横线/连续点、非纯 IP、长度 ≤ 253，H15）
+is_valid_domain() {
+    local d="${1:-}" tld
+    [ -n "$d" ] && [ "${#d}" -le 253 ] || return 1
+    [[ "$d" == *.* ]] || return 1
+    is_ip "$d" && return 1
+    local re='^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$'
+    [[ "$d" =~ $re ]] || return 1
+    tld="${d##*.}"
+    [[ "$tld" =~ ^([A-Za-z]{2,63}|[Xx][Nn]--[A-Za-z0-9-]{2,59})$ ]]
+}
+
+# 主机名 / IP（可带方括号的 IPv6）安全校验（H15）：拒绝前导 -、空格、shell 元字符与畸形括号
 is_safe_host() {
-    local re='^[][A-Za-z0-9.:_-]+$'
-    [[ -n "${1:-}" && "$1" =~ $re ]]
+    local h="${1:-}" inner
+    [ -n "$h" ] && [ "${#h}" -le 255 ] || return 1
+    if [[ "$h" == \[*\] ]]; then
+        inner="${h#\[}"; inner="${inner%\]}"
+        [[ "$inner" == *:* ]] && is_ip "$inner"
+        return $?
+    fi
+    if [[ "$h" == *:* ]]; then
+        is_ip "$h"
+        return $?
+    fi
+    is_ip "$h" && return 0
+    local re='^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'
+    [[ "$h" =~ $re ]]
 }
 
 svc_state() {
-    if systemctl is-active --quiet "$1" 2>/dev/null; then
+    if _systemd_available && systemctl is-active --quiet "$1" 2>/dev/null; then
         printf '%s' "${GREEN}$(L '运行中')${NC}"
     else
         printf '%s' "${RED}$(L '未运行')${NC}"
@@ -6133,16 +7248,32 @@ upgrade_binary_finish() {
 _upgrade_restart_nowhere() { systemctl restart nowhere; }
 _upgrade_healthy_nowhere() { nowhere_healthy; }
 
+# 辅助（H7）：Nowhere 重启/升级/回滚后同步刷 tls=1 指纹并在变化时提醒
+_nowhere_refresh_pin_after_restart() {
+    local old_pin="${1:-}" new_pin=""
+    [ -f "$CONFIG_FILE" ] && [ "$(current_role)" = "portal" ] || return 0
+    _CACHED_TLS_FP=""
+    save_current_pin >/dev/null 2>&1 || true
+    new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+    if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
+        warn "$(L '注意：Nowhere 重启后 tls=1 证书指纹已更新（已写入') ${TLS_PIN_FILE}$(L '），请同步更新客户端配置！')"
+        notify_send "Nowhere TLS Pin Changed" "Nowhere tls=1 pin changed after restart/update. Check ${TLS_PIN_FILE}." || true
+    fi
+    return 0
+}
+
 # Nowhere 回滚到本地备份二进制（install_nowhere_version 的回滚段抽出，供 upgrade_binary_finish 回调）
 nowhere_rollback_binary() {
-    local prev="${1:-}"
+    local prev="${1:-}" old_pin=""
     [ -f "$BIN_BACKUP_PATH" ] || return 1
+    [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
     warn "$(L '正在自动回滚到备份二进制')${prev:+(${prev})}..."
     install -m 755 "$BIN_BACKUP_PATH" "$BIN_PATH"
     [ -n "$prev" ] && record_installed_version "$prev"
     systemctl restart nowhere 2>/dev/null || true
     sleep 2
     if systemctl is-active --quiet nowhere; then
+        _nowhere_refresh_pin_after_restart "$old_pin"
         success "$(L '已自动回滚，服务恢复运行:') $(${BIN_PATH} --version 2>&1 | awk "NR==1" || true)"
         notify_send "Nowhere Auto-Rollback" "Upgrade failed; automatically rolled back to ${prev:-previous} and service recovered." || true
     else
@@ -6154,7 +7285,7 @@ nowhere_rollback_binary() {
 
 install_nowhere_version() {
     maint_lock_manual || return 1
-    local target_tag="$1"
+    local target_tag="$1" old_pin=""
     _CACHED_TLS_FP=""
     detect_binary
 
@@ -6162,16 +7293,14 @@ install_nowhere_version() {
     major="$(version_major "$target_tag")"
     if [ -n "$major" ] && [ "$major" -lt 3 ]; then
         warn "$(L '目标版本') ${target_tag} $(L '属于 NW')${major} $(L '协议代，与本脚本生成的 v3')(NW3) $(L '配置/对端不互通')"
-        read -rp "$(L '仍要安装该旧版本吗？')[y/N]: " OLD_CONFIRM || { [ -n "$OLD_CONFIRM" ] || return 1; }
-        if [[ ! "$OLD_CONFIRM" =~ ^[Yy]$ ]]; then
+        if ! confirm "$(L '仍要安装该旧版本吗？')" n dangerous; then
             info "$(L '已取消')"
             return 1
         fi
     fi
     if [ -n "$major" ] && [ "$major" -gt 3 ]; then
         warn "$(L '目标版本') ${target_tag} $(L '属于新的协议代（NW')${major}$(L '），本脚本只适配 NW3：URL 语法、密钥格式、对端兼容性都可能已变化')"
-        read -rp "$(L '仍要安装吗？')[y/N]: " NEW_CONFIRM || { [ -n "$NEW_CONFIRM" ] || return 1; }
-        if [[ ! "$NEW_CONFIRM" =~ ^[Yy]$ ]]; then
+        if ! confirm "$(L '仍要安装吗？')" n dangerous; then
             info "$(L '已取消')"
             return 1
         fi
@@ -6182,6 +7311,7 @@ install_nowhere_version() {
 
     local cur_tag
     cur_tag="$(read_installed_version)"
+    [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
     install -d -m 750 "$CONFIG_DIR"
     if [ -f "$BIN_PATH" ]; then
         cp "$BIN_PATH" "$BIN_BACKUP_PATH"
@@ -6200,6 +7330,7 @@ install_nowhere_version() {
 
     # 启动失败自动用本地备份二进制回滚，不把服务留在宕机状态
     if upgrade_binary_finish nowhere _upgrade_restart_nowhere _upgrade_healthy_nowhere nowhere_rollback_binary "$cur_tag" 2 20; then
+        _nowhere_refresh_pin_after_restart "$old_pin"
         success "$(L '已切换到') ${target_tag}: $(${BIN_PATH} --version 2>&1 | awk "NR==1" || true)"
         print_upgrade_notes "$cur_tag" "$target_tag"
         return 0
@@ -6329,7 +7460,7 @@ detect_public_host() {
     local detected="" u cand
     for u in https://api.ipify.org https://ipv4.icanhazip.com https://ifconfig.me/ip; do
         detected="$(secure_curl -4fsS --max-time 4 "$u" 2>/dev/null | tr -d ' \r\n' || true)"
-        if [[ "$detected" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then break; fi
+        if [[ "$detected" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && is_public_ip "$detected"; then break; fi
         detected=""
     done
     if [ -z "$detected" ]; then
@@ -6347,25 +7478,44 @@ detect_public_host() {
     printf '%s' "$detected"
 }
 
-# 解析域名到 IP 列表（每行一个），解析不到返回空
+# 探测本机所有公网 IP（IPv4 + IPv6 双栈均收集，每行一个，去重，H1）
+detect_public_ips() {
+    local ip4="" ip6="" u cand
+    for u in https://api.ipify.org https://ipv4.icanhazip.com https://ifconfig.me/ip; do
+        ip4="$(secure_curl -4fsS --max-time 4 "$u" 2>/dev/null | tr -d ' \r\n' || true)"
+        if [[ "$ip4" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && is_public_ip "$ip4"; then break; fi
+        ip4=""
+    done
+    ip6="$(secure_curl -6fsS --max-time 4 https://api64.ipify.org 2>/dev/null | tr -d ' \r\n' || true)"
+    [[ "$ip6" =~ ^[0-9A-Fa-f:]+$ ]] && is_public_ip "$ip6" || ip6=""
+    {
+        [ -n "$ip4" ] && printf '%s\n' "$ip4"
+        [ -n "$ip6" ] && printf '%s\n' "$ip6"
+        for cand in $(hostname -I 2>/dev/null || true); do
+            is_public_ip "$cand" && printf '%s\n' "$cand"
+        done
+    } | awk 'NF && !seen[$0]++'
+}
+
+# 解析域名到全部 IP 列表（A + AAAA 双栈，每行一个，H1），解析不到返回空
 resolve_host_ips() {
     local host="$1" out=""
     if command -v getent >/dev/null 2>&1; then
-        out="$(getent hosts "$host" 2>/dev/null | awk '{print $1}' || true)"
-    fi
-    if [ -z "$out" ] && command -v host >/dev/null 2>&1; then
-        out="$(host "$host" 2>/dev/null | awk '/has address|has IPv6 address/ {print $NF}' || true)"
+        out="$(getent ahosts "$host" 2>/dev/null | awk '{print $1}' | awk 'NF && !seen[$0]++' || true)"
     fi
     if [ -z "$out" ] && command -v dig >/dev/null 2>&1; then
-        out="$(dig +short "$host" 2>/dev/null | grep -E '^[0-9A-Fa-f:.]+$' || true)"
+        out="$({ dig +short "$host" A 2>/dev/null; dig +short "$host" AAAA 2>/dev/null; } | grep -E '^[0-9A-Fa-f:.]+$' | awk 'NF && !seen[$0]++' || true)"
+    fi
+    if [ -z "$out" ] && command -v host >/dev/null 2>&1; then
+        out="$(host "$host" 2>/dev/null | awk '/has address|has IPv6 address/ {print $NF}' | awk 'NF && !seen[$0]++' || true)"
     fi
     printf '%s' "$out"
 }
 
-# 校验分享链接用的公网地址：IP 必须是公网 IP；域名必须能解析，且解析结果须与本机公网 IP 一致
+# 校验分享链接用的公网地址：IP 必须是公网 IP；域名必须能解析，且解析结果须与本机任一公网 IP 一致（兼容双栈，H1）
 # （不一致可能是 CDN/多线，也可能是填错；调用方据此警告并由用户确认是否仍用）。返回 0=可用，1=有问题
 check_public_host() {
-    local host="$1" detected="" resolved="" rip
+    local host="$1" myips="" resolved="" rip mip rnorm mnorm
     if [ -z "$host" ]; then
         warn "$(L '公网地址为空')"
         return 1
@@ -6382,12 +7532,18 @@ check_public_host() {
         warn "$(L '该域名解析不到任何 IP，请检查域名/DNS：')${host}"
         return 1
     fi
-    detected="$(detect_public_host)"
-    if [ -n "$detected" ]; then
+    myips="$(detect_public_ips)"
+    if [ -n "$myips" ]; then
         while IFS= read -r rip; do
-            [ "$rip" = "$detected" ] && return 0
+            [ -n "$rip" ] || continue
+            rnorm="$(_f2b_norm_ip "$rip")"
+            while IFS= read -r mip; do
+                [ -n "$mip" ] || continue
+                mnorm="$(_f2b_norm_ip "$mip")"
+                [ "$rnorm" = "$mnorm" ] && return 0
+            done <<< "$myips"
         done <<< "$resolved"
-        warn "$(L '该域名解析到的 IP 与本机公网 IP 不一致（可能是 CDN/多线，也可能是填错）：')$(printf '%s' "$resolved" | tr '\n' ' ' | sed 's/ $//')$(L '，')$(L '本机公网 IP：')${detected}"
+        warn "$(L '该域名解析到的 IP 与本机公网 IP 不一致（可能是 CDN/多线，也可能是填错）：')$(printf '%s' "$resolved" | tr '\n' ' ' | sed 's/ $//')$(L '，')$(L '本机公网 IP：')$(printf '%s' "$myips" | tr '\n' ' ' | sed 's/ $//')"
         return 1
     fi
     return 0
@@ -6484,9 +7640,11 @@ sanitize_nowhere_params() {
     return 0
 }
 
-# 把值安全地写进双引号 env 行：转义 \ " $ `，避免 source 配置文件时被展开/截断
+# 把值安全地写进双引号 env 行：去换行、转义 \ " $ `，避免配置文件被多行注入或截断（H15）
 dq_escape() {
     local v="$1"
+    v="${v//$'\r'/}"
+    v="${v//$'\n'/}"
     v="${v//\\/\\\\}"
     v="${v//\"/\\\"}"
     v="${v//$/\\$}"
@@ -6498,6 +7656,7 @@ validate_socks() {
     local socks="$1" endpoint userinfo host port
     [[ -z "$socks" || "$socks" == "none" ]] && return 0
     [[ "$socks" != *[[:space:]]* ]] || return 1
+    [[ "$socks" != *$'\r'* && "$socks" != *$'\n'* ]] || return 1
     endpoint="$socks"
     if [[ "$endpoint" == *@* ]]; then
         userinfo="${endpoint%@*}"
@@ -6512,18 +7671,18 @@ validate_socks() {
         [[ "$endpoint" != *:*:* ]] || return 1
         host="${endpoint%:*}"; port="${endpoint##*:}"
     fi
-    [[ -n "$host" ]] || return 1
+    is_safe_host "$host" || return 1
     validate_port "$port"
 }
 
 # 证书信任参数（Vector/Egress 共用）：
-#   tls=2 真实证书：默认按端点主机名走系统 CA 校验；公网地址与证书域名不一致时补 sni=
+#   tls=2 真实证书：默认按端点主机名走系统 CA 校验；公网地址与证书域名不一致或强制 --local 回环探针时补 sni=（H7）
 #   tls=1 自签证书：必须 pin=证书 SHA-256 指纹（64 位小写 hex），否则校验必然失败
 # 自签指纹取不到（服务未启动等）时返回 1，调用方应留空并提示稍后用Nowhere 菜单 4/10 重新生成
 append_trust_params() {
-    local query="$1"
+    local query="$1" force_sni="${2:-0}"
     if [ "$TLS_MODE" = "2" ]; then
-        if [[ -n "$DOMAIN" && "$PUBLIC_HOST" != "$DOMAIN" ]]; then
+        if [ -n "${DOMAIN:-}" ] && { [ "$force_sni" = "1" ] || [ "${PUBLIC_HOST:-}" != "$DOMAIN" ]; }; then
             query="${query}&sni=$(urlencode "$DOMAIN")"
         fi
         printf '%s' "$query"
@@ -6568,10 +7727,10 @@ build_portal_endpoint() {
 }
 
 # 实际生效的 TCP/UDP 端口（供防火墙、指纹、客户端链接使用）
-tcp_port() { if [[ "$PORT_MODE" == "split" ]]; then printf '%s' "$TCP_PORT"; else printf '%s' "$PORT"; fi }
-udp_port() { if [[ "$PORT_MODE" == "split" ]]; then printf '%s' "$UDP_PORT"; else printf '%s' "$PORT"; fi }
-has_tcp() { [[ "$PORT_MODE" == "split" || "$NET" == "mix" || "$NET" == "tcp" ]]; }
-has_udp() { [[ "$PORT_MODE" == "split" || "$NET" == "mix" || "$NET" == "udp" ]]; }
+tcp_port() { if [[ "${PORT_MODE:-same}" == "split" ]]; then printf '%s' "${TCP_PORT:-${PORT:-}}"; else printf '%s' "${PORT:-}"; fi }
+udp_port() { if [[ "${PORT_MODE:-same}" == "split" ]]; then printf '%s' "${UDP_PORT:-${PORT:-}}"; else printf '%s' "${PORT:-}"; fi }
+has_tcp() { [[ "${PORT_MODE:-same}" == "split" || "${NET:-mix}" == "mix" || "${NET:-mix}" == "tcp" ]]; }
+has_udp() { [[ "${PORT_MODE:-same}" == "split" || "${NET:-mix}" == "mix" || "${NET:-mix}" == "udp" ]]; }
 
 build_portal_url() {
     local query endpoint
@@ -6720,13 +7879,28 @@ build_egress_info() {
 }
 
 # 供 probe 使用的 Vector URL（不需要 in=）；传入 --local 时优先走本机回环地址（绕过云 VPS NAT 无回流）
+# v8.8（H7）：先确定实际载体协议再选 127.0.0.1 / ::1，且 --local 在 tls=2 时强制附带 &sni=${DOMAIN}
 build_probe_vector_url() {
-    local local_mode=0 host host_part port carrier query
+    local local_mode=0 host host_part port carrier query chosen_fam=""
     [ "${1:-}" = "--local" ] && local_mode=1
+    carrier="${VECTOR_CARRIER:-tcp}"
+    if [[ "$carrier" == "udp" ]] && has_udp; then
+        port="$(udp_port)"
+        chosen_fam="${UDP_FAMILY:-}"
+        carrier="udp${chosen_fam}"
+    elif has_tcp; then
+        chosen_fam="${TCP_FAMILY:-}"
+        carrier="tcp${chosen_fam}"
+        port="$(tcp_port)"
+    else
+        port="$(udp_port)"
+        chosen_fam="${UDP_FAMILY:-}"
+        carrier="udp${chosen_fam}"
+    fi
     if [ "$local_mode" = "1" ]; then
         if [ -n "${LISTEN_HOST:-}" ] && [ "$LISTEN_HOST" != "*" ] && [ "$LISTEN_HOST" != "0.0.0.0" ] && [ "$LISTEN_HOST" != "::" ] && [ "$LISTEN_HOST" != "[::]" ]; then
             host="$LISTEN_HOST"
-        elif [ "${TCP_FAMILY:-}" = "6" ] || { ! has_tcp && [ "${UDP_FAMILY:-}" = "6" ]; }; then
+        elif [ "$chosen_fam" = "6" ]; then
             host="::1"
         else
             host="127.0.0.1"
@@ -6740,37 +7914,30 @@ build_probe_vector_url() {
         fi
     fi
     host_part="$(format_host_for_url "$host")"
-    carrier="${VECTOR_CARRIER:-tcp}"
-    if [[ "$carrier" == "udp" ]] && has_udp; then
-        port="$(udp_port)"
-        carrier="udp${UDP_FAMILY:-}"
-    elif has_tcp; then
-        carrier="tcp${TCP_FAMILY:-}"
-        port="$(tcp_port)"
-    else
-        port="$(udp_port)"
-        carrier="udp${UDP_FAMILY:-}"
-    fi
     query="morph=${MORPH}"
     local trust_query
-    if trust_query="$(append_trust_params "$query")"; then
+    if trust_query="$(append_trust_params "$query" "$local_mode")"; then
         query="$trust_query"
     fi
     printf 'vector://%s@%s/%s:%s?%s' "$SHARED_KEY" "$host_part" "$carrier" "$port" "$query"
 }
 
 # 从当前 nowhere 服务的启动日志提取指纹（供纯 UDP / TCP 探测失败时兜底）。
-# 关键点：严格按 systemctl MainPID 过滤当前运行进程的日志；服务未运行（MainPID=0）或当前 PID 无记录时
-# 绝不回退读历史 -n 500（避免返回上一次重启已过期的 tls=1 内存自签指纹）。
-# 日志里指纹可能是不带冒号的 64 位 hex，也可能是 AA:BB:... 冒号分隔形，两种都兼容，
-# 统一输出为不带冒号的小写 hex。取不到返回 1，不输出、不伪造。
+# v8.8（H7）：严格按当前 boot (-b) + InvocationID（32 位 hex）+ MainPID 过滤当前运行实例，防 PID 复用返回过期指纹；
+# 仅提取首条/最新指纹并统一小写无冒号 64 hex。取不到返回 1，不输出、不伪造。
 get_fingerprint_from_journal() {
-    local log fp main_pid
+    local log fp main_pid inv_id
+    local -a jargs=(-b -u nowhere --no-pager)
     main_pid="$(systemctl show -p MainPID --value nowhere 2>/dev/null | tr -d ' \r\n' || true)"
     if [[ ! "$main_pid" =~ ^[1-9][0-9]*$ ]]; then
         return 1
     fi
-    log="$(journalctl -u nowhere _PID="$main_pid" --no-pager 2>/dev/null || true)"
+    jargs+=("_PID=${main_pid}")
+    inv_id="$(systemctl show -p InvocationID --value nowhere 2>/dev/null | tr -d ' \r\n' || true)"
+    if [[ "$inv_id" =~ ^[0-9a-fA-F]{32}$ ]]; then
+        jargs+=("_SYSTEMD_INVOCATION_ID=${inv_id}")
+    fi
+    log="$(journalctl "${jargs[@]}" 2>/dev/null || true)"
     fp="$(printf '%s' "$log" | grep -i 'fingerprint' | grep -oE '[0-9a-fA-F]{64}' | tail -1 | tr 'A-F' 'a-f' || true)"
     if [ -z "$fp" ]; then
         fp="$(printf '%s' "$log" | grep -i 'fingerprint' | grep -oE '([0-9a-fA-F]{2}:){31}[0-9a-fA-F]{2}' | tail -1 | tr -d ':' | tr 'A-F' 'a-f' || true)"
@@ -6783,8 +7950,8 @@ get_fingerprint_from_journal() {
 }
 
 # 纯获取指纹（64 位小写 hex，无冒号），不打印不警告，供 pin= 拼接用
-# v8.7 顺序：优先按当前运行 MainPID 读启动日志（零网络建连、不向 nowhere 日志刷 unexpected-eof 报错）
-# -> 官方 nowhere fingerprint（自动处理 Morph）-> openssl s_client（仅 morph=0）
+# v8.7 / v8.8（H7）：优先按当前运行 MainPID/InvocationID 读启动日志 -> 官方 nowhere fingerprint（支持 IPv6 回环回退）
+# -> openssl s_client（仅 morph=0，带 -alpn nw3 且剥离 IPv6 方括号 SNI）
 get_tls_fingerprint() {
     [[ "$TLS_MODE" != "1" ]] && return 1
     # 单次展示流程内缓存：调用方在父 shell 预热 _CACHED_TLS_FP 后，子 shell 可直接命中
@@ -6799,39 +7966,49 @@ get_tls_fingerprint() {
     if ! has_tcp; then
         return 1
     fi
-    local port probe_host="127.0.0.1"
+    local port ph
+    local -a probe_hosts=()
     port="$(tcp_port)"
     if [ -n "${LISTEN_HOST:-}" ] && [ "$LISTEN_HOST" != "*" ] && [ "$LISTEN_HOST" != "0.0.0.0" ] && [ "$LISTEN_HOST" != "::" ] && [ "$LISTEN_HOST" != "[::]" ]; then
-        probe_host="$(format_host_for_url "$LISTEN_HOST")"
+        probe_hosts+=("$(format_host_for_url "$LISTEN_HOST")")
     elif [ "${TCP_FAMILY:-}" = "6" ]; then
-        probe_host="[::1]"
+        probe_hosts+=("[::1]")
+    elif [ "${TCP_FAMILY:-}" = "4" ]; then
+        probe_hosts+=("127.0.0.1")
+    else
+        probe_hosts+=("127.0.0.1" "[::1]")
     fi
     if [ -x "$BIN_PATH" ]; then
         local out fp
-        out="$(timeout 8 "$BIN_PATH" fingerprint "nowhere://${SHARED_KEY}@${probe_host}:${port}?morph=${MORPH}" 2>/dev/null || true)"
-        fp="$(echo "$out" | grep -oE '[0-9a-f]{64}' | head -1 || true)"
-        if [ -n "$fp" ]; then
-            _CACHED_TLS_FP="$fp"
-            echo "$fp"
-            return 0
-        fi
+        for ph in "${probe_hosts[@]}"; do
+            out="$(timeout 8 "$BIN_PATH" fingerprint "nowhere://${SHARED_KEY}@${ph}:${port}?morph=${MORPH}" 2>/dev/null || true)"
+            fp="$(echo "$out" | grep -oE '[0-9a-f]{64}' | head -1 || true)"
+            if [ -n "$fp" ]; then
+                _CACHED_TLS_FP="$fp"
+                echo "$fp"
+                return 0
+            fi
+        done
     fi
-    # Morph 开启时 TLS 包在 Morph 信封里，openssl s_client 不可能握手成功，
-    # 旧版会在这里白等 5 轮（最长约 45 秒）再失败
+    # Morph 开启时 TLS 包在 Morph 信封里，openssl s_client 不可能握手成功
     if [ "${MORPH:-1}" = "1" ]; then return 1; fi
     local sni="${PUBLIC_HOST:-localhost}"
+    sni="${sni#[}"; sni="${sni%]}"
+    if is_ip "$sni"; then sni="localhost"; fi
     local fingerprint output
     for _ in 1 2 3 4 5; do
-        output="$(timeout 8 openssl s_client -connect "${probe_host}:${port}" \
-            -servername "$sni" -showcerts </dev/null 2>/dev/null \
-            | openssl x509 -noout -fingerprint -sha256 2>/dev/null || true)"
-        fingerprint="${output#*=}"
-        if [[ -n "$fingerprint" && "$fingerprint" != "$output" ]]; then
-            fingerprint="$(echo "$fingerprint" | tr -d ':' | tr 'A-F' 'a-f')"
-            _CACHED_TLS_FP="$fingerprint"
-            echo "$fingerprint"
-            return 0
-        fi
+        for ph in "${probe_hosts[@]}"; do
+            output="$(timeout 8 openssl s_client -connect "${ph}:${port}" \
+                -servername "$sni" -alpn nw3 -showcerts </dev/null 2>/dev/null \
+                | openssl x509 -noout -fingerprint -sha256 2>/dev/null || true)"
+            fingerprint="${output#*=}"
+            if [[ -n "$fingerprint" && "$fingerprint" != "$output" ]]; then
+                fingerprint="$(echo "$fingerprint" | tr -d ':' | tr 'A-F' 'a-f')"
+                _CACHED_TLS_FP="$fingerprint"
+                echo "$fingerprint"
+                return 0
+            fi
+        done
         sleep 1
     done
     return 1
@@ -6898,7 +8075,7 @@ ensure_ipv4_preference() {
     warn "$(L 'IPv6 地址已配置，但实际无法连通外网（VPS常见问题：分配了地址却未正确路由）')"
     warn "$(L '这会导致 curl/certbot 优先尝试 IPv6 而报错') 'Network is unreachable'"
 
-    if ! grep -q "^precedence ::ffff:0:0/96" /etc/gai.conf 2>/dev/null; then
+    if ! grep -Eq '^[[:space:]]*precedence[[:space:]]+::ffff:0:0/96[[:space:]]+100([[:space:]]|$)' /etc/gai.conf 2>/dev/null; then
         mkdir -p "$(dirname "$GAI_BACKUP")"
         if [ ! -e "$GAI_BACKUP" ] && [ ! -e "${GAI_BACKUP}.absent" ]; then
             if [ -f /etc/gai.conf ]; then
@@ -6908,8 +8085,12 @@ ensure_ipv4_preference() {
             fi
         fi
         info "$(L '写入 /etc/gai.conf，让系统优先选用 IPv4（不关闭IPv6，只调整地址选择优先级）')"
-        [ -n "$(tail -c 1 /etc/gai.conf 2>/dev/null)" ] && echo >> /etc/gai.conf
-        echo "precedence ::ffff:0:0/96  100" >> /etc/gai.conf
+        if [ -f /etc/gai.conf ] && grep -Eq '^[[:space:]]*precedence[[:space:]]+::ffff:0:0/96[[:space:]]+' /etc/gai.conf 2>/dev/null; then
+            sed -i -E 's/^[[:space:]]*precedence[[:space:]]+::ffff:0:0\/96[[:space:]]+[0-9]+/precedence ::ffff:0:0\/96  100/' /etc/gai.conf
+        else
+            [ -n "$(tail -c 1 /etc/gai.conf 2>/dev/null)" ] && echo >> /etc/gai.conf
+            echo "precedence ::ffff:0:0/96  100" >> /etc/gai.conf
+        fi
     fi
 
     if secure_curl -fsS --max-time 5 https://acme-v02.api.letsencrypt.org/directory >/dev/null 2>&1; then
@@ -6921,14 +8102,15 @@ ensure_ipv4_preference() {
 
 # 确保管理脚本副本存在于 MANAGER_PATH（快捷命令和 Snell 自动更新定时器都依赖它）。
 # 一律"先写临时文件再 install 覆盖"：install 会换一个新 inode，另一个会话里正在运行的
-# 旧副本不会被原地改写而执行错乱（旧版用 cp / curl -o 直接覆盖，存在这个问题）。
+# 旧副本不会被原地改写而执行错乱；且禁止旧版静默覆盖新版（H10）。
 ensure_manager_copy() {
-    local self_path tmp
+    local self_path tmp exist_ver self_ver
     self_path="$(readlink -f "$0" 2>/dev/null || true)"
 
     if [ -z "$self_path" ] || [ ! -f "$self_path" ] || ! grep -q "Adam Nowhere" "$self_path" 2>/dev/null; then
         # 管道/进程替换运行：$0 指向 /dev/fd/63、bash 或匿名管道，无法直接复制自身。
         # 复用 script_fetch_remote：强制 HTTPS TLS1.2、防缓存击穿、结尾截断校验、bash -n 与官方 .sha256 校验。
+        if [ -f "$MAINT_ENV" ]; then maint_load; fi
         info "$(L '通过管道/进程替换运行，无法直接复制自身，正在从脚本地址重新下载一份...')"
         make_workdir || return 1
         tmp="${WORKDIR}/adam-manager.sh"
@@ -6938,7 +8120,7 @@ ensure_manager_copy() {
             warn "$(L '请改用文件方式运行：curl -fsSL') ${SCRIPT_URL} -o ${MANAGER_PATH} && chmod +x ${MANAGER_PATH} && ${MANAGER_PATH}"
             return 1
         fi
-        install -m 755 "$tmp" "$MANAGER_PATH"
+        install -D -m 755 "$tmp" "$MANAGER_PATH"
         rm -f "$tmp"
         self_path="$MANAGER_PATH"
         local remote_ver
@@ -6949,7 +8131,16 @@ ensure_manager_copy() {
     fi
 
     if [ "$self_path" != "$MANAGER_PATH" ]; then
-        install -m 755 "$self_path" "$MANAGER_PATH"
+        if [ -f "$MANAGER_PATH" ]; then
+            exist_ver="$(grep -m1 '^SCRIPT_VERSION=' "$MANAGER_PATH" 2>/dev/null | cut -d'"' -f2 || true)"
+            self_ver="$(grep -m1 '^SCRIPT_VERSION=' "$self_path" 2>/dev/null | cut -d'"' -f2 || true)"
+            if [ -n "$exist_ver" ] && [ -n "$self_ver" ] && ! version_ge "$self_ver" "$exist_ver"; then
+                info "$(L '保留已安装的更高版本管理脚本：')${exist_ver} (>${self_ver})"
+                chmod +x "$MANAGER_PATH" 2>/dev/null || true
+                return 0
+            fi
+        fi
+        install -D -m 755 "$self_path" "$MANAGER_PATH"
     fi
     chmod +x "$MANAGER_PATH"
     return 0
@@ -6978,21 +8169,23 @@ install_shortcuts() {
         return 1
     fi
 
-    # 快捷命令只是薄壳：先校验管理脚本副本在位，缺失时给出修复方法而不是报看不懂的错
-    local spec name args
+    # 快捷命令原子写入（mktemp + chmod + mv），缺失时给出中英双语修复提示
+    local spec name args stmp
+    install -d -m 755 /usr/local/bin 2>/dev/null || true
     for spec in "adam:" "zt:status" "pz:config" "cxpz:reconfig" "cq:restart"; do
         name="${spec%%:*}"; args="${spec#*:}"
-        cat > "/usr/local/bin/${name}" << SHORTEOF
+        stmp="$(mktemp "/usr/local/bin/.${name}.XXXXXX" 2>/dev/null || true)"
+        [ -n "$stmp" ] || continue
+        cat > "$stmp" << SHORTEOF
 #!/bin/bash
 if [ ! -x "${MANAGER_PATH}" ]; then
-    echo "管理脚本副本缺失：${MANAGER_PATH}" >&2
-    echo "修复：重新运行安装脚本文件，或执行：" >&2
-    echo "  curl -fsSL ${SCRIPT_URL} -o ${MANAGER_PATH} && chmod +x ${MANAGER_PATH} && ${MANAGER_PATH} shortcuts" >&2
+    echo "Manager script missing / 管理脚本副本缺失: ${MANAGER_PATH}" >&2
+    echo "Fix / 修复: curl -fsSL ${SCRIPT_URL} -o ${MANAGER_PATH} && chmod +x ${MANAGER_PATH} && ${MANAGER_PATH} shortcuts" >&2
     exit 1
 fi
 exec "${MANAGER_PATH}" ${args} "\$@"
 SHORTEOF
-        chmod +x "/usr/local/bin/${name}"
+        chmod 755 "$stmp" && mv -f "$stmp" "/usr/local/bin/${name}" || rm -f "$stmp"
     done
 
     local missing=0 n
@@ -7060,46 +8253,90 @@ save_current_pin() {
 }
 
 
-# acme.sh --reloadcmd 调用的同步脚本：重拷证书副本到 ${CONFIG_DIR}/certs 再 restart Nowhere
+# acme.sh --reloadcmd 调用的同步脚本（H2）：绝不 source nowhere.env；校验匹配后原子替换（无 0600 降级）再重启 Nowhere
 install_nowhere_cert_sync_script() {
-    local script="${CONFIG_DIR}/cert-sync.sh"
+    local script="${CONFIG_DIR}/cert-sync.sh" tmp=""
     install -d -m 750 "$CONFIG_DIR"
-    cat > "$script" << SYNCEOF
+    tmp="$(umask 077; mktemp "${CONFIG_DIR}/.cert-sync.XXXXXX")" || return 1
+    cat > "$tmp" << SYNCEOF
 #!/bin/bash
-# acme.sh reloadcmd: re-sync the service-readable cert copies, then restart Nowhere
-if [ -f "${CONFIG_DIR}/nowhere.env" ]; then
-    # shellcheck disable=SC1091
-    source "${CONFIG_DIR}/nowhere.env" 2>/dev/null || true
-fi
-_crt="\${CRT_VALUE:-}"; _key="\${KEY_PEM_VALUE:-}"
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# acme.sh reloadcmd: safely parse CRT/KEY paths (never source env), verify pair, atomically sync root:nowhere 0640 copies, then restart Nowhere
+_env="${CONFIG_DIR}/nowhere.env"
+[ -f "\$_env" ] && [ ! -L "\$_env" ] || exit 0
+_tls="\$(awk -F= '/^TLS_MODE_VALUE=/{v=\$2; gsub(/^"|"\$/,"",v); print v; exit}' "\$_env" 2>/dev/null || true)"
+[ "\$_tls" = "2" ] || exit 0
+_crt="\$(awk -F= '/^CRT_VALUE=/{v=\$2; gsub(/^"|"\$/,"",v); print v; exit}' "\$_env" 2>/dev/null || true)"
+_key="\$(awk -F= '/^KEY_PEM_VALUE=/{v=\$2; gsub(/^"|"\$/,"",v); print v; exit}' "\$_env" 2>/dev/null || true)"
 _dest="${CONFIG_DIR}/certs"
-if [ -n "\$_crt" ] && [ -n "\$_key" ] && [ -f "\$_crt" ] && [ -f "\$_key" ] && [ "\$_crt" != "\$_dest/fullchain.pem" ]; then
-    install -d -m 750 -o root -g nowhere "\$_dest" 2>/dev/null || install -d -m 750 "\$_dest" 2>/dev/null || true
-    install -m 640 -o root -g nowhere "\$_crt" "\$_dest/fullchain.pem" 2>/dev/null || install -m 600 "\$_crt" "\$_dest/fullchain.pem" 2>/dev/null || true
-    install -m 640 -o root -g nowhere "\$_key" "\$_dest/privkey.pem" 2>/dev/null || install -m 600 "\$_key" "\$_dest/privkey.pem" 2>/dev/null || true
+if [ -n "\$_crt" ] && [ -n "\$_key" ] && [ -f "\$_crt" ] && [ -f "\$_key" ]; then
+    _p1="\$(openssl x509 -in "\$_crt" -noout -pubkey 2>/dev/null || true)"
+    _p2="\$(openssl pkey -in "\$_key" -passin pass: -pubout 2>/dev/null || true)"
+    if [ -z "\$_p1" ] || [ "\$_p1" != "\$_p2" ]; then
+        echo "nowhere cert-sync: cert/key mismatch or unreadable, aborting sync" >&2
+        logger -t nowhere-renewal "cert-sync aborted: cert/key mismatch" 2>/dev/null || true
+        exit 1
+    fi
+    if [ "\$_crt" != "\$_dest/fullchain.pem" ] && [ -d "\$_dest" ]; then
+        _grp="root"
+        if getent group nowhere >/dev/null 2>&1; then _grp="nowhere"; fi
+        install -d -m 750 -o root -g "\$_grp" "\$_dest"
+        _tc="\$(umask 077; mktemp "\$_dest/.fullchain.XXXXXX")"
+        _tk="\$(umask 077; mktemp "\$_dest/.privkey.XXXXXX")"
+        cp -f "\$_crt" "\$_tc" && cp -f "\$_key" "\$_tk"
+        chown root:"\$_grp" "\$_tc" "\$_tk"
+        chmod 640 "\$_tc" "\$_tk"
+        mv -f "\$_tc" "\$_dest/fullchain.pem"
+        mv -f "\$_tk" "\$_dest/privkey.pem"
+    fi
 fi
 systemctl restart nowhere 2>/dev/null || true
 SYNCEOF
-    chmod 700 "$script"
+    chmod 700 "$tmp"
+    mv -f "$tmp" "$script"
 }
 
-# 每日维护兜底：续期后副本与源证书不一致时同步（覆盖 acme.sh/certbot 两路）
+# 每日维护兜底：续期后副本与源证书不一致时原子同步（H2：子 shell 隔离、校验 cert/key 匹配、无 0600 降级、兼容 v8.4 遗留配置）
 nowhere_sync_cert_copy() {
     [ "$(current_role)" = "portal" ] || return 0
     [ -f "$CONFIG_FILE" ] || return 0
-    load_saved_config 2>/dev/null || return 0
-    [ "${TLS_MODE:-}" = "2" ] || return 0
-    local dest="${CONFIG_DIR}/certs"
-    [ -d "$dest" ] || return 0
-    [ -f "$CRT" ] && [ -f "$KEY_PEM" ] || return 0
-    # 源路径与副本路径相同时跳过，避免自己拷贝自己
-    [ "$CRT" != "$dest/fullchain.pem" ] || return 0
-    if cmp -s "$CRT" "$dest/fullchain.pem" && cmp -s "$KEY_PEM" "$dest/privkey.pem"; then return 0; fi
-    install -m 640 -o root -g nowhere "$CRT" "$dest/fullchain.pem" 2>/dev/null || install -m 600 "$CRT" "$dest/fullchain.pem" 2>/dev/null || return 1
-    install -m 640 -o root -g nowhere "$KEY_PEM" "$dest/privkey.pem" 2>/dev/null || install -m 600 "$KEY_PEM" "$dest/privkey.pem" 2>/dev/null || return 1
-    systemctl restart nowhere 2>/dev/null || true
-    info "$(L '证书副本已同步')"
-    return 0
+    (
+        load_saved_config 2>/dev/null || exit 0
+        [ "${TLS_MODE:-}" = "2" ] || exit 0
+        local dest="${CONFIG_DIR}/certs"
+        # 兼容 v8.4 遗留：若运行副本路径指向 certs/ 但目录尚未建立，先补齐
+        if [ "${CRT_RUNTIME:-}" = "$dest/fullchain.pem" ] && [ ! -d "$dest" ]; then
+            install -d -m 750 "$dest" 2>/dev/null || exit 1
+        fi
+        [ -d "$dest" ] || exit 0
+        [ -f "${CRT:-}" ] && [ -f "${KEY_PEM:-}" ] || exit 0
+        # 源路径与副本路径相同时跳过（如 root + acme.sh 直接安装到目标路径）
+        [ "$CRT" != "$dest/fullchain.pem" ] || exit 0
+        if [ -f "$dest/fullchain.pem" ] && [ -f "$dest/privkey.pem" ] && cmp -s "$CRT" "$dest/fullchain.pem" && cmp -s "$KEY_PEM" "$dest/privkey.pem"; then
+            exit 0
+        fi
+        if ! cert_key_matches "$CRT" "$KEY_PEM"; then
+            warn "$(L '源证书与私钥不匹配，跳过同步以避免破坏运行中的 Nowhere 证书')"
+            exit 1
+        fi
+        local grp="root" tc="" tk=""
+        if getent group nowhere >/dev/null 2>&1; then grp="nowhere"; fi
+        tc="$(umask 077; mktemp "${dest}/.fullchain.XXXXXX")" || exit 1
+        tk="$(umask 077; mktemp "${dest}/.privkey.XXXXXX")" || { rm -f "$tc"; exit 1; }
+        if ! cp -f "$CRT" "$tc" || ! cp -f "$KEY_PEM" "$tk" \
+            || ! chown "root:${grp}" "$tc" "$tk" \
+            || ! chmod 640 "$tc" "$tk" \
+            || ! mv -f "$tc" "$dest/fullchain.pem" \
+            || ! mv -f "$tk" "$dest/privkey.pem"; then
+            rm -f "$tc" "$tk"
+            warn "$(L '证书副本同步失败，保持原运行副本不变')"
+            exit 1
+        fi
+        if _systemd_available; then systemctl restart nowhere 2>/dev/null || true; fi
+        info "$(L '证书副本已同步')"
+        exit 0
+    )
 }
 
 # restart_nowhere_with_fallback [check_listen]：写 unit 已由调用方完成；这里做
@@ -7107,6 +8344,10 @@ nowhere_sync_cert_copy() {
 # $1=1 时 Portal 还须校验已配载体端口真实在监听；返回 0=正常，1=异常
 restart_nowhere_with_fallback() {
     local check_listen="${1:-0}"
+    if ! _systemd_available; then
+        warn "$(L '当前为非 systemd 环境，已生成配置但无法由 systemctl 启动 nowhere')"
+        return 1
+    fi
     systemctl daemon-reload
     systemctl enable nowhere 2>/dev/null || true
     systemctl restart nowhere || true
@@ -7185,52 +8426,56 @@ write_cloudflare_creds() {
     chmod 600 /etc/cloudflare/credentials.ini 2>/dev/null || true
 }
 
-# 整文件重写 nowhere.env（与 do_install 原 heredoc 内容一致，敏感值走 dq_escape）。
+# 整文件重写 nowhere.env（v8.8 H15：全部字段均经 dq_escape，umask 077 原子落盘）。
 # 调用前须保证各 *_VALUE 全局变量已就位（do_install 向导结束时、do_migrate_tls2 已 load_saved_config 并改好待变项）。
 write_portal_env() {
     local _wpe_tmp=""
-    _wpe_tmp="$(mktemp "${CONFIG_DIR}/.nowhere.env.XXXXXX")" || return 1
-    cat > "$_wpe_tmp" << ENVEOF
-NOWHERE_PORTAL="${NOWHERE_PORTAL}"
-DOMAIN_VALUE="${DOMAIN}"
-PUBLIC_HOST_VALUE="${PUBLIC_HOST}"
-LISTEN_HOST_VALUE="${LISTEN_HOST}"
-PORT_MODE_VALUE="${PORT_MODE}"
-PORT_VALUE="${PORT}"
-TCP_PORT_VALUE="${TCP_PORT}"
-UDP_PORT_VALUE="${UDP_PORT}"
-SHARED_KEY_VALUE="${SHARED_KEY}"
-NET_VALUE="${NET}"
-TLS_MODE_VALUE="${TLS_MODE}"
-CERT_METHOD_VALUE="${CERT_METHOD}"
-CRT_VALUE="${CRT:-}"
-KEY_PEM_VALUE="${KEY_PEM:-}"
-CRT_RUNTIME_VALUE="${CRT_RUNTIME:-${CRT:-}}"
-KEY_PEM_RUNTIME_VALUE="${KEY_PEM_RUNTIME:-${KEY_PEM:-}}"
-OUT_TYPE_VALUE="${OUT_TYPE}"
-SOCKS_VALUE="$(dq_escape "$SOCKS")"
-DIAL_MODE_VALUE="${DIAL_MODE}"
-DIAL_VALUE="${DIAL}"
-DIAL4_VALUE="${DIAL4}"
-DIAL6_VALUE="${DIAL6}"
-RATE_VALUE="${RATE}"
-ETAR_VALUE="${ETAR}"
-MORPH_VALUE="${MORPH}"
-MORPH_TCP_PRELUDE_VALUE="${MORPH_TCP_PRELUDE}"
-HANDSHAKE_TIMEOUT_VALUE="${HANDSHAKE_TIMEOUT}"
-TCP_FAMILY_VALUE="${TCP_FAMILY}"
-UDP_FAMILY_VALUE="${UDP_FAMILY}"
-EGRESS_DIAL_VALUE="${EGRESS_DIAL}"
-EGRESS_DIAL_MODE_VALUE="${EGRESS_DIAL_MODE}"
-EGRESS_DIAL4_VALUE="${EGRESS_DIAL4}"
-EGRESS_DIAL6_VALUE="${EGRESS_DIAL6}"
-EGRESS_CARRIER_VALUE="${EGRESS_CARRIER}"
-MORPH_UDP_PRELUDE_VALUE="${MORPH_UDP_PRELUDE}"
-GENERATE_VECTOR_VALUE="${GENERATE_VECTOR}"
-VECTOR_CARRIER_VALUE="${VECTOR_CARRIER}"
-VECTOR_SOCKS_VALUE="$(dq_escape "$VECTOR_SOCKS")"
-GENERATE_EGRESS_VALUE="${GENERATE_EGRESS}"
+    install -d -m 750 "$CONFIG_DIR"
+    _wpe_tmp="$(umask 077; mktemp "${CONFIG_DIR}/.nowhere.env.XXXXXX")" || return 1
+    (
+        umask 077
+        cat > "$_wpe_tmp" << ENVEOF
+NOWHERE_PORTAL="$(dq_escape "${NOWHERE_PORTAL:-}")"
+DOMAIN_VALUE="$(dq_escape "${DOMAIN:-}")"
+PUBLIC_HOST_VALUE="$(dq_escape "${PUBLIC_HOST:-}")"
+LISTEN_HOST_VALUE="$(dq_escape "${LISTEN_HOST:-}")"
+PORT_MODE_VALUE="$(dq_escape "${PORT_MODE:-}")"
+PORT_VALUE="$(dq_escape "${PORT:-}")"
+TCP_PORT_VALUE="$(dq_escape "${TCP_PORT:-}")"
+UDP_PORT_VALUE="$(dq_escape "${UDP_PORT:-}")"
+SHARED_KEY_VALUE="$(dq_escape "${SHARED_KEY:-}")"
+NET_VALUE="$(dq_escape "${NET:-}")"
+TLS_MODE_VALUE="$(dq_escape "${TLS_MODE:-}")"
+CERT_METHOD_VALUE="$(dq_escape "${CERT_METHOD:-}")"
+CRT_VALUE="$(dq_escape "${CRT:-}")"
+KEY_PEM_VALUE="$(dq_escape "${KEY_PEM:-}")"
+CRT_RUNTIME_VALUE="$(dq_escape "${CRT_RUNTIME:-${CRT:-}}")"
+KEY_PEM_RUNTIME_VALUE="$(dq_escape "${KEY_PEM_RUNTIME:-${KEY_PEM:-}}")"
+OUT_TYPE_VALUE="$(dq_escape "${OUT_TYPE:-}")"
+SOCKS_VALUE="$(dq_escape "${SOCKS:-}")"
+DIAL_MODE_VALUE="$(dq_escape "${DIAL_MODE:-}")"
+DIAL_VALUE="$(dq_escape "${DIAL:-}")"
+DIAL4_VALUE="$(dq_escape "${DIAL4:-}")"
+DIAL6_VALUE="$(dq_escape "${DIAL6:-}")"
+RATE_VALUE="$(dq_escape "${RATE:-}")"
+ETAR_VALUE="$(dq_escape "${ETAR:-}")"
+MORPH_VALUE="$(dq_escape "${MORPH:-}")"
+MORPH_TCP_PRELUDE_VALUE="$(dq_escape "${MORPH_TCP_PRELUDE:-}")"
+HANDSHAKE_TIMEOUT_VALUE="$(dq_escape "${HANDSHAKE_TIMEOUT:-}")"
+TCP_FAMILY_VALUE="$(dq_escape "${TCP_FAMILY:-}")"
+UDP_FAMILY_VALUE="$(dq_escape "${UDP_FAMILY:-}")"
+EGRESS_DIAL_VALUE="$(dq_escape "${EGRESS_DIAL:-}")"
+EGRESS_DIAL_MODE_VALUE="$(dq_escape "${EGRESS_DIAL_MODE:-}")"
+EGRESS_DIAL4_VALUE="$(dq_escape "${EGRESS_DIAL4:-}")"
+EGRESS_DIAL6_VALUE="$(dq_escape "${EGRESS_DIAL6:-}")"
+EGRESS_CARRIER_VALUE="$(dq_escape "${EGRESS_CARRIER:-}")"
+MORPH_UDP_PRELUDE_VALUE="$(dq_escape "${MORPH_UDP_PRELUDE:-}")"
+GENERATE_VECTOR_VALUE="$(dq_escape "${GENERATE_VECTOR:-}")"
+VECTOR_CARRIER_VALUE="$(dq_escape "${VECTOR_CARRIER:-}")"
+VECTOR_SOCKS_VALUE="$(dq_escape "${VECTOR_SOCKS:-}")"
+GENERATE_EGRESS_VALUE="$(dq_escape "${GENERATE_EGRESS:-}")"
 ENVEOF
+    ) || { rm -f "$_wpe_tmp"; return 1; }
     chmod 600 "$_wpe_tmp" || { rm -f "$_wpe_tmp"; return 1; }
     mv -f "$_wpe_tmp" "$CONFIG_FILE" || { rm -f "$_wpe_tmp"; return 1; }
     chmod 600 "$CONFIG_FILE"
@@ -7375,20 +8620,32 @@ nowhere_repair() {
     return 1
 }
 
-# tls=2 时把源证书复制到 CONFIG_DIR/certs 供低权用户读取（User=nowhere 读不到 /etc/letsencrypt 的私钥）。
+# tls=2 时把源证书原子复制到 CONFIG_DIR/certs 供低权用户读取（User=nowhere 读不到 /etc/letsencrypt 的私钥）。
 # 保持 CRT/KEY_PEM 为原始源路径不变，将副本路径写入 CRT_RUNTIME/KEY_PEM_RUNTIME（供 Portal URL 使用）。
+# v8.8（H2）：先校验 cert/key 匹配，经 mktemp 原子替换，绝不降级到 0600。
 sync_portal_cert_copy() {
     CRT_RUNTIME="${CRT:-}"
     KEY_PEM_RUNTIME="${KEY_PEM:-}"
     [ "${TLS_MODE:-}" = "2" ] || return 0
-    [ -f "$CRT" ] && [ -f "$KEY_PEM" ] || return 1
-    local dest="${CONFIG_DIR}/certs"
+    [ -f "${CRT:-}" ] && [ -f "${KEY_PEM:-}" ] || return 1
+    cert_key_matches "$CRT" "$KEY_PEM" || { warn "$(L '源证书与私钥不匹配，无法同步运行副本')"; return 1; }
+    local dest="${CONFIG_DIR}/certs" tc="" tk=""
     install -d -m 750 -o root -g nowhere "$dest" 2>/dev/null || return 1
     if [ "$CRT" != "$dest/fullchain.pem" ]; then
-        install -m 640 -o root -g nowhere "$CRT" "$dest/fullchain.pem" 2>/dev/null || return 1
+        tc="$(umask 077; mktemp "${dest}/.fullchain.XXXXXX" 2>/dev/null || true)"
+        [ -n "$tc" ] || return 1
+        if ! cp -f "$CRT" "$tc" || ! chown root:nowhere "$tc" 2>/dev/null || ! chmod 640 "$tc" || ! mv -f "$tc" "$dest/fullchain.pem"; then
+            rm -f "$tc"
+            return 1
+        fi
     fi
     if [ "$KEY_PEM" != "$dest/privkey.pem" ]; then
-        install -m 640 -o root -g nowhere "$KEY_PEM" "$dest/privkey.pem" 2>/dev/null || return 1
+        tk="$(umask 077; mktemp "${dest}/.privkey.XXXXXX" 2>/dev/null || true)"
+        [ -n "$tk" ] || return 1
+        if ! cp -f "$KEY_PEM" "$tk" || ! chown root:nowhere "$tk" 2>/dev/null || ! chmod 640 "$tk" || ! mv -f "$tk" "$dest/privkey.pem"; then
+            rm -f "$tk"
+            return 1
+        fi
     fi
     CRT_RUNTIME="$dest/fullchain.pem"
     KEY_PEM_RUNTIME="$dest/privkey.pem"
@@ -7396,22 +8653,52 @@ sync_portal_cert_copy() {
 }
 
 cert_covers_domain() {
-    local crt="$1" domain="${2,,}" sans name wild
+    local crt="$1" domain="${2,,}" sans name wild="" parent
     sans="$(openssl x509 -in "$crt" -noout -ext subjectAltName 2>/dev/null | tr ',' '\n' | sed -n 's/^[[:space:]]*DNS://p' || true)"
-    wild="*.${domain#*.}"
+    parent="${domain#*.}"
+    # 仅允许合法二级及以上通配符（*.example.com），防止 example.com 误匹配非法 *.com
+    if [[ "$domain" == *.*.* ]] && [[ "$parent" == *.* ]]; then
+        wild="*.${parent}"
+    fi
     while IFS= read -r name; do
         [ -n "$name" ] || continue
         name="${name,,}"
-        if [ "$name" = "$domain" ] || [ "$name" = "$wild" ]; then return 0; fi
+        if [ "$name" = "$domain" ] || { [ -n "$wild" ] && [ "$name" = "$wild" ]; }; then return 0; fi
     done <<< "$sans"
     return 1
 }
 
-# cert_key_matches crt key：证书与私钥是否匹配（公钥比对）
+# cert_key_matches crt key：证书与私钥是否匹配（公钥非空且完全一致；-passin pass: 防止加密私钥阻塞，H2）
 cert_key_matches() {
-    local crt="$1" key="$2"
-    openssl x509 -in "$crt" -noout -pubkey 2>/dev/null | \
-        cmp -s - <(openssl pkey -in "$key" -pubout 2>/dev/null)
+    local crt="$1" key="$2" p1="" p2=""
+    [ -f "$crt" ] && [ -f "$key" ] || return 1
+    p1="$(openssl x509 -in "$crt" -noout -pubkey 2>/dev/null || true)"
+    p2="$(openssl pkey -in "$key" -passin pass: -pubout 2>/dev/null || true)"
+    [ -n "$p1" ] && [ "$p1" = "$p2" ]
+}
+
+# 辅助：校验证书 notBefore 不晚于当前时间（防止时钟偏差或未来生效证书）
+_cert_not_before_ok() {
+    local crt="$1" start_str start_s now_s
+    start_str="$(openssl x509 -in "$crt" -noout -startdate 2>/dev/null | cut -d= -f2- || true)"
+    [ -n "$start_str" ] || return 1
+    if command -v python3 >/dev/null 2>&1; then
+        start_s="$(python3 -c 'import datetime, email.utils, sys
+s = sys.argv[1].strip()
+for fmt in ("%b %d %H:%M:%S %Y %Z", "%b %d %H:%M:%S %Y"):
+    try:
+        dt = datetime.datetime.strptime(s, fmt).replace(tzinfo=datetime.timezone.utc)
+        print(int(dt.timestamp())); sys.exit(0)
+    except Exception:
+        pass
+sys.exit(1)' "$start_str" 2>/dev/null || true)"
+    fi
+    if [ -z "${start_s:-}" ]; then
+        start_s="$(date -d "$start_str" +%s 2>/dev/null || true)"
+    fi
+    [[ "$start_s" =~ ^-?[0-9]+$ ]] || return 0
+    now_s="$(date +%s)"
+    [ "$start_s" -le $((now_s + 300)) ]
 }
 
 # cert_covers crt domain [days]：证书覆盖域名（SAN）且剩余有效期 > days 天（默认 0）
@@ -7421,37 +8708,54 @@ cert_covers() {
     cert_covers_domain "$crt" "$domain"
 }
 
-# 证书有效性：文件存在、私钥匹配、SAN/CN 含域名、剩余有效期 > 30 天
+# 证书有效性：文件存在、私钥匹配、notBefore 合法、SAN 含域名、剩余有效期 > 30 天（现代 TLS 必须 SAN，不再接受无 SAN 仅 CN）
 cert_is_valid() {
     local domain="$1" crt="$2" key="$3"
     [ -n "$domain" ] && [ -f "$crt" ] && [ -f "$key" ] || return 1
     cert_key_matches "$crt" "$key" || return 1
-    cert_covers "$crt" "$domain" 30 && return 0
-    # CN 兜底保留在 cert_is_valid 里：SAN 未覆盖时，CN 等于域名且剩余 >30 天仍算有效
-    openssl x509 -in "$crt" -noout -checkend 2592000 >/dev/null 2>&1 || return 1
-    local cn
-    cn="$(openssl x509 -in "$crt" -noout -subject 2>/dev/null | sed -n 's/.*CN *= *\([^,\/]*\).*/\1/p' || true)"
-    [ "${cn,,}" = "${domain,,}" ] && return 0
-    return 1
+    _cert_not_before_ok "$crt" || return 1
+    cert_covers "$crt" "$domain" 30
 }
 
-# 证书剩余有效天数（整数）；取不到返回非 0
+# 证书剩余有效天数（整数；兼容 GNU/BusyBox/Python，负剩余向下取整避免 -1s..-86399s 误报 0 天）；取不到返回非 0
 cert_expiry_days() {
-    local crt="$1" end_str end_s now_s
+    local crt="$1" end_str end_s="" now_s diff
     [ -f "$crt" ] && [ -r "$crt" ] || return 1
     end_str="$(openssl x509 -in "$crt" -noout -enddate 2>/dev/null | cut -d= -f2- || true)"
     [ -n "$end_str" ] || return 1
-    end_s="$(date -d "$end_str" +%s 2>/dev/null)" || return 1
-    [ -n "$end_s" ] || return 1
+    if command -v python3 >/dev/null 2>&1; then
+        end_s="$(python3 -c 'import datetime, sys
+s = sys.argv[1].strip()
+for fmt in ("%b %d %H:%M:%S %Y %Z", "%b %d %H:%M:%S %Y"):
+    try:
+        dt = datetime.datetime.strptime(s, fmt).replace(tzinfo=datetime.timezone.utc)
+        print(int(dt.timestamp())); sys.exit(0)
+    except Exception:
+        pass
+sys.exit(1)' "$end_str" 2>/dev/null || true)"
+    fi
+    if [ -z "$end_s" ]; then
+        end_s="$(date -d "$end_str" +%s 2>/dev/null || true)"
+    fi
+    [[ "$end_s" =~ ^-?[0-9]+$ ]] || return 1
     now_s="$(date +%s)"
-    echo $(( (end_s - now_s) / 86400 ))
+    diff=$((end_s - now_s))
+    if [ "$diff" -lt 0 ]; then
+        echo $(( (diff - 86399) / 86400 ))
+    else
+        echo $(( diff / 86400 ))
+    fi
 }
 
-# 签发后校验：文件存在、未过期、私钥匹配、SAN 含域名
+# 签发后校验：文件存在、未过期、notBefore 合法、私钥匹配、SAN 含域名、可选系统 CA 链检查
 verify_issued_cert() {
     local domain="$1" crt="$2" key="$3" days
     [ -f "$crt" ] && [ -f "$key" ] || { warn "$(L '证书文件未生成：')${crt}"; return 1; }
     openssl x509 -in "$crt" -noout -checkend 0 >/dev/null 2>&1 || { warn "$(L '证书已过期或无法解析')"; return 1; }
+    if ! _cert_not_before_ok "$crt"; then
+        warn "$(L '证书生效时间（notBefore）晚于当前系统时间，请检查系统时钟同步')"
+        return 1
+    fi
     if ! cert_key_matches "$crt" "$key"; then
         warn "$(L '证书与私钥不匹配')"
         return 1
@@ -7461,30 +8765,62 @@ verify_issued_cert() {
         openssl x509 -in "$crt" -noout -ext subjectAltName 2>/dev/null || true
         return 1
     fi
+    if ! openssl verify -untrusted "$crt" "$crt" >/dev/null 2>&1; then
+        warn "$(L '提示：该证书链未通过本机系统 CA 校验（可能是自签/测试 CA 或缺少中间证书，tls=2 客户端可能拒连）')"
+    fi
     days="$(cert_expiry_days "$crt" || echo "?")"
     success "$(L '证书校验通过：')${domain}$(L '，剩余有效期约') ${days} $(L '天')"
     return 0
 }
 
-# HTTP-01 前的 DNS 预检：只告警不中断（DNS 可能正在传播）
+# HTTP-01 前的双栈 DNS 预检（H1）：同时查 A 与 AAAA，优先走权威/公网 DNS（避免 /etc/hosts 误导），
+# 校验 AAAA 悬空/多 A 不一致，本机公网 IP 为空时不静默放行。
 check_domain_dns() {
-    local domain="$1" myip resolved=""
-    myip="$(detect_public_host)"
+    local domain="$1" myips="" res_a="" res_aaaa="" all_res="" ip mip rnorm mnorm matched_any=0 mismatch=""
+    myips="$(detect_public_ips)"
     if command -v dig >/dev/null 2>&1; then
-        resolved="$(dig +short "$domain" A 2>/dev/null | grep -E '^[0-9.]+$' | head -1 || true)"
+        res_a="$(dig +short "$domain" A 2>/dev/null | grep -E '^[0-9.]+$' || true)"
+        res_aaaa="$(dig +short "$domain" AAAA 2>/dev/null | grep -E '^[0-9A-Fa-f:]+$' || true)"
+    elif command -v host >/dev/null 2>&1; then
+        res_a="$(host -t A "$domain" 2>/dev/null | awk '/has address/ {print $NF}' || true)"
+        res_aaaa="$(host -t AAAA "$domain" 2>/dev/null | awk '/has IPv6 address/ {print $NF}' || true)"
     else
-        resolved="$(getent ahosts "$domain" 2>/dev/null | awk '{print $1}' | grep -E '^[0-9.]+$' | head -1 || true)"
+        all_res="$(getent ahosts "$domain" 2>/dev/null | awk '{print $1}' | awk 'NF && !seen[$0]++' || true)"
+        res_a="$(printf '%s\n' "$all_res" | grep -E '^[0-9.]+$' || true)"
+        res_aaaa="$(printf '%s\n' "$all_res" | grep -E ':' || true)"
     fi
-    if [ -z "$resolved" ]; then
-        warn "$(L '域名') ${domain} $(L '当前解析不到任何 A 记录（DNS 未生效或拼写错误），HTTP-01 很可能失败')"
+    all_res="$(printf '%s\n%s\n' "$res_a" "$res_aaaa" | awk 'NF && !seen[$0]++')"
+    if [ -z "$all_res" ]; then
+        warn "$(L '域名') ${domain} $(L '当前解析不到任何 A/AAAA 记录（DNS 未生效或拼写错误），HTTP-01 很可能失败')"
         return 1
     fi
-    if [ -n "$myip" ] && [ "$resolved" != "$myip" ]; then
-        warn "$(L '域名') ${domain} $(L '解析到') ${resolved}$(L '，但本机公网 IP 疑似') ${myip}$(L '：两者不一致时 HTTP-01 会失败')"
+    if [ -z "$myips" ]; then
+        warn "$(L '未能探测到本机公网 IP，无法确认域名') ${domain} ($(printf '%s' "$all_res" | tr '\n' ' ' | sed 's/ $//')) $(L '是否指向本机')"
+        return 1
+    fi
+    while IFS= read -r ip; do
+        [ -n "$ip" ] || continue
+        rnorm="$(_f2b_norm_ip "$ip")"
+        local hit=0
+        while IFS= read -r mip; do
+            [ -n "$mip" ] || continue
+            mnorm="$(_f2b_norm_ip "$mip")"
+            if [ "$rnorm" = "$mnorm" ]; then hit=1; matched_any=1; break; fi
+        done <<< "$myips"
+        if [ "$hit" = "0" ]; then
+            mismatch="${mismatch:+${mismatch} }${ip}"
+        fi
+    done <<< "$all_res"
+    if [ "$matched_any" = "0" ]; then
+        warn "$(L '域名') ${domain} $(L '解析到') $(printf '%s' "$all_res" | tr '\n' ' ' | sed 's/ $//')$(L '，但本机公网 IP 为') $(printf '%s' "$myips" | tr '\n' ' ' | sed 's/ $//')$(L '：两者不一致时 HTTP-01 会失败')"
         warn "$(L '若刚修改 DNS，请确认已传播：dig +short') ${domain}$(L '（或等待 10-30 分钟后重试）')"
         return 1
     fi
-    success "$(L 'DNS 预检通过：')${domain} -> ${resolved}"
+    if [ -n "$mismatch" ]; then
+        warn "$(L '域名') ${domain} $(L '存在指向其他地址的 A/AAAA 记录（如残留旧 AAAA 或多 A 记录）：')${mismatch}$(L ' — ACME CA 优先访问 IPv6，可能导致 HTTP-01 验证失败')"
+        return 1
+    fi
+    success "$(L 'DNS 预检通过：')${domain} -> $(printf '%s' "$all_res" | tr '\n' ' ' | sed 's/ $//')"
     return 0
 }
 
@@ -7530,22 +8866,43 @@ verify_release_checksum() {
     return 0
 }
 
-# certbot 续期 cron 兜底（Nowhere 与 Xray 共用）：规范为 0 3,15 * * * certbot renew --quiet，
-# deploy hook 由 renewal-hooks/deploy 自动跑，不再写进 cron 行。
-# 清理时：deploy hook 文件在位时可删全部 certbot renew 行（含旧 deploy-hook 行）；
-# 否则只删无 deploy-hook 的 plain 行，保留 Portal 的 deploy-hook cron 行（v10 保护，不回归）。
+# 清理 Nowhere 专属续期钩子（切换至 tls=1 / acme.sh / Egress 或卸载时调用，防残留旧 hook 误停/误启服务，H2）
+cleanup_nowhere_cert_hooks() {
+    local mode="${1:-all}"
+    case "$mode" in
+        all|certbot)
+            rm -f /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh \
+                  /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh \
+                  /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh \
+                  /run/nowhere-stopped-by-certbot \
+                  /run/nowhere-certbot-renewing
+            ;;
+    esac
+    case "$mode" in
+        all|acmesh)
+            rm -f "${CONFIG_DIR}/cert-sync.sh"
+            ;;
+    esac
+    return 0
+}
+
+# certbot 续期 cron 兜底（Nowhere 与 Xray 共用）：写入完整 certbot 二进制路径，兼容最小 cron PATH（H2）
 certbot_renewal_cron_ensure() {
     command -v crontab >/dev/null 2>&1 || return 1
+    local cb_bin
+    cb_bin="$(command -v certbot 2>/dev/null || echo /usr/bin/certbot)"
     if [ -x /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh ]; then
-        (crontab -l 2>/dev/null | grep -v 'certbot renew' || true; echo '0 3,15 * * * certbot renew --quiet') | crontab -
+        (crontab -l 2>/dev/null | grep -v 'certbot renew' || true; echo "0 3,15 * * * ${cb_bin} renew --quiet") | crontab -
     else
-        (crontab -l 2>/dev/null | grep -v 'certbot renew --quiet$' || true; echo '0 3,15 * * * certbot renew --quiet') | crontab -
+        (crontab -l 2>/dev/null | grep -v 'certbot renew --quiet$' || true; echo "0 3,15 * * * ${cb_bin} renew --quiet") | crontab -
     fi
 }
 
 # obtain_portal_cert：cert_is_valid 复用检查 → 按 CERT_METHOD 分派签发 → 统一 verify_issued_cert + 续期注册
-# 调用前须设好 DOMAIN/EMAIL/CERT_METHOD/CRT/KEY_PEM（DNS-01 通用还需 DNS_API）；失败时 error 退出
+# v8.8（H1/H3/H5/H6）：支持双栈 HTTP-01（不绑死 0.0.0.0）、固定 --cert-name、acme.sh exit 2 + --ecc + --home、
+# 复用时对齐续期方式/reloadcmd/80 端口放行、HTTP-01 失败自动拉回被停的 nowhere 并写入续期哨兵避开看门狗。
 obtain_portal_cert() {
+    local need_issue=1 reuse_auth="" ecc_flag=""
     if [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
         if [ ! -x "${ACME_HOME}/acme.sh" ]; then
             info "$(L '安装 acme.sh...')"
@@ -7555,6 +8912,7 @@ obtain_portal_cert() {
             fi
         fi
         [ -x "${ACME_HOME}/acme.sh" ] || { warn "$(L 'acme.sh 安装后仍找不到可执行文件（')${ACME_HOME}$(L '/acme.sh）')"; return 1; }
+        # shellcheck disable=SC1091
         . "${ACME_HOME}/acme.sh.env" 2>/dev/null || true
     fi
     if [ "$CERT_METHOD" = "cloudflare-dns" ]; then
@@ -7566,38 +8924,82 @@ obtain_portal_cert() {
         fi
     fi
     if cert_is_valid "$DOMAIN" "$CRT" "$KEY_PEM"; then
-        info "$(L '检测到有效证书（剩余') $(cert_expiry_days "$CRT") $(L '天，域名匹配），跳过申请')"
-        if [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
+        need_issue=0
+        # H5：若切换了 certbot 验证方式（HTTP-01 ↔ Cloudflare DNS-01），检查 renewal/*.conf 的 authenticator 是否一致
+        if [ "$CERT_METHOD" = "letsencrypt-http" ] || [ "$CERT_METHOD" = "cloudflare-dns" ]; then
+            local rconf="/etc/letsencrypt/renewal/${DOMAIN}.conf"
+            if [ -f "$rconf" ]; then
+                reuse_auth="$(awk -F= '/^[[:space:]]*authenticator[[:space:]]*=/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "$rconf" 2>/dev/null || true)"
+                if [ "$CERT_METHOD" = "cloudflare-dns" ] && [ -n "$reuse_auth" ] && [ "$reuse_auth" != "dns-cloudflare" ]; then
+                    info "$(L '现有证书续期方式为') ${reuse_auth}$(L '，将重新签发以切换为 dns-cloudflare 续期...')"
+                    need_issue=1
+                elif [ "$CERT_METHOD" = "letsencrypt-http" ] && [ -n "$reuse_auth" ] && [ "$reuse_auth" != "standalone" ]; then
+                    info "$(L '现有证书续期方式为') ${reuse_auth}$(L '，将重新签发以切换为 HTTP-01 standalone 续期...')"
+                    need_issue=1
+                fi
+            fi
+        fi
+    fi
+
+    if [ "$need_issue" = "0" ]; then
+        info "$(L '检测到有效证书（剩余') $(cert_expiry_days "$CRT") $(L '天，域名匹配），跳过重新签发')"
+        if [ "$CERT_METHOD" = "letsencrypt-http" ]; then
+            ufw allow 80/tcp >/dev/null 2>&1 || true
+        elif [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
             install_nowhere_cert_sync_script
+            [ -d "${ACME_HOME}/${DOMAIN}_ecc" ] && ecc_flag="--ecc"
+            "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --install-cert -d "${DOMAIN}" ${ecc_flag:+$ecc_flag} \
+                --key-file "${KEY_PEM}" \
+                --fullchain-file "${CRT}" \
+                --reloadcmd "${CONFIG_DIR}/cert-sync.sh" >/dev/null 2>&1 || true
         fi
     elif [ "$CERT_METHOD" = "letsencrypt-http" ]; then
+        local stopped_nw=0
         if has_tcp && [ "$(tcp_port)" = "80" ]; then
             warn "$(L 'HTTP-01 与 80 端口监听冲突：续期时 certbot 需独占 80 端口，服务将无法同时监听 80')"
         fi
         if tcp_listening 80; then
-            warn "$(L '80 端口已被其他进程占用，HTTP-01 签发前请先停掉该服务或改用 DNS-01')"
-            systemctl stop nowhere 2>/dev/null || true
-            if tcp_listening 80; then warn "$(L '80 端口仍被占用，证书签发已中止')"; return 1; fi
+            if ! tcp_port_conflict 80 nowhere; then
+                warn "$(L '80 端口当前由 Nowhere 占用，签发期间将临时暂停 Nowhere 并在完成后恢复')"
+                touch /run/nowhere-certbot-renewing 2>/dev/null || true
+                if systemctl stop nowhere 2>/dev/null; then stopped_nw=1; fi
+            else
+                warn "$(L '80 端口已被其他进程占用（如 Nginx / Caddy / Apache），HTTP-01 签发前请先释放 80 端口或改用 DNS-01')"
+                return 1
+            fi
+            if tcp_listening 80; then
+                rm -f /run/nowhere-certbot-renewing
+                if [ "$stopped_nw" = "1" ]; then systemctl start nowhere 2>/dev/null || true; fi
+                warn "$(L '80 端口仍被占用，证书签发已中止')"
+                return 1
+            fi
         fi
-        info "$(L '申请证书中（HTTP-01，需 80 端口）...')"
-        ufw allow 80/tcp 2>/dev/null || true
+        touch /run/nowhere-certbot-renewing 2>/dev/null || true
+        info "$(L '申请证书中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...')"
+        ufw allow 80/tcp >/dev/null 2>&1 || true
         if ! certbot certonly \
             --standalone \
+            --cert-name "${DOMAIN}" \
             --preferred-challenges http \
             --non-interactive \
             --agree-tos \
             --email "${EMAIL}" \
             -d "${DOMAIN}" \
-            --http-01-port 80 --http-01-address 0.0.0.0; then
+            --http-01-port 80; then
+            rm -f /run/nowhere-certbot-renewing
+            if [ "$stopped_nw" = "1" ]; then systemctl start nowhere 2>/dev/null || true; fi
             warn "$(L '证书申请失败，请检查：1')) $(L '域名是否正确 2')) $(L '80 端口是否对外开放 3')) $(L '域名是否已指向本 VPS（见上方 DNS 预检结果）')"
             return 1
         fi
+        rm -f /run/nowhere-certbot-renewing
+        if [ "$stopped_nw" = "1" ]; then systemctl start nowhere 2>/dev/null || true; fi
         verify_issued_cert "$DOMAIN" "$CRT" "$KEY_PEM" || { warn "$(L '证书签发后校验未通过，请看上方告警')"; return 1; }
         success "$(L '证书申请成功')"
     elif [ "$CERT_METHOD" = "cloudflare-dns" ]; then
         info "$(L '申请证书中（Cloudflare DNS-01，约需 30-60 秒）...')"
         if ! certbot certonly \
             --dns-cloudflare \
+            --cert-name "${DOMAIN}" \
             --dns-cloudflare-credentials /etc/cloudflare/credentials.ini \
             --non-interactive \
             --agree-tos \
@@ -7611,13 +9013,17 @@ obtain_portal_cert() {
         success "$(L '证书申请成功')"
     elif [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
         info "$(L '申请证书中（DNS-01:') ${DNS_API}$(L '；不加 --force，避免重复签发触发 LE 频率限制）...')"
-        if ! "${ACME_HOME}/acme.sh" --issue --server letsencrypt -d "${DOMAIN}" --dns "${DNS_API}"; then
+        local acme_rc=0
+        "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --issue --server letsencrypt -d "${DOMAIN}" --dns "${DNS_API}" || acme_rc=$?
+        # H3：acme.sh 退出码 2 表示证书尚未到期无需重复签发，视为成功并继续执行 --install-cert
+        if [ "$acme_rc" -ne 0 ] && [ "$acme_rc" -ne 2 ]; then
             warn "$(L '证书签发失败：请检查 DNS API 凭证是否正确、域名 DNS 是否由所选服务商托管')"
             return 1
         fi
+        [ -d "${ACME_HOME}/${DOMAIN}_ecc" ] && ecc_flag="--ecc"
         install -d -m 700 "$(dirname "$CRT")"
         install_nowhere_cert_sync_script
-        if ! "${ACME_HOME}/acme.sh" --install-cert -d "${DOMAIN}" \
+        if ! "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --install-cert -d "${DOMAIN}" ${ecc_flag:+$ecc_flag} \
             --key-file "${KEY_PEM}" \
             --fullchain-file "${CRT}" \
             --reloadcmd "${CONFIG_DIR}/cert-sync.sh"; then
@@ -7631,75 +9037,129 @@ obtain_portal_cert() {
         return 1
     fi
     case "$CERT_METHOD" in
-        letsencrypt-dns) setup_acmesh_renewal ;;
-        *) setup_certbot_renewal ;;
+        letsencrypt-dns)
+            cleanup_nowhere_cert_hooks certbot
+            setup_acmesh_renewal
+            ;;
+        *)
+            cleanup_nowhere_cert_hooks acmesh
+            setup_certbot_renewal
+            ;;
     esac
     return 0
 }
-# certbot 续期链路：deploy hook + 确保 timer 生效（缺失时 cron 兜底）+ 可选 dry-run 演练
+
+# certbot 续期链路：作用域过滤的 deploy hook（原子校验同步、无 0600 降级）+ 哨兵 pre/post hook + timer/cron + dry-run（H2/H6/H14）
 setup_certbot_renewal() {
+    local expected_lineage="${CRT%/*}"
     mkdir -p /etc/letsencrypt/renewal-hooks/deploy
     cat > /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh << HOOKEOF
 #!/bin/bash
-# Renewal hook: re-sync the service-readable cert copies (root:nowhere 640 so both root and nowhere can read), then restart
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# Renewal hook: only act for Portal tls=2 matching RENEWED_LINEAGE; atomically verify & sync 0640 copy, never fall back to 0600
+_env="${CONFIG_DIR}/nowhere.env"
+[ -f "\$_env" ] && [ ! -L "\$_env" ] || exit 0
+if [ -f "${ROLE_FILE}" ] && [ "\$(tr -d ' \r\n' < "${ROLE_FILE}" 2>/dev/null || true)" != "portal" ]; then exit 0; fi
+_tls="\$(awk -F= '/^TLS_MODE_VALUE=/{v=\$2; gsub(/^"|"\$/,"",v); print v; exit}' "\$_env" 2>/dev/null || true)"
+[ "\$_tls" = "2" ] || exit 0
+if [ -n "\${RENEWED_LINEAGE:-}" ] && [ "\${RENEWED_LINEAGE%/}" != "${expected_lineage%/}" ]; then
+    exit 0
+fi
 sync_ok=1
 if [ -d "${CONFIG_DIR}/certs" ] && [ -f "${CRT}" ] && [ -f "${KEY_PEM}" ] && [ "${CRT}" != "${CONFIG_DIR}/certs/fullchain.pem" ]; then
-    install -m 640 -o root -g nowhere "${CRT}" "${CONFIG_DIR}/certs/fullchain.pem" 2>/dev/null \
-        || install -m 600 "${CRT}" "${CONFIG_DIR}/certs/fullchain.pem" 2>/dev/null || sync_ok=0
-    install -m 640 -o root -g nowhere "${KEY_PEM}" "${CONFIG_DIR}/certs/privkey.pem" 2>/dev/null \
-        || install -m 600 "${KEY_PEM}" "${CONFIG_DIR}/certs/privkey.pem" 2>/dev/null || sync_ok=0
+    _p1="\$(openssl x509 -in "${CRT}" -noout -pubkey 2>/dev/null || true)"
+    _p2="\$(openssl pkey -in "${KEY_PEM}" -passin pass: -pubout 2>/dev/null || true)"
+    if [ -z "\$_p1" ] || [ "\$_p1" != "\$_p2" ]; then
+        sync_ok=0
+    else
+        _grp="root"
+        if getent group nowhere >/dev/null 2>&1; then _grp="nowhere"; fi
+        _tc="\$(umask 077; mktemp "${CONFIG_DIR}/certs/.fullchain.XXXXXX" 2>/dev/null || true)"
+        _tk="\$(umask 077; mktemp "${CONFIG_DIR}/certs/.privkey.XXXXXX" 2>/dev/null || true)"
+        if [ -n "\$_tc" ] && [ -n "\$_tk" ] \
+            && cp -f "${CRT}" "\$_tc" && cp -f "${KEY_PEM}" "\$_tk" \
+            && chown "root:\$_grp" "\$_tc" "\$_tk" && chmod 640 "\$_tc" "\$_tk" \
+            && mv -f "\$_tc" "${CONFIG_DIR}/certs/fullchain.pem" \
+            && mv -f "\$_tk" "${CONFIG_DIR}/certs/privkey.pem"; then
+            sync_ok=1
+        else
+            rm -f "\${_tc:-}" "\${_tk:-}" 2>/dev/null || true
+            sync_ok=0
+        fi
+    fi
 fi
 if [ "\$sync_ok" = "1" ]; then
     systemctl restart nowhere
 else
     echo "nowhere cert copy failed, skip restart to avoid starting with a bad cert" >&2
     logger -t nowhere-renewal "cert copy failed, skipped nowhere restart" 2>/dev/null || true
+    exit 1
 fi
 HOOKEOF
-    chmod +x /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh
-    # pre/post hook：仅 HTTP-01 且 nowhere 实际占用 80 端口时才停机，避免 DNS-01 或 443 端口场景无故断流
+    chmod 755 /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh
+    # pre/post hook：仅 HTTP-01 时安装；写入 /run/nowhere-certbot-renewing 哨兵避开看门狗（H6），兼容 hidepid=2
     if [ "$CERT_METHOD" = "letsencrypt-http" ]; then
         mkdir -p /etc/letsencrypt/renewal-hooks/pre /etc/letsencrypt/renewal-hooks/post
-        cat > /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh << 'HOOKEOF'
+        cat > /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh << HOOKEOF
 #!/bin/bash
-if ss -tlnp 2>/dev/null | awk 'NR>1 && /"nowhere"/{n=split($4,a,":"); if(a[n]=="80") f=1} END{exit !f}'; then
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+touch /run/nowhere-certbot-renewing 2>/dev/null || true
+_nw_on_80=0
+if ss -tlnp 2>/dev/null | awk 'NR>1 && /"nowhere"/{n=split(\$4,a,":"); if(a[n]=="80") f=1} END{exit !f}'; then
+    _nw_on_80=1
+elif [ -f "${CONFIG_FILE}" ] && systemctl is-active --quiet nowhere 2>/dev/null; then
+    _pm="\$(awk -F= '/^PORT_MODE_VALUE=/{gsub(/"/,"",\$2); print \$2; exit}' "${CONFIG_FILE}" 2>/dev/null || true)"
+    _pt="\$(awk -F= '/^PORT_VALUE=/{gsub(/"/,"",\$2); print \$2; exit}' "${CONFIG_FILE}" 2>/dev/null || true)"
+    _tp="\$(awk -F= '/^TCP_PORT_VALUE=/{gsub(/"/,"",\$2); print \$2; exit}' "${CONFIG_FILE}" 2>/dev/null || true)"
+    if { [ "\$_pm" = "split" ] && [ "\$_tp" = "80" ]; } || { [ "\$_pm" != "split" ] && [ "\$_pt" = "80" ]; }; then
+        _nw_on_80=1
+    fi
+fi
+if [ "\$_nw_on_80" = "1" ]; then
     systemctl stop nowhere 2>/dev/null && touch /run/nowhere-stopped-by-certbot
 fi
 HOOKEOF
         cat > /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh << 'HOOKEOF'
 #!/bin/bash
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 if [ -f /run/nowhere-stopped-by-certbot ]; then
     rm -f /run/nowhere-stopped-by-certbot
     systemctl start nowhere 2>/dev/null || true
 fi
+rm -f /run/nowhere-certbot-renewing
 HOOKEOF
-        chmod +x /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh
+        chmod 755 /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh
     else
-        rm -f /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh /run/nowhere-stopped-by-certbot
+        rm -f /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh \
+              /run/nowhere-stopped-by-certbot /run/nowhere-certbot-renewing
     fi
     info "$(L '已安装续期 hook：证书更新后自动 restart nowhere')"
 
-    if systemctl list-unit-files certbot.timer 2>/dev/null | awk '/^certbot\.timer/{f=1} END{exit !f}'; then
-        systemctl enable --now certbot.timer 2>/dev/null || warn "$(L 'certbot.timer 启用失败，请手动执行：systemctl enable --now certbot.timer')"
+    local timer_ok=0
+    if _systemd_available && systemctl list-unit-files certbot.timer 2>/dev/null | awk '/^certbot\.timer/{f=1} END{exit !f}'; then
+        systemctl enable --now certbot.timer 2>/dev/null || warn "$(L 'certbot.timer 启用失败，将尝试 cron 兜底')"
         if systemctl is-active --quiet certbot.timer 2>/dev/null; then
             success "$(L '自动续期已就绪：certbot.timer 运行中（每天两次检查续期）')"
-        else
-            warn "$(L 'certbot.timer 未在运行，自动续期可能不工作，请手动检查')"
+            timer_ok=1
         fi
-    else
-        warn "$(L '未找到 certbot.timer，改用 cron 兜底（每天 3:00 / 15:00 检查续期）')"
+    fi
+    if [ "$timer_ok" = "0" ]; then
+        warn "$(L 'certbot.timer 未在运行或不可用，改用 cron 兜底（每天 3:00 / 15:00 检查续期）')"
         if certbot_renewal_cron_ensure; then
             success "$(L 'cron 续期任务已写入')"
         else
-            warn "$(L 'certbot.timer 未在运行，自动续期可能不工作，请手动检查')"
+            warn "$(L 'certbot.timer 与 cron 均未就绪，自动续期可能不工作，请手动检查')"
         fi
     fi
 
     echo ""
-    read -rp "$(L '是否立即做一次续期演练（certbot renew --dry-run，不消耗 LE 配额）？')[Y/n]: " DRYRUN || { [ -n "$DRYRUN" ] || return 1; }
-    if [[ ! "${DRYRUN:-y}" =~ ^[Nn]$ ]]; then
+    if confirm "$(L '是否立即做一次续期演练（certbot renew --dry-run，不消耗 LE 配额）？')" y; then
         info "$(L '演练中（约需 30-90 秒）...')"
-        if certbot renew --dry-run 2>&1 | tail -5; then
+        local dry_out="" dry_rc=0
+        dry_out="$(certbot renew --dry-run --cert-name "${DOMAIN}" 2>&1)" || dry_rc=$?
+        printf '%s\n' "$dry_out" | tail -20
+        if [ "$dry_rc" -eq 0 ]; then
             success "$(L '续期演练通过，自动续期链路可信')"
         else
             warn "$(L '续期演练未通过：请根据上方报错排查（如 80 端口被占、DNS 凭证失效），否则证书到期后服务会中断')"
@@ -7709,8 +9169,12 @@ HOOKEOF
     fi
 }
 
-# acme.sh 续期链路：确认其自带的 cron 定时任务已就绪
+# acme.sh 续期链路：确认并自动补装其自带的 cron 定时任务（H3）
 setup_acmesh_renewal() {
+    if ! crontab -l 2>/dev/null | awk '/acme\.sh.*--cron/{f=1} END{exit !f}'; then
+        info "$(L '未检测到 acme.sh 续期 cron 任务，正在自动安装...')"
+        "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --install-cronjob >/dev/null 2>&1 || true
+    fi
     if crontab -l 2>/dev/null | awk '/acme\.sh.*--cron/{f=1} END{exit !f}'; then
         success "$(L '自动续期已就绪：acme.sh 的 cron 定时任务存在（每天检查，到期自动续签并执行 --reloadcmd 重启 nowhere）')"
     else
@@ -7718,7 +9182,7 @@ setup_acmesh_renewal() {
         warn "$(L '可手动补加：')(crontab -l 2>/dev/null; echo '0 0 * * * \"${ACME_HOME}/acme.sh\" --cron --home \"${ACME_HOME}\"') | crontab -"
     fi
     info "$(L '当前该域名的证书状态：')"
-    "${ACME_HOME}/acme.sh" --list 2>/dev/null | grep -E "Main_Domain|${DOMAIN}" || true
+    "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --list 2>/dev/null | grep -E "Main_Domain|${DOMAIN}" || true
 }
 
 # 主菜单时间 + 公网 IP：同一进程内只探测一次，避免每次刷新菜单都等网络
@@ -7898,16 +9362,22 @@ script_menu() {
 # check_port_occupied_by_other PROTO PORT [EXCLUDE_PROC，默认 nowhere]
 # v8.6（BUG-01）：修复 awk -v own="\"${own}\""（旧版 "\""own"\"" 被 bash 拼成了字面量 "own"，永远不排除自身进程）
 check_port_occupied_by_other() {
-    local proto="$1" port="$2" own="${3:-nowhere}" flag="-tlnp"
+    local proto="$1" port="$2" own="${3:-nowhere}" flag="-tlnp" out=""
     command -v ss >/dev/null 2>&1 || return 0
     [ "$proto" = "udp" ] && flag="-ulnp"
-    ss "$flag" 2>/dev/null | awk -v p="$port" -v own="\"${own}\"" '
+    out="$(ss "$flag" 2>/dev/null | awk -v p="$port" -v own="\"${own}\"" '
         NR == 1 { next }
         own != "\"__none__\"" && index($0, own) > 0 { next }
         {
             n = split($4, a, ":")
             if (a[n] == p) print $0
-        }'
+        }' || true)"
+    # hidepid=2 隐藏进程名时，若全部输出无 users:( 且自有进程存活则不误报自冲突
+    if [ -n "$out" ] && [[ "$out" != *"users:("* ]] && [ "$own" != "__none__" ] && pgrep -x "$own" >/dev/null 2>&1; then
+        return 0
+    fi
+    [ -n "$out" ] && printf '%s\n' "$out"
+    return 0
 }
 
 # ── Nowhere Portal 安装草稿（断点续装）与模块化向导 ─────────────
@@ -7961,7 +9431,8 @@ DRAFTEOF
 }
 
 load_install_draft() {
-    [ -f "$INSTALL_DRAFT_FILE" ] || return 1
+    [ -f "$INSTALL_DRAFT_FILE" ] && [ ! -L "$INSTALL_DRAFT_FILE" ] || return 1
+    nowhere_env_safe "$INSTALL_DRAFT_FILE" || { warn "$(L '安装草稿文件安全校验未通过，已忽略')"; return 1; }
     # shellcheck disable=SC1090
     source "$INSTALL_DRAFT_FILE" 2>/dev/null || return 1
     sanitize_nowhere_params
@@ -8005,8 +9476,7 @@ _nw_prompt_cert_and_net() {
             DOMAIN=$(echo "$DOMAIN" | tr -d ' \r\n')
             DOMAIN="${DOMAIN,,}"
             [[ -z "$DOMAIN" ]] && { echo -e "${RED}$(L '域名不能为空')${NC}"; continue; }
-            [[ "$DOMAIN" != *.* ]] && { echo -e "${RED}$(L '域名格式不正确')${NC}"; continue; }
-            [[ ! "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && { echo -e "${RED}$(L '域名只能包含字母、数字、点和连字符')${NC}"; continue; }
+            is_valid_domain "$DOMAIN" || { echo -e "${RED}$(L '域名格式不正确')${NC}"; continue; }
             break
         done
         PUBLIC_HOST="$DOMAIN"
@@ -8040,7 +9510,7 @@ _nw_prompt_cert_and_net() {
             CF_KEY=""
         else
             prompt_cloudflare_creds || return 1
-            write_cloudflare_creds
+            # 延后至第 6 步签发证书时落盘，避免用户在确认页取消时覆盖原有凭证
         fi
     elif [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
         while true; do
@@ -8051,11 +9521,17 @@ _nw_prompt_cert_and_net() {
             DNS_PROVIDER=${DNS_PROVIDER:-1}
             case $DNS_PROVIDER in
                 1)
-                    read -rp "Cloudflare Email: " CF_EMAIL || { [ -n "$CF_EMAIL" ] || return 1; }
-                    read -rsp "$(L 'Cloudflare API Key（输入不回显）:') " CF_KEY || { [ -n "$CF_KEY" ] || return 1; }; echo
-                    if [ -z "$CF_EMAIL" ] || [ -z "$CF_KEY" ]; then warn "$(L 'Cloudflare 凭证不能为空')"; continue; fi
-                    export CF_Email="${CF_EMAIL}" CF_Key="${CF_KEY}"
-                    DNS_API="dns_cf"; break ;;
+                    if prompt_cloudflare_creds; then
+                        if [ "${CF_AUTH_TYPE:-2}" = "2" ]; then
+                            export CF_Token="${CF_KEY}"
+                            unset CF_Email CF_Key 2>/dev/null || true
+                        else
+                            export CF_Email="${CF_EMAIL}" CF_Key="${CF_KEY}"
+                            unset CF_Token 2>/dev/null || true
+                        fi
+                        DNS_API="dns_cf"; break
+                    fi
+                    continue ;;
                 2)
                     read -rp "DNSPod ID: " DNSPOD_ID || { [ -n "$DNSPOD_ID" ] || return 1; }
                     read -rsp "$(L 'DNSPod Token（输入不回显）:') " DNSPOD_TOKEN || { [ -n "$DNSPOD_TOKEN" ] || return 1; }; echo
@@ -8339,11 +9815,11 @@ _nw_print_install_summary() {
     echo -e "  $(L '邮箱          :') ${GREEN}${EMAIL:-$(L '（自签模式不需要）')}${NC}"
     echo -e "  $(L '证书方式      :') ${GREEN}${CERT_METHOD}${NC}"
     echo -e "  $(L '端口模式      :') ${GREEN}${PORT_MODE}$(L '（TCP') $(tcp_port) / UDP $(udp_port)$(L '）')${NC}"
-    echo -e "  $(L '监听地址      :') ${GREEN}$([ -z "$LISTEN_HOST" ] && echo "*（通配）" || echo "$LISTEN_HOST")${NC}"
+    echo -e "  $(L '监听地址      :') ${GREEN}$([ -z "$LISTEN_HOST" ] && printf '%s' "*$(L '（通配）')" || printf '%s' "$LISTEN_HOST")${NC}"
     echo -e "  $(L '传输模式      :') ${GREEN}${NET}${NC}"
     echo -e "  $(L 'Portal 端点   :') ${GREEN}$(build_portal_endpoint)${NC}"
     echo -e "  $(L '共享密钥      :') ${GREEN}$(mask_secret "$SHARED_KEY")$(L '（32 位十六进制）')${NC}"
-    echo -e "  $(L 'Morph 乱形    :') ${GREEN}$([ "$MORPH" = "1" ] && echo "开启 morph=1（默认）" || echo "关闭 morph=0")${NC}"
+    echo -e "  $(L 'Morph 乱形    :') ${GREEN}$([ "$MORPH" = "1" ] && L '开启 morph=1（默认）' || L '关闭 morph=0')${NC}"
     [ "$MORPH" = "1" ] && echo -e "  $(L 'Prelude 策略  :') ${GREEN}${MORPH_TCP_PRELUDE}$(L '（写入生成的 Vector / Egress 启动命令，Portal 自身不使用）')${NC}"
     echo -e "  $(L '握手超时      :') ${GREEN}$([ "${HANDSHAKE_TIMEOUT:-auto}" = "auto" ] && echo "auto ($(L '按密钥派生 3–30s'))" || echo "${HANDSHAKE_TIMEOUT}")${NC}"
     echo -e "  $(L 'Portal 出口   :') ${GREEN}${OUT_TYPE}$([ "$OUT_TYPE" = "socks" ] && echo " ($(display_socks "$SOCKS"))")${NC}"
@@ -8372,10 +9848,12 @@ do_install() {
     maint_lock_manual || return
     local OLD_NW_PORTS="" resumed=0
     OLD_NW_PORTS="$(nowhere_ports 2>/dev/null || true)"
+    if [ "${_ADAM_LANG_ENV_SET:-0}" != "1" ] && [ "${ADAM_NON_INTERACTIVE:-0}" != "1" ] && [ ! -f "$LANG_FILE" ]; then
+        ask_lang_first_time || true
+    fi
     if [ "$(current_role)" = "egress" ]; then
         warn "$(L '本机当前是 Egress 角色：继续安装会把 nowhere.service 换成 Portal')"
-        read -rp "$(L '确认继续') [y/N]: " ROLE_CONFIRM || { [ -n "$ROLE_CONFIRM" ] || return 1; }
-        [[ ! "$ROLE_CONFIRM" =~ ^[Yy]$ ]] && { info "$(L '已取消')"; return; }
+        if ! confirm "$(L '确认继续')" n dangerous; then info "$(L '已取消')"; return; fi
     fi
     ensure_prereqs
     preflight_install_check "Nowhere Portal" "$BIN_PATH" "$CONFIG_DIR" || return 1
@@ -8403,12 +9881,14 @@ do_install() {
     fi
 
     if [ "$resumed" != "1" ]; then
-        step "$(L '第 0 步：选择语言')"
-        divider
-        echo "  1) 中文 (zh)"
-        echo "  2) English (en)"
-        read -rp "$(L '选择') [1/2, $(L '默认') ${ADAM_LANG}]: " _inst_lang || { [ -n "$_inst_lang" ] || return 1; }
-        case "$_inst_lang" in 2) set_lang en ;; 1) set_lang zh ;; *) : ;; esac
+        if [ "${_ADAM_LANG_ENV_SET:-0}" != "1" ] && [ "${ADAM_NON_INTERACTIVE:-0}" != "1" ]; then
+            step "Step 0 / $(L '第 0 步：选择语言') (Language)"
+            divider
+            echo "  1) 中文 (zh)"
+            echo "  2) English (en)"
+            read -rp "Select / $(L '选择') [1/2, default ${ADAM_LANG}]: " _inst_lang || { [ -n "$_inst_lang" ] || return 1; }
+            case "$_inst_lang" in 2|en|EN) set_lang en ;; 1|zh|ZH) set_lang zh ;; *) : ;; esac
+        fi
 
         _nw_prompt_cert_and_net || return 1
         _nw_prompt_listen || return 1
@@ -8423,6 +9903,7 @@ do_install() {
     # 交互式确认 + 局部修改循环：任何一项填错都可就地修改，无需从头开始
     local CONFIRM=""
     while true; do
+        [ "$OUT_TYPE" != "egress" ] && GENERATE_EGRESS="0"
         _nw_print_install_summary
         echo -e "${BOLD}$(L '操作选项：')${NC}"
         echo "  y) $(L '确认并开始安装')"
@@ -8468,15 +9949,18 @@ do_install() {
 
     step "$(L '第 5 步：安装系统依赖')"
     divider
-    apt_install curl wget tar socat openssl python3 qrencode iproute2 ca-certificates
+    apt_install curl wget tar socat openssl python3 iproute2 ca-certificates
+    apt_install qrencode || true
     if fw_conflict_detected; then
         warn "$(L '检测到 firewalld 或 cnblock 防火墙链已在运行，跳过 ufw 安装（避免两套防火墙混用）；端口放行请用现有防火墙管理')"
     else
-        apt_install ufw
+        apt_install ufw || true
     fi
     if [ "$TLS_MODE" = "2" ]; then
-        apt_install certbot
-        [ "$CERT_METHOD" = "cloudflare-dns" ] && apt_install python3-certbot-dns-cloudflare
+        if [ "$CERT_METHOD" != "letsencrypt-dns" ]; then
+            apt_install certbot
+            [ "$CERT_METHOD" = "cloudflare-dns" ] && apt_install python3-certbot-dns-cloudflare
+        fi
     fi
     success "$(L '依赖安装完成')"
 
@@ -8485,6 +9969,13 @@ do_install() {
         ensure_ipv4_preference
         step "$(L '第 6 步：申请 TLS 证书')"
         divider
+        # 草稿续装 letsencrypt-dns 时补采集内存中的 DNS API 凭证（草稿不落盘存密钥）
+        if [ "$resumed" = "1" ] && [ "$CERT_METHOD" = "letsencrypt-dns" ] \
+            && [ -z "${CF_Token:-}" ] && [ -z "${CF_Key:-}" ] && [ -z "${DP_Key:-}" ] && [ -z "${Ali_Key:-}" ] \
+            && ! cert_is_valid "$DOMAIN" "${CONFIG_DIR}/certs/${DOMAIN}/fullchain.pem" "${CONFIG_DIR}/certs/${DOMAIN}/privkey.pem"; then
+            info "$(L '草稿续装需要重新输入 DNS-01 API 凭证（草稿不保存明文密钥）：')"
+            _nw_prompt_cert_and_net || return 1
+        fi
         while [ "$TLS_MODE" = "2" ]; do
             if [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
                 CRT="${CONFIG_DIR}/certs/${DOMAIN}/fullchain.pem"
@@ -8521,7 +10012,7 @@ do_install() {
                     ;;
                 3)
                     _nw_prompt_cert_and_net || true
-                    if [ "$TLS_MODE" = "2" ]; then
+                    if [ "$TLS_MODE" = "2" ] && [ "$CERT_METHOD" != "letsencrypt-dns" ]; then
                         apt_install certbot || true
                         [ "$CERT_METHOD" = "cloudflare-dns" ] && apt_install python3-certbot-dns-cloudflare || true
                     fi
@@ -8535,17 +10026,24 @@ do_install() {
             esac
         done
     fi
+    if [ "$TLS_MODE" = "1" ]; then
+        CRT=""; KEY_PEM=""; CRT_RUNTIME=""; KEY_PEM_RUNTIME=""
+        cleanup_nowhere_cert_hooks all
+    else
+        rm -f "$TLS_PIN_FILE"
+    fi
 
-    # 第 7 步：二进制下载支持重试，不因网络抖动丢弃全部配置
+    # 第 7 步：二进制下载支持重试，不因网络抖动丢弃全部配置（H14：retry 限频防止 ASSUME_YES 死循环）
     step "$(L '第 7 步：下载 Nowhere 二进制')"
     divider
     detect_binary
+    _ADAM_CONFIRM_RETRIES=0
     while true; do
         info "$(L '正在获取最新版本号...')"
         LATEST="$(get_latest_tag)"
         if [ -z "$LATEST" ]; then
             warn "$(L '无法获取版本号（GitHub API 与 releases/latest 跳转均失败），请检查网络')"
-            if confirm "$(L '下载失败，是否立即重试？')" y; then continue; fi
+            if confirm "$(L '下载失败，是否立即重试？')" y retry; then continue; fi
             save_install_draft
             info "$(L '已暂存安装草稿，网络恢复后重新运行安装可直接继续')"
             return 1
@@ -8556,14 +10054,13 @@ do_install() {
         fi
         if [ -n "$LATEST_MAJOR" ] && [ "$LATEST_MAJOR" -gt 3 ]; then
             warn "$(L '当前最新版为') ${LATEST}$(L '，已进入新的协议代（NW')${LATEST_MAJOR}$(L '）；本脚本的向导按 NW3 生成配置，可能无法直接使用')"
-            read -rp "$(L '仍要继续安装该版本吗？')[y/N]: " NEWMAJOR_CONFIRM || { [ -n "$NEWMAJOR_CONFIRM" ] || return 1; }
-            [[ ! "$NEWMAJOR_CONFIRM" =~ ^[Yy]$ ]] && { info "$(L '已取消')"; return 0; }
+            if ! confirm "$(L '仍要继续安装该版本吗？')" n dangerous; then info "$(L '已取消')"; return 0; fi
         fi
         info "$(L '最新版本:') ${LATEST} (${ARCH_NAME}-${LIBC})"
         if fetch_nowhere_release "$LATEST"; then
             break
         fi
-        if confirm "$(L '下载失败，是否立即重试？')" y; then continue; fi
+        if confirm "$(L '下载失败，是否立即重试？')" y retry; then continue; fi
         save_install_draft
         info "$(L '已暂存安装草稿，网络恢复后重新运行安装可直接继续')"
         return 1
@@ -8610,7 +10107,7 @@ do_install() {
     install -d -m 750 "$CONFIG_DIR"
     setup_nowhere_user || true
     if [ "$NOWHERE_USER" = "nowhere" ]; then
-        sync_portal_cert_copy || { warn "$(L '证书副本同步失败，回退 root 运行')"; NOWHERE_USER="root"; }
+        sync_portal_cert_copy || { warn "$(L '证书副本同步失败，回退 root 运行')"; NOWHERE_USER="root"; CRT_RUNTIME="${CRT:-}"; KEY_PEM_RUNTIME="${KEY_PEM:-}"; }
     else
         CRT_RUNTIME="${CRT:-}"
         KEY_PEM_RUNTIME="${KEY_PEM:-}"
@@ -8627,7 +10124,7 @@ do_install() {
     if has_tcp; then NW_FW_SPECS+=("$(tcp_port)/tcp"); fi
     if has_udp; then NW_FW_SPECS+=("$(udp_port)/udp"); fi
     if [ "$CERT_METHOD" = "letsencrypt-http" ]; then NW_FW_SPECS+=("80/tcp"); fi
-    fw_allow_for_service "${NW_FW_SPECS[@]}"
+    fw_allow_for_service "${NW_FW_SPECS[@]}" || true
     if [ -n "$OLD_NW_PORTS" ]; then fw_prune_old_specs "$OLD_NW_PORTS"; fi
     reserved_ports_sync || true
 
@@ -8643,18 +10140,18 @@ do_install() {
     if has_udp && ! udp_listening "$(udp_port)"; then _nw_missing="${_nw_missing} udp:$(udp_port)"; fi
 
     local _nw_active=0
-    systemctl is-active --quiet nowhere && _nw_active=1
+    _systemd_available && systemctl is-active --quiet nowhere 2>/dev/null && _nw_active=1
     if [ "$_nw_active" = "1" ] && [ -z "$_nw_missing" ]; then
         success "$(L '服务启动成功，且已确认端口正在监听')"
         clear_install_draft
     elif [ "$_nw_active" = "1" ] && [ -n "$_nw_missing" ]; then
         warn "$(L 'systemd 显示服务 active，但未检测到端口实际在监听') $(L '（存在端口未监听：')${_nw_missing# }$(L '）')"
         warn "$(L '常见原因：证书路径错误、端口被抢占、密钥格式不合 v3 规范（必须 32 位小写十六进制）')"
-        journalctl -u nowhere -n 30 --no-pager
+        journalctl -u nowhere -n 30 --no-pager 2>/dev/null || true
         warn "$(L '服务处于不确定状态，建议排查后再连接客户端，否则会一直 timeout')"
     else
         warn "$(L '服务未能启动，查看日志排查：')"
-        journalctl -u nowhere -n 30 --no-pager
+        journalctl -u nowhere -n 30 --no-pager 2>/dev/null || true
         save_install_draft
         warn "$(L '服务启动失败，已保留安装草稿；排查后重新运行安装可直接续装')"
         error "$(L '安装中止')"
@@ -8744,7 +10241,7 @@ $(L '出口机启动命令（或在出口机上运行本脚本 Nowhere 菜单 2�
 ${hs_env}NOW_MORPH_TCP_PRELUDE=${MORPH_TCP_PRELUDE} NOW_MORPH_UDP_PRELUDE=${MORPH_UDP_PRELUDE} nowhere '${EGRESS_URL}'
 ※ $(L '本 Portal 已固定 out=egress：没有可用的 Egress 时，新连接会在 Flow 建立超时（NOW_FLOW_SETUP_TIMEOUT，默认 20s）内等待注册，超时即失败，不会回退直连')
 ※ $(L 'v3.3.0 起同一 Portal 可同时接受多台 Egress（TLS / QUIC 可混用，Portal 按先进先出轮转，不保证均衡）；使用 tcp 载体的出口机需') ≥ v3.3.0
-$([ "$TLS_MODE" = "1" ] && echo "※ 同 Vector，pin= 指纹随 Portal 重启变化，重启后需同步更新出口机连接串")
+$([ "$TLS_MODE" = "1" ] && echo "※ $(L '同 Vector，pin= 指纹随 Portal 重启变化，重启后需同步更新出口机连接串')")
 "
         else
             egress_section="
@@ -8771,10 +10268,10 @@ $(L '【客户端连接参数】')
   $(L 'UDP 端口      :') $(udp_port)
   $(L '共享密钥      :') ${SHARED_KEY}$(L '（32 位小写十六进制，两端必须完全一致）')
   $(L '传输模式      :') ${NET}$(L '（端口模式') ${PORT_MODE}$(L '）')
-  $(L 'Morph 乱形    :') $([ "$MORPH" = "1" ] && echo "开启 morph=1（v3 默认，客户端必须同步开启）" || echo "关闭 morph=0（客户端必须同步关闭）")
+  $(L 'Morph 乱形    :') $([ "$MORPH" = "1" ] && L '开启 morph=1（v3 默认，客户端必须同步开启）' || L '关闭 morph=0（客户端必须同步关闭）')
   $(L 'Prelude 策略  :') ${MORPH_TCP_PRELUDE}$(L '（NOW_MORPH_TCP_PRELUDE / NOW_MORPH_UDP_PRELUDE，只在发起端 Vector / Egress 上设置，Portal 不使用；接收端通吃、两端无需一致）')
   $(L '握手超时      :') ${hs_disp}$(L '（NOW_HANDSHAKE_TIMEOUT；v3.3.0 起未设置时从 Shared Key 派生 3s–30s，显式设置可固定）')
-  TLS           : $([ "$TLS_MODE" = "1" ] && echo "自签证书(tls=1，靠 pin= 指纹锁定)" || echo "真实证书(tls=2，系统 CA + 主机名校验)")
+  TLS           : $([ "$TLS_MODE" = "1" ] && L '自签证书(tls=1，靠 pin= 指纹锁定)' || L '真实证书(tls=2，系统 CA + 主机名校验)')
   $(L 'Portal 出口   :') ${OUT_TYPE}
 ${udp_section}${tcp_section}${vector_section}${egress_section}
 $(L '【Anywhere 手动填写】')
@@ -8786,7 +10283,7 @@ $(L '【Anywhere 手动填写】')
   Morph  : ${MORPH}$(L '（务必和服务端保持一致）')
 
 $(L '【防火墙提醒】')
-$(if has_tcp && has_udp; then echo "  需放行: TCP $(tcp_port) 和 UDP $(udp_port)"; elif has_tcp; then echo "  需放行: TCP $(tcp_port)"; else echo "  需放行: UDP $(udp_port)"; fi)
+$(if has_tcp && has_udp; then echo "  $(L '需放行:') TCP $(tcp_port) / UDP $(udp_port)"; elif has_tcp; then echo "  $(L '需放行:') TCP $(tcp_port)"; else echo "  $(L '需放行:') UDP $(udp_port)"; fi)
 $([ "$TLS_MODE" = "1" ] && echo "
 $(L '【TLS 提示】')
   $(L 'tls=1 为临时自签证书，每次重启指纹会变化，仅建议测试用')
@@ -8845,22 +10342,23 @@ CONFEOF
 }
 
 load_saved_config() {
-    [ ! -f "$CONFIG_FILE" ] && error "$(L '未找到配置文件，请先执行安装')"
+    [ -f "$CONFIG_FILE" ] && [ ! -L "$CONFIG_FILE" ] || error "$(L '未找到配置文件，请先执行安装')"
+    nowhere_env_safe "$CONFIG_FILE" || error "$(L '配置文件安全校验失败（包含非法或可疑语句），已拒绝加载：')${CONFIG_FILE}"
     # shellcheck disable=SC1090
     source "$CONFIG_FILE"
-    DOMAIN="$DOMAIN_VALUE"
-    PUBLIC_HOST="$PUBLIC_HOST_VALUE"
+    DOMAIN="${DOMAIN_VALUE:-}"
+    PUBLIC_HOST="${PUBLIC_HOST_VALUE:-}"
     LISTEN_HOST="${LISTEN_HOST_VALUE:-}"
     PORT_MODE="${PORT_MODE_VALUE:-same}"
-    PORT="$PORT_VALUE"
+    PORT="${PORT_VALUE:-}"
     TCP_PORT="${TCP_PORT_VALUE:-$PORT}"
     UDP_PORT="${UDP_PORT_VALUE:-$PORT}"
-    SHARED_KEY="$SHARED_KEY_VALUE"
-    NET="$NET_VALUE"
-    TLS_MODE="$TLS_MODE_VALUE"
-    CERT_METHOD="$CERT_METHOD_VALUE"
-    CRT="$CRT_VALUE"
-    KEY_PEM="$KEY_PEM_VALUE"
+    SHARED_KEY="${SHARED_KEY_VALUE:-}"
+    NET="${NET_VALUE:-mix}"
+    TLS_MODE="${TLS_MODE_VALUE:-1}"
+    CERT_METHOD="${CERT_METHOD_VALUE:-}"
+    CRT="${CRT_VALUE:-}"
+    KEY_PEM="${KEY_PEM_VALUE:-}"
     CRT_RUNTIME="${CRT_RUNTIME_VALUE:-$CRT}"
     KEY_PEM_RUNTIME="${KEY_PEM_RUNTIME_VALUE:-$KEY_PEM}"
     # 兼容 v8.4 旧配置（CRT_VALUE 曾被覆写成副本路径）：若原始 LE/acme 证书在位则自动还原源路径
@@ -8892,8 +10390,8 @@ load_saved_config() {
     DIAL="${DIAL_VALUE:-auto}"
     DIAL4="${DIAL4_VALUE:-auto}"
     DIAL6="${DIAL6_VALUE:-auto}"
-    RATE="$RATE_VALUE"
-    ETAR="$ETAR_VALUE"
+    RATE="${RATE_VALUE:-0}"
+    ETAR="${ETAR_VALUE:-0}"
     MORPH="${MORPH_VALUE:-$DEFAULT_MORPH}"
     MORPH_TCP_PRELUDE="${MORPH_TCP_PRELUDE_VALUE:-fade}"
     case "$MORPH_TCP_PRELUDE" in fade|full8|low7) : ;; *) MORPH_TCP_PRELUDE="fade" ;; esac
@@ -9200,9 +10698,10 @@ do_install_egress_service() {
         fi
     fi
     if [ "$need_download" = "1" ]; then
+        _ADAM_CONFIRM_RETRIES=0
         while true; do
             if install_nowhere_binary_only; then break; fi
-            confirm "$(L '下载失败，是否立即重试？')" y || { warn "$(L '二进制下载失败，安装中止')"; return 1; }
+            confirm "$(L '下载失败，是否立即重试？')" y retry || { warn "$(L '二进制下载失败，安装中止')"; return 1; }
         done
     fi
     step "$(L '保存 Egress 配置并创建 systemd 服务')"
@@ -9211,27 +10710,21 @@ do_install_egress_service() {
     eg_handshake="${eg_handshake:-auto}"
     validate_handshake_timeout "$eg_handshake" || eg_handshake="auto"
     sanitize_nowhere_params
-    # v8.6：auto 时不写 NOW_HANDSHAKE_TIMEOUT（严禁把字面量 auto 传给 nowhere 进程导致启动拒绝）
+    # 切换为 Egress 时清理原 Portal 遗留的续期钩子（H2）
+    cleanup_nowhere_cert_hooks all
+    # v8.6 / v8.8：auto 时不写 NOW_HANDSHAKE_TIMEOUT；全部值经 dq_escape
     (
         umask 077
         {
-        printf 'NOWHERE_EGRESS="%s"
-' "$eg_url"
-        printf 'EGRESS_PORTAL_HOST="%s"
-' "$eg_host"
-        printf 'EGRESS_PORTAL_PORT="%s"
-' "$eg_port"
-        printf 'EGRESS_CARRIER="%s"
-' "$eg_carrier"
-        printf 'EGRESS_MORPH="%s"
-' "$eg_morph"
-        printf 'EGRESS_PRELUDE="%s"
-' "$eg_prelude"
-        printf 'EGRESS_HANDSHAKE_TIMEOUT="%s"
-' "$eg_handshake"
+        printf 'NOWHERE_EGRESS="%s"\n' "$(dq_escape "$eg_url")"
+        printf 'EGRESS_PORTAL_HOST="%s"\n' "$(dq_escape "$eg_host")"
+        printf 'EGRESS_PORTAL_PORT="%s"\n' "$(dq_escape "$eg_port")"
+        printf 'EGRESS_CARRIER="%s"\n' "$(dq_escape "$eg_carrier")"
+        printf 'EGRESS_MORPH="%s"\n' "$(dq_escape "$eg_morph")"
+        printf 'EGRESS_PRELUDE="%s"\n' "$(dq_escape "$eg_prelude")"
+        printf 'EGRESS_HANDSHAKE_TIMEOUT="%s"\n' "$(dq_escape "$eg_handshake")"
         if [ "$eg_handshake" != "auto" ]; then
-            printf 'NOW_HANDSHAKE_TIMEOUT="%s"
-' "$eg_handshake"
+            printf 'NOW_HANDSHAKE_TIMEOUT="%s"\n' "$(dq_escape "$eg_handshake")"
         fi
         } > "$EGRESS_CONFIG_FILE"
     )
@@ -9246,11 +10739,11 @@ ProtectHome=read-only"
     echo "egress" > "$ROLE_FILE"
     nowhere_fix_perms
     restart_nowhere_with_fallback 0 || true
-    if systemctl is-active --quiet nowhere; then
+    if _systemd_available && systemctl is-active --quiet nowhere 2>/dev/null; then
         success "$(L 'Egress 服务已启动（注册结果请看日志：ACCEPTED 为成功；BUSY 表示 Portal 的待命注册容量已满（主要出现在 TLS 载体），本机会自动重试）')"
     else
         warn "$(L 'Egress 服务未能启动，日志如下：')"
-        journalctl -u nowhere -n 30 --no-pager || true
+        journalctl -u nowhere -n 30 --no-pager 2>/dev/null || true
         warn "$(L '安装中止：请按日志排查（常见：密钥 / pin / 端口 / Portal 未设 out=egress / 载体与 Portal 监听不对应）')"
         return 1
     fi
@@ -9265,7 +10758,7 @@ ${eg_url}
 
 $(L '【说明】')
   $(L 'Portal 地址 :') ${eg_host}:${eg_port} (${eg_carrier}${eg_family})
-  Morph       : ${eg_morph}$(L '（须与 Portal 一致）')$([ "$eg_morph" = "1" ] && echo "，Prelude 策略 ${eg_prelude}")
+  Morph       : ${eg_morph}$(L '（须与 Portal 一致）')$([ "$eg_morph" = "1" ] && printf '%s' "$(L '，Prelude 策略') ${eg_prelude}")
   $(L '握手超时    :') ${eg_handshake}$(L '（NOW_HANDSHAKE_TIMEOUT，v3.3.0 起未设置时从 Shared Key 派生 3s–30s）')
   $(L '本机角色    : Egress（主动回连 Portal，无需本机开放入站端口）')
   $(L 'v3.3.0 起同一 Portal 可同时接受多台 Egress（TLS / QUIC 可混用，Portal 按先进先出轮转，不保证均衡）。')
@@ -9281,7 +10774,7 @@ EGCONFEOF
             local ops
             while IFS= read -r ops; do
                 [ -n "$ops" ] || continue
-                if [ "$ops" = "80/tcp" ] && xray_needs_port80; then continue; fi
+                if [ "$ops" = "80/tcp" ] && { [ -x "$XRAY_BIN" ] || [ -f "$XRAY_SERVICE" ]; } && xray_needs_port80 2>/dev/null; then continue; fi
                 if port_used_by_other_services "$ops" nowhere; then
                     info "$(L '端口') ${ops} $(L '仍被其他服务使用，保留防火墙规则')"
                     continue
@@ -9299,10 +10792,19 @@ EGCONFEOF
     nowhere_fix_perms
 }
 
-# Xray 是否还在用 Cloudflare 凭证（有 xhttp-tls 域名证书节点即依赖它续期）
+# Xray 是否还在用 Cloudflare 凭证（须 Xray 已安装且存在 xhttp-tls 或使用 dns-cloudflare 续期的节点，H16）
 xray_uses_cf_creds() {
+    [ -x "$XRAY_BIN" ] || [ -f "$XRAY_SERVICE" ] || return 1
     [ -n "${XRAY_NODE_DIR:-}" ] && [ -d "$XRAY_NODE_DIR" ] || return 1
-    grep -l 'N_TYPE="xhttp-tls"' "${XRAY_NODE_DIR}"/*.env >/dev/null 2>&1
+    if grep -l 'N_TYPE="xhttp-tls"' "${XRAY_NODE_DIR}"/*.env >/dev/null 2>&1; then return 0; fi
+    local f dom
+    for f in "${XRAY_NODE_DIR}"/*.env; do
+        [ -f "$f" ] || continue
+        dom="$(sed -n 's#^N_CERT_SRC="/etc/letsencrypt/live/\([^/]*\)/.*#\1#p' "$f" | head -1 || true)"
+        [ -n "$dom" ] || continue
+        if grep -q '^authenticator *= *dns-cloudflare' "/etc/letsencrypt/renewal/${dom}.conf" 2>/dev/null; then return 0; fi
+    done
+    return 1
 }
 
 # xray_needs_port80：Xray 任一节点证书由 certbot standalone（HTTP-01）签发时，续期仍需 80 端口（L10）
@@ -9318,8 +10820,9 @@ xray_needs_port80() {
     return 1
 }
 
-# Xray 任一节点证书来源是否指向 acme.sh（M5：删 acme.sh cron 前先查）
+# Xray 任一节点证书来源是否指向 acme.sh（M5/H16：须 Xray 已安装）
 xray_uses_acmesh() {
+    [ -x "$XRAY_BIN" ] || [ -f "$XRAY_SERVICE" ] || return 1
     [ -n "${XRAY_NODE_DIR:-}" ] && [ -d "$XRAY_NODE_DIR" ] || return 1
     grep -rl 'acme\.sh' "${XRAY_NODE_DIR}"/*.env >/dev/null 2>&1
 }
@@ -9328,19 +10831,18 @@ do_uninstall() {
     maint_lock_manual || return
     step "$(L '卸载 Nowhere')"
     divider
-    read -rp "$(L '确认卸载') [y/N]: " CONFIRM || { [ -n "$CONFIRM" ] || return 1; }
-    [[ ! "$CONFIRM" =~ ^[Yy]$ ]] && { info "$(L '已取消')"; return; }
+    if ! confirm "$(L '确认卸载')" n dangerous; then info "$(L '已取消')"; return; fi
     local old_specs s cron_now
     old_specs="$(nowhere_ports 2>/dev/null || true)"
-    systemctl disable --now nowhere 2>/dev/null || true
+    if _systemd_available; then systemctl disable --now nowhere 2>/dev/null || true; fi
     local _had_deploy_hook=0
     [ -x /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh ] && _had_deploy_hook=1
-    rm -f "$SERVICE_FILE" "$BIN_PATH" "$BIN_BACKUP_PATH" "$ROLE_FILE" "${CONFIG_DIR}/cert-sync.sh"
-    rm -f /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh           /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh           /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh           /run/nowhere-stopped-by-certbot
+    rm -f "$SERVICE_FILE" "$BIN_PATH" "$BIN_BACKUP_PATH" "$ROLE_FILE"
+    cleanup_nowhere_cert_hooks all
     cron_now="$(crontab -l 2>/dev/null || true)"
     local _cron_changed=0
     # 卸载前若存在本脚本的 deploy hook 且无 Xray 续期依赖，则清理 certbot renew 兜底 cron
-    if [ "$_had_deploy_hook" = "1" ] && ! xray_needs_port80 && ! xray_uses_cf_creds; then
+    if [ "$_had_deploy_hook" = "1" ] && ! { { [ -x "$XRAY_BIN" ] || [ -f "$XRAY_SERVICE" ]; } && xray_needs_port80; } && ! xray_uses_cf_creds; then
         if [[ "$cron_now" == *"certbot renew"* ]]; then
             cron_now="$(printf '%s\n' "$cron_now" | grep -v 'certbot renew' || true)"
             _cron_changed=1
@@ -9371,7 +10873,7 @@ do_uninstall() {
         if confirm "$(L '同时删除防火墙里 Nowhere 端口的放行规则（')$(echo $old_specs)$(L '）？')" y; then
             while IFS= read -r s; do
                 [ -n "$s" ] || continue
-                if [ "$s" = "80/tcp" ] && xray_needs_port80; then continue; fi
+                if [ "$s" = "80/tcp" ] && { [ -x "$XRAY_BIN" ] || [ -f "$XRAY_SERVICE" ]; } && xray_needs_port80; then continue; fi
                 port_used_by_other_services "$s" nowhere && continue
                 fw_delete_spec "$s"
             done < <(printf '%s\n' "$old_specs" | tr ' ' '\n' | grep -v '^$')
@@ -9386,25 +10888,24 @@ do_uninstall() {
         fi
     fi
     if realm_installed || [ -d "$REALM_DIR" ] || [ -f "$REALM_SERVICE" ]; then
-        if confirm "$(L '是否同时卸载 Realm 端口转发？')" n; then
+        if confirm "$(L '是否同时卸载 Realm 端口转发？')" n dangerous; then
             realm_uninstall_do
         fi
     fi
     if caddy_installed || cf_tunnel_installed || [ -d "$CADDY_DIR" ] || [ -d "$CF_TUNNEL_DIR" ]; then
-        if confirm "$(L '是否同时卸载域名反代（Caddy / Cloudflare Tunnel）？')" n; then
+        if confirm "$(L '是否同时卸载域名反代（Caddy / Cloudflare Tunnel）？')" n dangerous; then
             caddy_uninstall_do || true
             cf_tunnel_uninstall_do || true
         fi
     fi
-    read -rp "$(L '是否同时删除快捷命令 adam/zt/pz/cxpz/cq？')[y/N]: " RM_SHORTCUTS || { [ -n "$RM_SHORTCUTS" ] || return 1; }
-    if [[ "$RM_SHORTCUTS" =~ ^[Yy]$ ]]; then
+    if confirm "$(L '是否同时删除快捷命令 adam/zt/pz/cxpz/cq？')" n; then
         if [ -x "$SNELL_BIN" ] || [ -x "$XRAY_BIN" ] || ufw_installed || f2b_installed; then
             warn "$(L '删除后 Snell / Xray / 防火墙 / Fail2ban 的管理入口需改用') ${MANAGER_PATH} $(L '直接运行（Snell 自动更新不受影响）')"
         fi
         rm -f /usr/local/bin/adam /usr/local/bin/zt /usr/local/bin/pz /usr/local/bin/cxpz /usr/local/bin/cq
         info "$(L '快捷命令已删除（管理脚本副本') ${MANAGER_PATH} $(L '已保留，如需清除请手动删除）')"
     fi
-    systemctl daemon-reload
+    if _systemd_available; then systemctl daemon-reload 2>/dev/null || true; fi
     reserved_ports_sync || true
     warn "$(L '已保留') ${CONFIG_DIR}$(L '（含密钥配置与证书文件），如需彻底清除请手动: rm -rf') ${CONFIG_DIR}"
     success "$(L 'Nowhere 已卸载')"
@@ -9435,13 +10936,11 @@ do_update() {
         cross_major=1
         warn "$(L '这是跨协议代升级（NW')${cur_major} -> NW${latest_major}$(L '）：新旧对端不互通，Vector/Egress/Anywhere 必须一起升级')"
         warn "$(L '且不同协议代的密钥格式、URL 参数可能不兼容，仅换二进制不重配大概率启动失败或连不上')"
-        read -rp "$(L '确认跨代升级') [y/N]: " MAJOR_CONFIRM || { [ -n "$MAJOR_CONFIRM" ] || return 1; }
-        [[ ! "$MAJOR_CONFIRM" =~ ^[Yy]$ ]] && { info "$(L '已取消')"; return; }
+        if ! confirm "$(L '确认跨代升级')" n dangerous; then info "$(L '已取消')"; return; fi
     elif [ "$(current_role)" = "portal" ] && version_ge "$latest" "v3.2.0" && ! version_ge "$current" "v3.2.0"; then
         warn "$(L '本次升级会跨过 v3.2.0：此后 Portal 只接受带认证的 Morph TCP Prelude，仍在 v3.0.x 的 Vector/Egress/Anywhere（morph=1 + TLS/TCP）会连不上')"
         warn "$(L '稳妥做法：先把对端升级到') ≥ $(L 'v3.1.0，再升级本机 Portal')"
-        read -rp "$(L '对端已就绪，继续升级') [y/N]: " PRELUDE_CONFIRM || { [ -n "$PRELUDE_CONFIRM" ] || return 1; }
-        [[ ! "$PRELUDE_CONFIRM" =~ ^[Yy]$ ]] && { info "$(L '已取消')"; return; }
+        if ! confirm "$(L '对端已就绪，继续升级')" n dangerous; then info "$(L '已取消')"; return; fi
     fi
 
     install_nowhere_version "$latest" || error "$(L '更新失败')"
@@ -9481,12 +10980,11 @@ nowhere_autoupdate() {
     fi
     # 跨 v3.2.0 存在 Authenticated Prelude 兼容要求，定时任务跳过并提示手动升级
     if [ "$(current_role)" = "portal" ] && [ -n "$current" ] && version_ge "$latest" "v3.2.0" && ! version_ge "$current" "v3.2.0"; then
-        maint_log "[Nowhere] 发现 ${latest}（跨 v3.2.0 需先升级对端），跳过自动更新"
+        maint_log "[Nowhere] $(L '发现新版本:') ${latest}$(L '（跨 v3.2.0 需先升级对端，跳过自动更新）')"
         return 0
     fi
     echo "[Nowhere] $(L '发现新版本:') ${current:-$(L '未知')} -> ${latest}$(L '，开始更新')"
     if install_nowhere_version "$latest"; then
-        save_current_pin >/dev/null 2>&1 || true
         maint_log "[Nowhere] $(L '已自动更新:') ${current:-$(L '未知')} -> ${latest}"
         return 0
     fi
@@ -9574,8 +11072,7 @@ do_select_version() {
         return
     fi
 
-    read -rp "$(L '确认切换到') ${target} [y/N]: " CONFIRM || { [ -n "$CONFIRM" ] || return 1; }
-    [[ ! "$CONFIRM" =~ ^[Yy]$ ]] && { info "$(L '已取消')"; return; }
+    if ! confirm "$(L '确认切换到') ${target}" n; then info "$(L '已取消')"; return; fi
 
     install_nowhere_version "$target" || error "$(L '切换失败，服务可能未正常启动，请检查日志')"
 }
@@ -9589,14 +11086,14 @@ do_rollback() {
         return
     fi
 
-    local current previous
+    local current previous old_pin=""
     current="$(read_installed_version)"
     previous="$(read_previous_version)"
+    [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
     echo -e "  $(L '当前版本 :') ${GREEN}${current}${NC}"
     echo -e "  $(L '回退目标 :') ${YELLOW}${previous:-$(L '未知版本（本地备份二进制）')}${NC}"
     divider
-    read -rp "$(L '确认回退') [y/N]: " CONFIRM || { [ -n "$CONFIRM" ] || return 1; }
-    [[ ! "$CONFIRM" =~ ^[Yy]$ ]] && { info "$(L '已取消')"; return; }
+    if ! confirm "$(L '确认回退')" n; then info "$(L '已取消')"; return; fi
 
     if ! "$BIN_BACKUP_PATH" --version >/dev/null 2>&1; then
         warn "$(L '新二进制试运行失败')"
@@ -9629,16 +11126,14 @@ do_rollback() {
     [ -n "$rolled_to" ] && echo "$rolled_to" > "$VERSION_FILE"
 
     nowhere_fix_perms
-    systemctl restart nowhere 2>/dev/null || true
+    if _systemd_available; then systemctl restart nowhere 2>/dev/null || true; fi
     sleep 2
-    if systemctl is-active --quiet nowhere; then
+    if _systemd_available && systemctl is-active --quiet nowhere 2>/dev/null; then
         success "$(L '已回退到:') $(${BIN_PATH} --version 2>&1 | awk "NR==1" || true)"
-        if [ "$(current_role)" = "portal" ] && [ -f "$CONFIG_FILE" ]; then
-            ( load_saved_config 2>/dev/null && [ "${TLS_MODE:-}" = "1" ] && save_current_pin >/dev/null 2>&1 ) || true
-        fi
+        _nowhere_refresh_pin_after_restart "$old_pin"
     else
         warn "$(L '回退后服务启动失败，日志如下：')"
-        journalctl -u nowhere -n 20 --no-pager || true
+        journalctl -u nowhere -n 20 --no-pager 2>/dev/null || true
     fi
 }
 
@@ -9647,8 +11142,7 @@ do_reconfig() {
     divider
     warn "$(L '将重新走一遍安装向导并覆盖当前配置')"
     warn "$(L '注意：v3 密钥与 URL 语法已变更，重新配置后务必把新的 Vector/Egress/Anywhere 连接信息同步到所有对端，旧链接无法继续使用')"
-    read -rp "$(L '确认继续') [y/N]: " CONFIRM || { [ -n "$CONFIRM" ] || return 1; }
-    [[ ! "$CONFIRM" =~ ^[Yy]$ ]] && return
+    if ! confirm "$(L '确认继续')" n; then return; fi
     do_install
 }
 
@@ -9686,7 +11180,7 @@ do_show_status() {
     divider
     # systemctl status 在服务停止时返回非 0：旧版在 set -e 下会在这里直接退出，
     # 恰好是服务挂了、最需要看后面日志的时候
-    systemctl status nowhere --no-pager || true
+    systemctl status nowhere --no-pager 2>/dev/null || true
     divider
     if [ -x "$BIN_PATH" ]; then
         info "$(L 'Nowhere 本地实例快照（nowhere status，v3 内置遥测）：')"
@@ -9694,7 +11188,7 @@ do_show_status() {
         divider
     fi
     info "$(L '最近日志（20行）：')"
-    journalctl -u nowhere -n 20 --no-pager || true
+    journalctl -u nowhere -n 20 --no-pager 2>/dev/null || true
 }
 
 do_show_logs() {
@@ -9709,10 +11203,16 @@ do_fingerprint() {
         return 0
     fi
     load_saved_config
+    _CACHED_TLS_FP=""
     print_tls_fingerprint
+    if [ "${TLS_MODE:-}" = "1" ]; then
+        save_current_pin >/dev/null 2>&1 || true
+    fi
 }
 
 do_restart() {
+    local old_pin=""
+    [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
     _CACHED_TLS_FP=""
     if svc_restart_wait nowhere 1 15; then
         success "$(L '已重启')"
@@ -9725,7 +11225,7 @@ do_restart() {
     load_saved_config
     print_tls_fingerprint
     if [[ "${TLS_MODE:-}" == "1" ]]; then
-        save_current_pin || true
+        _nowhere_refresh_pin_after_restart "$old_pin"
         warn "$(L '自签证书指纹已随本次重启变化，请用 pz / Nowhere 菜单 4 重新生成带新 pin= 的 Vector/Egress 连接串并同步到对端')"
     fi
     return 0
@@ -9734,8 +11234,8 @@ do_restart() {
 do_genkey() {
     step "$(L '生成 v3 共享密钥')"
     divider
-    local k
-    k="$(gen_key)"
+    local k=""
+    k="$(gen_key || true)"
     if is_valid_key "$k"; then
         echo -e "  ${GREEN}${k}${NC}"
         info "$(L '格式：32 位小写十六进制（16 随机字节）。Portal、Vector、Egress、Anywhere 四端必须填完全相同的这串字符')"
@@ -9801,21 +11301,17 @@ do_probe() {
     if [ "$probe_rc" -eq 0 ]; then
         return 0
     fi
-    # v8.7：公网探测因云厂商 NAT 无回流（Hairpin NAT）失败时，在 tls=1 下自动回环自测定位故障边界
+    # v8.7 / v8.8（H7）：公网探测因云厂商 NAT 无回流（Hairpin NAT）失败时，tls=1 与 tls=2（带 &sni=）均自动回环复测定位故障边界
     if [ "$local_mode" = "0" ] && [[ "$probe_out" == *"TRANSPORT_FAILED"* ]]; then
-        if [ "${TLS_MODE:-}" = "1" ]; then
-            local local_url
-            local_url="$(build_probe_vector_url --local || true)"
-            if [ -n "$local_url" ] && [ "$local_url" != "$vector_url" ]; then
-                info "$(L '公网地址本机回连超时（云厂商 NAT 常见无回流限制），自动改用本机回环地址复测...')"
-                info "Vector: ${local_url/$SHARED_KEY/$(mask_secret "$SHARED_KEY")}"
-                if _run_nowhere_probe_cmd "$local_url" "$target"; then
-                    success "$(L '本机回环探测通过：Portal 服务端与出口链路均正常（公网回连失败通常仅因云厂商 NAT 无回流或安全组未放行）')"
-                    return 0
-                fi
+        local local_url
+        local_url="$(build_probe_vector_url --local || true)"
+        if [ -n "$local_url" ] && [ "$local_url" != "$vector_url" ]; then
+            info "$(L '公网地址本机回连超时（云厂商 NAT 常见无回流限制），自动改用本机回环地址复测...')"
+            info "Vector: ${local_url/$SHARED_KEY/$(mask_secret "$SHARED_KEY")}"
+            if _run_nowhere_probe_cmd "$local_url" "$target"; then
+                success "$(L '本机回环探测通过：Portal 服务端与出口链路均正常（公网回连失败通常仅因云厂商 NAT 无回流或安全组未放行）')"
+                return 0
             fi
-        else
-            info "$(L '提示：若本机处于 AWS/GCP/阿里云等 NAT 环境，公网地址本机回连常因无回流失败，请从客户端侧验证或检查云安全组端口')"
         fi
     fi
     warn "$(L '探测未成功（Result 非 OK）。常见原因：Portal 出口不可达、没有可用的 Egress（会等到 Flow 建立超时）、对端 Morph/pin/密钥不一致、目标本身不可达')"
@@ -9825,6 +11321,7 @@ do_probe() {
 # svc_restart_wait UNIT [SECONDS] [LOG_LINES]：重启 → 等待 → 仍未 active 则打日志并返回 1（M14）
 svc_restart_wait() {
     local unit="$1" secs="${2:-2}" lines="${3:-20}"
+    _systemd_available || return 1
     systemctl restart "$unit" 2>/dev/null || true
     sleep "$secs"
     if systemctl is-active --quiet "$unit" 2>/dev/null; then return 0; fi
@@ -9833,9 +11330,10 @@ svc_restart_wait() {
 }
 
 do_migrate_tls2() {
+    maint_lock_manual || return 1
     step "$(L 'tls=1 升级为真实证书') (tls=2)"
     divider
-    local MIG_BAK=""
+    local MIG_BAK="" MIG_SVC_BAK=""
     if [ "$(current_role)" != "portal" ]; then
         warn "$(L '本机不是 Portal 角色（当前：')$(current_role)$(L '），无需迁移证书')"
         return 0
@@ -9862,7 +11360,7 @@ do_migrate_tls2() {
         read -rp "$(L '域名（须已解析到本机）:') " MIG_DOMAIN || { [ -n "$MIG_DOMAIN" ] || return 1; }
         MIG_DOMAIN=$(echo "$MIG_DOMAIN" | tr -d ' \r\n')
         MIG_DOMAIN="${MIG_DOMAIN,,}"
-        if [ -n "$MIG_DOMAIN" ] && [[ "$MIG_DOMAIN" == *.* ]] && is_safe_host "$MIG_DOMAIN"; then break; fi
+        if is_valid_domain "$MIG_DOMAIN"; then break; fi
         warn "$(L '域名格式不正确')"
     done
     while true; do
@@ -9876,11 +11374,11 @@ do_migrate_tls2() {
             CF_KEY=""
         else
             prompt_cloudflare_creds || { info "$(L '已取消')"; return 0; }
-            write_cloudflare_creds
         fi
     fi
-    read -rp "$(L '确认把') ${MIG_DOMAIN} $(L '的证书装到本 Portal 并重启服务？')[y/N]: " MIG_CONFIRM || { [ -n "$MIG_CONFIRM" ] || return 1; }
-    [[ "$MIG_CONFIRM" =~ ^[Yy]$ ]] || { info "$(L '已取消')"; return 0; }
+    if ! confirm "$(L '确认把') ${MIG_DOMAIN} $(L '的证书装到本 Portal 并重启服务？')" n; then
+        info "$(L '已取消')"; return 0
+    fi
 
     DOMAIN="$MIG_DOMAIN"; PUBLIC_HOST="$MIG_DOMAIN"; EMAIL="$MIG_EMAIL"
     CERT_METHOD="$MIG_CERT_METHOD"; TLS_MODE="2"
@@ -9891,16 +11389,36 @@ do_migrate_tls2() {
     apt_install certbot || error "$(L 'certbot 安装失败')"
     [ "$CERT_METHOD" = "cloudflare-dns" ] && apt_install python3-certbot-dns-cloudflare
     ensure_ipv4_preference
+    _ADAM_CONFIRM_RETRIES=0
     while true; do
         if [ "$CERT_METHOD" = "letsencrypt-http" ]; then
             check_domain_dns "$DOMAIN" || true
         fi
         if obtain_portal_cert; then break; fi
-        if ! confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y; then return 1; fi
-        if [ "$CERT_METHOD" = "cloudflare-dns" ]; then
-            prompt_cloudflare_creds && write_cloudflare_creds || return 1
-        fi
+        if ! confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry; then return 1; fi
+        echo "  1) $(L '重试当前方式') (${CERT_METHOD})"
+        echo "  2) $(L '切换为 Cloudflare DNS-01')"
+        echo "  3) $(L '切换为 HTTP-01')"
+        local mig_r=""
+        read -rp "$(L '选择') [1/2/3]: " mig_r || return 1
+        case "${mig_r:-1}" in
+            2)
+                CERT_METHOD="cloudflare-dns"
+                apt_install python3-certbot-dns-cloudflare || true
+                prompt_cloudflare_creds && write_cloudflare_creds || return 1
+                ;;
+            3) CERT_METHOD="letsencrypt-http" ;;
+            *)
+                if [ "$CERT_METHOD" = "cloudflare-dns" ]; then
+                    prompt_cloudflare_creds && write_cloudflare_creds || return 1
+                fi
+                ;;
+        esac
     done
+
+    if [ "$CERT_METHOD" = "letsencrypt-http" ] && ufw_installed; then
+        ufw allow 80/tcp >/dev/null 2>&1 || true
+    fi
 
     # 同步保存的配置：域名 / TLS 模式 / 证书路径 / 重建的 Portal URL / 握手超时（整文件重写，与 do_install 一致）
     # 低权用户运行时：先把新证书同步到服务可读的副本，再生成 URL（URL 里嵌证书路径）；同步失败自动回退 root
@@ -9917,15 +11435,18 @@ do_migrate_tls2() {
     fi
     NOWHERE_PORTAL="$(build_portal_url)"
     MIG_BAK="${CONFIG_FILE}.bak.$(date +%Y%m%d-%H%M%S)"
-    local MIG_SVC_BAK
     MIG_SVC_BAK="${SERVICE_FILE}.bak.$(date +%Y%m%d-%H%M%S)"
-    cp -f "$CONFIG_FILE" "$MIG_BAK" 2>/dev/null || warn "$(L '旧配置备份失败，迁移继续（失败时无法自动恢复）')"
-    [ -f "$SERVICE_FILE" ] && cp -p "$SERVICE_FILE" "$MIG_SVC_BAK" 2>/dev/null || MIG_SVC_BAK=""
+    ( umask 077; cp -f "$CONFIG_FILE" "$MIG_BAK" && chmod 600 "$MIG_BAK" ) 2>/dev/null || { MIG_BAK=""; warn "$(L '旧配置备份失败，迁移继续（失败时无法自动恢复）')"; }
+    if [ -f "$SERVICE_FILE" ]; then
+        ( umask 077; cp -p "$SERVICE_FILE" "$MIG_SVC_BAK" ) 2>/dev/null || MIG_SVC_BAK=""
+    else
+        MIG_SVC_BAK=""
+    fi
     write_portal_env || error "$(L '配置保存失败，已中止')"
     # v8.6：统一由 nowhere_write_portal_unit 同步 unit（auto 时不写 NOW_HANDSHAKE_TIMEOUT，避免旧 unit 残留或写入字面量 auto）
     nowhere_write_portal_unit
     nowhere_fix_perms
-    systemctl daemon-reload
+    if _systemd_available; then systemctl daemon-reload; fi
     _CACHED_TLS_FP=""
     if restart_nowhere_with_fallback 1; then
         [ -n "$MIG_BAK" ] && rm -f "$MIG_BAK"
@@ -9934,8 +11455,8 @@ do_migrate_tls2() {
     else
         warn "$(L '迁移重启失败，已恢复旧配置并再次重启，请按日志排查')"
         if [ -n "$MIG_BAK" ] && [ -f "$MIG_BAK" ]; then mv -f "$MIG_BAK" "$CONFIG_FILE"; fi
-        if [ -n "$MIG_SVC_BAK" ] && [ -f "$MIG_SVC_BAK" ]; then mv -f "$MIG_SVC_BAK" "$SERVICE_FILE"; systemctl daemon-reload 2>/dev/null || true; fi
-        rm -f /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh
+        if [ -n "$MIG_SVC_BAK" ] && [ -f "$MIG_SVC_BAK" ]; then mv -f "$MIG_SVC_BAK" "$SERVICE_FILE"; if _systemd_available; then systemctl daemon-reload 2>/dev/null || true; fi; fi
+        cleanup_nowhere_cert_hooks all
         nowhere_fix_perms
         if svc_restart_wait nowhere 2 15; then
             ( load_saved_config 2>/dev/null && save_current_pin >/dev/null 2>&1 ) || true
@@ -9967,8 +11488,11 @@ do_cert_status() {
     fi
     echo -e "  $(L '域名       :') ${GREEN}${DOMAIN}${NC}"
     echo -e "  $(L '证书路径   :') ${GREEN}${CRT}${NC}"
+    if [ -n "${CRT_RUNTIME:-}" ] && [ "$CRT_RUNTIME" != "$CRT" ]; then
+        echo -e "  $(L '运行副本   :') ${GREEN}${CRT_RUNTIME}${NC}"
+    fi
     echo -e "  $(L '申请方式   :') ${GREEN}${CERT_METHOD}${NC}"
-    local days
+    local days rdays
     days="$(cert_expiry_days "$CRT" 2>/dev/null || echo "")"
     if [ -n "$days" ]; then
         if [ "$days" -lt 0 ]; then
@@ -9981,11 +11505,34 @@ do_cert_status() {
     else
         warn "$(L '无法读取证书有效期（文件缺失或损坏），建议重新签发')"
     fi
+    # H4：同时检查运行副本 CRT_RUNTIME 的存在性、有效期与源证书一致性
+    if [ -n "${CRT_RUNTIME:-}" ] && [ "$CRT_RUNTIME" != "$CRT" ]; then
+        if [ ! -f "$CRT_RUNTIME" ]; then
+            warn "$(L '运行证书副本缺失：')${CRT_RUNTIME}$(L '（请执行 adam repair 或下方续期同步）')"
+        else
+            rdays="$(cert_expiry_days "$CRT_RUNTIME" 2>/dev/null || echo "")"
+            if [ -n "$rdays" ]; then
+                if [ "$rdays" -lt 0 ]; then
+                    warn "$(L '运行证书副本已过期') $((-rdays)) $(L '天！')"
+                elif [ "$rdays" -le 30 ]; then
+                    warn "$(L '运行证书副本剩余') ${rdays} $(L '天')"
+                else
+                    info "$(L '运行证书副本剩余约') ${rdays} $(L '天')"
+                fi
+            else
+                warn "$(L '运行证书副本无法读取：')${CRT_RUNTIME}"
+            fi
+            if [ -f "$CRT" ] && ! cmp -s "$CRT" "$CRT_RUNTIME"; then
+                warn "$(L '运行证书副本与源证书不一致，将尝试同步...')"
+                nowhere_sync_cert_copy || true
+            fi
+        fi
+    fi
     echo ""
     info "$(L '自动续期链路检查：')"
     case "$CERT_METHOD" in
         letsencrypt-http|cloudflare-dns)
-            if systemctl is-active --quiet certbot.timer 2>/dev/null; then
+            if _systemd_available && systemctl is-active --quiet certbot.timer 2>/dev/null; then
                 success "$(L 'certbot.timer 运行中')"
             elif crontab -l 2>/dev/null | awk '/certbot renew/{f=1} END{exit !f}'; then
                 success "$(L 'cron 兜底续期任务存在')"
@@ -10005,21 +11552,37 @@ do_cert_status() {
             ;;
     esac
     echo ""
-    read -rp "$(L '是否立即手动触发一次续期检查？（仅当证书满足续期条件时才会真的续签）')[y/N]: " DO_RENEW || { [ -n "$DO_RENEW" ] || return 1; }
-    if [[ "$DO_RENEW" =~ ^[Yy]$ ]]; then
+    if confirm "$(L '是否立即手动触发一次续期检查？（仅当证书满足续期条件时才会真的续签）')" n; then
+        local pre_hash="" post_hash=""
+        [ -f "$CRT" ] && pre_hash="$(sha256sum "$CRT" 2>/dev/null | awk '{print $1}' || true)"
         case "$CERT_METHOD" in
             letsencrypt-http|cloudflare-dns)
-                if certbot renew; then
+                if certbot renew --cert-name "${DOMAIN}"; then
+                    [ -f "$CRT" ] && post_hash="$(sha256sum "$CRT" 2>/dev/null | awk '{print $1}' || true)"
                     nowhere_sync_cert_copy || true
-                    systemctl restart nowhere 2>/dev/null || true
-                    success "$(L '续期检查完成')"
+                    if [ "$pre_hash" != "$post_hash" ]; then
+                        if _systemd_available; then systemctl restart nowhere 2>/dev/null || true; fi
+                        success "$(L '证书已更新并重启 Nowhere')"
+                    else
+                        success "$(L '续期检查完成（证书尚未到期，无需重启）')"
+                    fi
                 else
                     warn "$(L '续期失败，请看上方报错')"
                 fi
                 ;;
             letsencrypt-dns)
-                "${ACME_HOME}/acme.sh" --renew -d "${DOMAIN}" && success "$(L '续期检查完成（acme.sh 的 --reloadcmd 会自动重启 nowhere）')" \
-                    || warn "$(L '续期失败，请看上方报错')"
+                local ecc_flag="" acme_rc=0
+                [ -d "${ACME_HOME}/${DOMAIN}_ecc" ] && ecc_flag="--ecc"
+                "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --renew -d "${DOMAIN}" ${ecc_flag:+$ecc_flag} || acme_rc=$?
+                if [ "$acme_rc" -eq 0 ]; then
+                    nowhere_sync_cert_copy || true
+                    success "$(L '续期检查完成（acme.sh 的 --reloadcmd 会自动重启 nowhere）')"
+                elif [ "$acme_rc" -eq 2 ]; then
+                    nowhere_sync_cert_copy || true
+                    success "$(L '续期检查完成（证书尚未到期，无需续签）')"
+                else
+                    warn "$(L '续期失败，请看上方报错')"
+                fi
                 ;;
         esac
     fi
@@ -10240,10 +11803,12 @@ snell_query_latest() {
         if [ -z "$SNELL_LATEST" ] || snell_ver_gt "$v" "$SNELL_LATEST"; then SNELL_LATEST="$v"; fi
     done < <(printf '%s\n' "$all" | tr ' ' '\n' | grep -v '^$')
     # 已安装的版本比能查到的都新（发布页滞后、探测窗口里也没有更新的）时，它自己就是"最新"，
-    # 避免把更旧的版本报成"官方最新"
+    # 避免把更旧的版本报成"官方最新"；stable 通道绝不把测试版回填成 SNELL_LATEST（H17）
     if [ "$SNELL_SOURCE_OK" = "1" ] && [ -n "$current" ] && snell_ver_key "$current" >/dev/null 2>&1 \
         && [ "$(snell_ver_major "$current")" = "$SNELL_MAJOR" ]; then
-        if [ -z "$SNELL_LATEST" ] || snell_ver_gt "$current" "$SNELL_LATEST"; then SNELL_LATEST="$current"; fi
+        if [ "$channel" != "stable" ] || ! snell_is_prerelease "$current"; then
+            if [ -z "$SNELL_LATEST" ] || snell_ver_gt "$current" "$SNELL_LATEST"; then SNELL_LATEST="$current"; fi
+        fi
     fi
     return 0
 }
@@ -10270,8 +11835,9 @@ snell_fetch() {
         return 1
     fi
     chmod 755 "$wd/snell-server"
-    if ! upgrade_binary_precheck "$wd/snell-server" -v; then
-        out="$(cd "$wd" && timeout 10 ./snell-server -v 2>&1 < /dev/null || true)"
+    # 部分 Snell 版本无配置运行 -v 可能返回非 0，仅在出现动态链接库/格式/权限错误时判定无法运行（H17）
+    out="$(cd "$wd" && timeout 10 ./snell-server -v 2>&1 < /dev/null || true)"
+    if [[ "$out" == *"not found"* || "$out" == *"cannot execute"* || "$out" == *"GLIBC"* || "$out" == *"Exec format error"* || "$out" == *"Permission denied"* || "$out" == *"No such file"* ]]; then
         warn "$(L '新二进制无法在本机运行（缺少依赖库或架构不符）:') ${out}"
         return 1
     fi
@@ -10359,7 +11925,7 @@ snell_port_taken() {
 }
 
 snell_write_port_unit() {
-    write_service_unit "$SNELL_PORT_UNIT" "Snell Proxy Service (extra port %i)" "https://kb.nssurge.com/surge-knowledge-base/release-notes/snell" "0" "snell" "snell" "${SNELL_BIN} -l info -c ${SNELL_PORTS_DIR}/%i.conf" "CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW" "65536" "always" "3" "ProtectSystem=full
+    write_service_unit "$SNELL_PORT_UNIT" "Snell Proxy Service (extra port %i)" "https://kb.nssurge.com/surge-knowledge-base/release-notes/snell" "0" "snell" "snell" "${SNELL_BIN} -l info -c ${SNELL_PORTS_DIR}/%i.conf" "CAP_NET_BIND_SERVICE" "65536" "always" "3" "ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
 SyslogIdentifier=snell-server-%i"
@@ -10367,6 +11933,7 @@ SyslogIdentifier=snell-server-%i"
 
 snell_main_healthy() {
     local port
+    _systemd_available || return 1
     systemctl is-active --quiet snell 2>/dev/null || return 1
     port="$(snell_port)"
     [ -n "$port" ] || return 1
@@ -10374,6 +11941,7 @@ snell_main_healthy() {
 }
 
 snell_extra_healthy() {   # snell_extra_healthy 端口
+    _systemd_available || return 1
     systemctl is-active --quiet "snell-port@$1" 2>/dev/null || return 1
     tcp_listening "$1"
 }
@@ -10391,6 +11959,7 @@ snell_healthy() {
 # 重启主服务与全部附加端口实例（换二进制、回滚、手动重启时用）
 snell_restart_all() {
     local p
+    _systemd_available || return 0
     systemctl restart snell 2>/dev/null || true
     while IFS= read -r p; do
         systemctl restart "snell-port@${p}" 2>/dev/null || true
@@ -10402,6 +11971,7 @@ snell_restart_all() {
 # 恢复后同步 Snell 附加端口实例：停掉配置已不存在的实例，再拉起配置里有的实例（M7）
 snell_sync_extras_after_restore() {
     local inst p
+    _systemd_available || return 0
     while IFS= read -r inst; do
         [[ "$inst" == snell-port@*.service ]] || continue
         p="${inst#snell-port@}"; p="${p%.service}"
@@ -10414,33 +11984,48 @@ snell_sync_extras_after_restore() {
 }
 
 snell_start_extras() {
-    local p
+    local p failed=0
     [ -n "$(snell_extra_ports)" ] || return 0
     snell_write_port_unit
+    _systemd_available || return 0
     systemctl daemon-reload
     while IFS= read -r p; do
         systemctl enable "snell-port@${p}" >/dev/null 2>&1 || true
         systemctl restart "snell-port@${p}" 2>/dev/null || true
         if ufw_installed; then ufw allow "${p}/tcp" >/dev/null 2>&1 || true; fi
-        info "$(L '已恢复附加端口') ${p}"
     done < <(snell_extra_ports)
-    return 0
+    sleep 1
+    while IFS= read -r p; do
+        if snell_extra_healthy "$p"; then
+            info "$(L '已恢复附加端口') ${p}"
+        else
+            warn "$(L '附加端口') ${p} $(L '启动后未正常监听，请检查日志：')journalctl -u snell-port@${p} -n 15 --no-pager"
+            failed=1
+        fi
+    done < <(snell_extra_ports)
+    return "$failed"
 }
 
 snell_rollback_binary() {
-    local prev="${1:-}"
+    local prev="${1:-}" det=""
     if [ ! -f "$SNELL_BIN_BACKUP" ]; then
         warn "$(L '没有可回滚的备份二进制')"
         return 1
     fi
     warn "$(L '正在回滚到旧版本')${prev:+(${prev})} ..."
     install -m 755 "$SNELL_BIN_BACKUP" "$SNELL_BIN"
-    if [ -n "$prev" ]; then echo "$prev" > "$SNELL_VERSION_FILE"; fi
+    if [ -n "$prev" ]; then
+        echo "$prev" > "$SNELL_VERSION_FILE"
+    else
+        det="$(timeout 5 "$SNELL_BIN" -v 2>&1 < /dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+[a-z0-9]*' | head -n 1 || true)"
+        if [ -n "$det" ]; then echo "$det" > "$SNELL_VERSION_FILE"; else rm -f "$SNELL_VERSION_FILE"; fi
+    fi
+    snell_fix_perms
     snell_restart_all
     sleep 2
     if snell_healthy; then
         success "$(L '已回滚，服务恢复运行')"
-        notify_send "Snell Auto-Rollback" "Upgrade failed; automatically rolled back to ${prev:-previous} and service recovered." || true
+        notify_send "Snell Auto-Rollback" "Upgrade failed; automatically rolled back to ${prev:-${det:-previous}} and service recovered." || true
     else
         warn "$(L '回滚后服务仍未启动，请查看: journalctl -u snell -n 50 --no-pager')"
         notify_send "Snell Rollback Alert" "Upgrade failed and snell is STILL DOWN after rollback. Check journalctl -u snell." || true
@@ -10500,7 +12085,7 @@ SNCONFEOF
 }
 
 snell_write_service() {
-    write_service_unit "$SNELL_SERVICE" "Snell Proxy Service" "https://kb.nssurge.com/surge-knowledge-base/release-notes/snell" "0" "snell" "snell" "${SNELL_BIN} -l info -c ${SNELL_CONF}" "CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW" "65536" "always" "3" "ProtectSystem=full
+    write_service_unit "$SNELL_SERVICE" "Snell Proxy Service" "https://kb.nssurge.com/surge-knowledge-base/release-notes/snell" "0" "snell" "snell" "${SNELL_BIN} -l info -c ${SNELL_CONF}" "CAP_NET_BIND_SERVICE" "65536" "always" "3" "ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
 SyslogIdentifier=snell-server"
@@ -10711,7 +12296,7 @@ snell_show_config() {
     echo -e "  PSK      : ${GREEN}$(snell_conf_get psk 2>/dev/null || echo '?')${NC}"
     echo -e "  mode     : ${GREEN}$(snell_conf_get mode 2>/dev/null || echo 'default')${NC}"
     echo -e "  $(L 'DNS 偏好 :') ${GREEN}$(snell_conf_get dns-ip-preference 2>/dev/null || echo 'default')${NC}"
-    echo -e "  $(L '自动更新 :') ${GREEN}$([ "$SNELL_AUTO_UPDATE" = "1" ] && echo "开启（${SNELL_CHANNEL} 通道）" || echo "关闭")${NC}"
+    echo -e "  $(L '自动更新 :') ${GREEN}$([ "$SNELL_AUTO_UPDATE" = "1" ] && echo "$(L '开启')（${SNELL_CHANNEL} $(L '通道')）" || echo "$(L '关闭')")${NC}"
     echo ""
     echo -e "${BOLD}$(L 'Surge 节点配置（粘贴到') [Proxy] $(L '段）：')${NC}"
     SNELL_LINE="$(snell_client_line)" && echo -e "${GREEN}${SNELL_LINE}${NC}"
@@ -10873,8 +12458,9 @@ snell_update() {
 snell_install() {
     step "$(L '安装 Snell Server（Surge 官方，v')${SNELL_MAJOR}$(L '）')"
     divider
+    maint_lock_manual || return 1
     local arch current latest port="" psk="" mode="default" pref="default" host name keep=0 ans old_port def_port
-    local hostre='^[][A-Za-z0-9.:_-]+$' namere='^[A-Za-z0-9._-]+$' pskre='^[A-Za-z0-9_-]{12,255}$'
+    local namere='^[A-Za-z0-9._-]+$' pskre='^[A-Za-z0-9_-]{12,255}$'
     arch="$(snell_arch)" || return 1
     preflight_install_check "Snell v${SNELL_MAJOR}" "$SNELL_BIN" "$SNELL_DIR" || return 1
     apt_install curl unzip ca-certificates iproute2 || { warn "$(L '依赖安装失败，请检查 apt 源/网络')"; return 1; }
@@ -10917,8 +12503,10 @@ snell_install() {
     fi
     # 发布页偶尔滞后：本机已装的版本比发布页列出的还新时，重装不降级
     if [ -n "$current" ] && [ "$(snell_ver_major "$current")" = "$SNELL_MAJOR" ] && snell_ver_gt "$current" "$latest"; then
-        info "$(L '本机已安装的') ${current} $(L '比发布页列出的') ${latest} $(L '更新，按') ${current} $(L '重装')"
-        latest="$current"
+        if [ "$SNELL_CHANNEL" != "stable" ] || ! snell_is_prerelease "$current"; then
+            info "$(L '本机已安装的') ${current} $(L '比发布页列出的') ${latest} $(L '更新，按') ${current} $(L '重装')"
+            latest="$current"
+        fi
     fi
     info "$(L '将安装:') ${latest}$(L '（linux-')${arch}$(L '）')"
     if [ -n "$SNELL_NEWER_MAJOR" ]; then
@@ -10962,7 +12550,7 @@ snell_install() {
             2) mode="unshaped" ;;
             3)
                 warn "$(L 'unsafe-raw 下所有流量明文传输，公网使用等于裸奔')"
-                if confirm "$(L '确认使用 unsafe-raw？')" n; then mode="unsafe-raw"; else mode="default"; fi
+                if confirm "$(L '确认使用 unsafe-raw？')" n dangerous; then mode="unsafe-raw"; else mode="default"; fi
                 ;;
             *) mode="default" ;;
         esac
@@ -10979,8 +12567,8 @@ snell_install() {
     while true; do
         read -rp "$(L '客户端连接用的公网地址（回车使用') ${host:-$(L '未探测到，请手动输入')}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
         ans="${ans:-$host}"
-        if [[ -n "$ans" && "$ans" =~ $hostre ]]; then host="$ans"; break; fi
-        warn "$(L '地址不能为空，且只能包含字母、数字和 . : - _') [ ]"
+        if [ -n "$ans" ] && is_safe_host "$ans"; then host="$ans"; break; fi
+        warn "$(L '地址格式不合法，请输入有效的域名或 IP')"
     done
     name="${SNELL_NODE_NAME:-Snell-v${SNELL_MAJOR}}"
     read -rp "$(L '节点名称（回车使用') ${name}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
@@ -10989,34 +12577,49 @@ snell_install() {
     fi
 
     snell_ensure_user || return 1
+    _ADAM_AUTO_RETRY_COUNT=0
     while true; do
         info "$(L '下载') ${latest} ..."
         if snell_fetch "$latest" "$arch"; then break; fi
-        confirm "$(L '下载失败，是否立即重试？')" y || return 1
+        confirm "$(L '下载失败，是否立即重试？')" y retry || return 1
     done
+    local had_prev_bin=0
+    [ -x "$SNELL_BIN" ] && had_prev_bin=1
     snell_apply_binary "$latest"
     local snell_conf_bak=""
     if [ -f "$SNELL_CONF" ]; then snell_conf_bak="${SNELL_CONF}.bak.$(date +%Y%m%d-%H%M%S)"; cp -f "$SNELL_CONF" "$snell_conf_bak" || snell_conf_bak=""; fi
     snell_write_conf "$port" "$psk" "$mode" "$pref"
     snell_write_service
-    systemctl daemon-reload
-    systemctl enable snell >/dev/null 2>&1 || true
-    systemctl restart snell 2>/dev/null || true
-    sleep 2
-    if snell_main_healthy; then
-        [ -n "$snell_conf_bak" ] && rm -f "$snell_conf_bak"
-        success "Snell ${latest} $(L '已启动并监听 TCP') ${port}"
+    if _systemd_available; then
+        systemctl daemon-reload
+        systemctl enable snell >/dev/null 2>&1 || true
+        systemctl restart snell 2>/dev/null || true
+        sleep 2
+        if snell_main_healthy; then
+            [ -n "$snell_conf_bak" ] && rm -f "$snell_conf_bak"
+            success "Snell ${latest} $(L '已启动并监听 TCP') ${port}"
+        else
+            warn "$(L 'Snell 未能正常启动，最近日志：')"
+            journalctl -u snell -n 20 --no-pager 2>/dev/null || true
+            if [ -n "$snell_conf_bak" ] && [ -f "$snell_conf_bak" ]; then
+                cp -f "$snell_conf_bak" "$SNELL_CONF"; rm -f "$snell_conf_bak"; snell_fix_perms; info "$(L '已恢复旧配置')"
+            elif [ "$had_prev_bin" = "0" ]; then
+                systemctl disable --now snell >/dev/null 2>&1 || true
+                rm -f "$SNELL_BIN" "$SNELL_CONF" "$SNELL_SERVICE" "$SNELL_VERSION_FILE"
+                systemctl daemon-reload >/dev/null 2>&1 || true
+                info "$(L '首次安装启动失败，已清理本次新增文件')"
+            fi
+            if [ "$had_prev_bin" = "1" ]; then snell_rollback_binary "$current" || true; fi
+            return 1
+        fi
     else
-        warn "$(L 'Snell 未能正常启动，最近日志：')"
-        journalctl -u snell -n 20 --no-pager 2>/dev/null || true
-        if [ -n "$snell_conf_bak" ] && [ -f "$snell_conf_bak" ]; then cp -f "$snell_conf_bak" "$SNELL_CONF"; rm -f "$snell_conf_bak"; snell_fix_perms; info "$(L '已恢复旧配置')"; fi
-        snell_rollback_binary "$current" || true
-        return 1
+        [ -n "$snell_conf_bak" ] && rm -f "$snell_conf_bak"
+        warn "$(L '未检测到 systemd 运行环境，已写入二进制与配置但跳过启动服务')"
     fi
 
     SNELL_PUBLIC_HOST="$host"; SNELL_NODE_NAME="$name"
     snell_save_state
-    snell_start_extras
+    snell_start_extras || warn "$(L '部分 Snell 附加端口未成功启动，请查看上方日志')"
 
     fw_allow_for_service "${port}/tcp"
     if [ -n "$old_port" ] && [ "$old_port" != "$port" ]; then fw_prune_old_specs "${old_port}/tcp"; fi
@@ -11060,7 +12663,7 @@ snell_reconfig() {
     case "$choice" in
         1)
             read -rp "$(L '新的监听端口:') " ans || { [ -n "$ans" ] || return 1; }
-            if [[ ! "$ans" =~ ^[0-9]+$ ]] || [ "$((10#$ans))" -lt 1 ] || [ "$((10#$ans))" -gt 65535 ]; then warn "$(L '端口不合法')"; return 1; fi
+            if ! validate_port "$ans"; then warn "$(L '端口不合法')"; return 1; fi
             ans=$((10#$ans))
             if [ "$ans" != "$old_port" ] && snell_port_taken "$ans"; then warn "$(L '端口') ${ans} $(L '已经是本机的一份 Snell 附加端口配置')"; return 1; fi
             if snell_port_conflict "$ans"; then warn "$(L 'TCP 端口') ${ans} $(L '已被其他进程占用')"; return 1; fi
@@ -11080,7 +12683,7 @@ snell_reconfig() {
             read -rp "$(L '选择:') " ans || { [ -n "$ans" ] || return 1; }
             case "$ans" in
                 1) mode="default" ;; 2) mode="unshaped" ;;
-                3) if confirm "$(L 'unsafe-raw 为明文传输，确认？')" n; then mode="unsafe-raw"; else return 0; fi ;;
+                3) if confirm "$(L 'unsafe-raw 为明文传输，确认？')" n dangerous; then mode="unsafe-raw"; else return 0; fi ;;
                 *) warn "$(L '无效选择')"; return 1 ;;
             esac
             ;;
@@ -11093,11 +12696,11 @@ snell_reconfig() {
             esac
             ;;
         6)
-            local hostre='^[][A-Za-z0-9.:_-]+$' namere='^[A-Za-z0-9._-]+$'
+            local namere='^[A-Za-z0-9._-]+$'
             snell_load_state
             read -rp "$(L '公网地址（回车保持') ${SNELL_PUBLIC_HOST:-$(L '未设置')}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
             if [ -n "$ans" ]; then
-                if [[ "$ans" =~ $hostre ]]; then SNELL_PUBLIC_HOST="$ans"; else warn "$(L '地址格式不合法，未修改')"; fi
+                if is_safe_host "$ans"; then SNELL_PUBLIC_HOST="$ans"; else warn "$(L '地址格式不合法，未修改')"; fi
             fi
             read -rp "$(L '节点名称（回车保持') ${SNELL_NODE_NAME:-Snell-v${SNELL_MAJOR}}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
             if [ -n "$ans" ]; then
@@ -11134,12 +12737,12 @@ snell_reconfig() {
 
 snell_status() {
     snell_require || return 1
-    systemctl status snell --no-pager 2>/dev/null | head -n 12 || true
+    if _systemd_available; then systemctl status snell --no-pager 2>/dev/null | head -n 12 || true; fi
     divider
     snell_load_state
     echo -e "  $(L '版本     :') $(snell_installed_version)"
     echo -e "  $(L '监听     :') $(snell_conf_get listen 2>/dev/null || echo '?')"
-    echo -e "  $(L '自动更新 :') $([ "$SNELL_AUTO_UPDATE" = "1" ] && echo "开启（${SNELL_CHANNEL} 通道）" || echo "关闭")"
+    echo -e "  $(L '自动更新 :') $([ "$SNELL_AUTO_UPDATE" = "1" ] && echo "$(L '开启')（${SNELL_CHANNEL} $(L '通道')）" || echo "$(L '关闭')")"
     echo "  $(L '最近的维护记录：')"
     if [ -s "$MAINT_LOG" ]; then grep -E 'Snell|snell' "$MAINT_LOG" 2>/dev/null | tail -n 5 || true; else echo "    $(L '（暂无）')"; fi
     return 0
@@ -11251,25 +12854,32 @@ snell_health_check() {
 # 一键修复核心逻辑（quiet 模式供看门狗二段自愈调用）
 _snell_repair_core() {
     local quiet="${1:-}" port rp
+    [ -x "$SNELL_BIN" ] || return 1
     port="$(snell_port)"
     snell_ensure_user || return 1
     snell_write_service
     snell_fix_perms
-    systemctl daemon-reload
-    systemctl reset-failed snell >/dev/null 2>&1 || true
-    systemctl enable snell >/dev/null 2>&1 || true
+    if _systemd_available; then
+        systemctl daemon-reload
+        systemctl reset-failed snell >/dev/null 2>&1 || true
+        systemctl enable snell >/dev/null 2>&1 || true
+    fi
     reserved_ports_sync || true
     if [ -n "$port" ] && ufw_active; then ufw allow "${port}/tcp" >/dev/null 2>&1 || true; fi
     maint_install_timers || true
     while IFS= read -r rp; do
         [ -n "$rp" ] || continue
-        systemctl reset-failed "snell-port@${rp}" >/dev/null 2>&1 || true
+        if _systemd_available; then systemctl reset-failed "snell-port@${rp}" >/dev/null 2>&1 || true; fi
         if ufw_active; then ufw allow "${rp}/tcp" >/dev/null 2>&1 || true; fi
     done < <(snell_extra_ports)
-    snell_sync_extras_after_restore
-    systemctl restart snell 2>/dev/null || true
-    sleep 2
-    snell_healthy
+    snell_sync_extras_after_restore || true
+    if _systemd_available; then
+        systemctl restart snell 2>/dev/null || true
+        sleep 2
+        snell_healthy
+    else
+        return 0
+    fi
 }
 
 # 一键修复：补齐服务单元 / 权限 / 保留端口 / 防火墙 / 定时器，然后重启并复查
@@ -11325,14 +12935,16 @@ snell_uninstall() {
     local port p ports
     port="$(snell_port)"
     ports="$(snell_all_ports | tr '\n' ' ')"
-    if ! confirm "$(L '确认卸载 Snell（全部端口配置:') ${ports:-$(L '无')}$(L '）？')" n; then info "$(L '已取消')"; return 0; fi
-    systemctl disable --now snell >/dev/null 2>&1 || true
-    while IFS= read -r p; do
-        systemctl disable --now "snell-port@${p}" >/dev/null 2>&1 || true
-    done < <(snell_extra_ports)
+    if ! confirm "$(L '确认卸载 Snell（全部端口配置:') ${ports:-$(L '无')}$(L '）？')" n dangerous; then info "$(L '已取消')"; return 0; fi
+    if _systemd_available; then
+        systemctl disable --now snell >/dev/null 2>&1 || true
+        while IFS= read -r p; do
+            systemctl disable --now "snell-port@${p}" >/dev/null 2>&1 || true
+        done < <(snell_extra_ports)
+    fi
     rm -f "$SNELL_PORT_UNIT"
     rm -f "$SNELL_SERVICE" "$SNELL_BIN" "$SNELL_BIN_BACKUP" "$SNELL_VERSION_FILE"
-    systemctl daemon-reload
+    if _systemd_available; then systemctl daemon-reload; fi
     if [ -n "${ports// /}" ] && ufw_installed; then
         if confirm "$(L '同时删除防火墙里 Snell 端口（')${ports}$(L '）的放行规则？')" y; then
             # v8.6（BUG-09）：删除前校验是否被其他已安装服务复用
@@ -11346,7 +12958,7 @@ snell_uninstall() {
             done < <(printf '%s\n' "$ports" | tr ' ' '\n' | grep -v '^$')
         fi
     fi
-    if confirm "$(L '同时删除配置目录') ${SNELL_DIR}$(L '（含 PSK）？')" n; then
+    if confirm "$(L '同时删除配置目录') ${SNELL_DIR}$(L '（含 PSK）？')" n dangerous; then
         rm -rf "$SNELL_DIR"
         userdel snell >/dev/null 2>&1 || true
     else
@@ -11527,15 +13139,18 @@ xray_query_latest() {
         [[ "$tag" =~ $re ]] || continue
         XRAY_SOURCE_OK=1
         if [ -z "$XRAY_LATEST_ANY" ] || xray_ver_gt "$tag" "$XRAY_LATEST_ANY"; then XRAY_LATEST_ANY="$tag"; fi
-        # flag="?" 来自 atom 兜底（GitHub API 被限流时取不到预发布标记）：stable 通道只跳过
-        # 已知预发布（flag=1），未知标记的按最新发布继续并在下面警告，免得限流时 stable 全灭
-        if [ "$channel" = "stable" ] && [ "$flag" = "1" ]; then continue; fi
+        if [ "$channel" = "stable" ] && [ "$flag" != "0" ]; then continue; fi
         if [ -z "$XRAY_LATEST" ] || xray_ver_gt "$tag" "$XRAY_LATEST"; then
             XRAY_LATEST="$tag"; XRAY_LATEST_IS_PRE="$flag"
         fi
     done < <(xray_list_releases)
-    if [ "$channel" = "stable" ] && [ -n "$XRAY_LATEST" ] && [ "$XRAY_LATEST_IS_PRE" = "?" ]; then
-        warn "$(L 'GitHub API 被限流，取不到预发布标记；stable 通道暂按最新发布继续，请稍后确认是否为正式版')"
+    # GitHub API 限流时 atom 不带 prerelease 标记：改走 /releases/latest 302 重定向（GitHub 只会指向正式版；H17）
+    if [ "$channel" = "stable" ] && [ -z "$XRAY_LATEST" ]; then
+        tag="$(github_latest_tag "$XRAY_REPO" 2>/dev/null || true)"
+        if [[ "$tag" =~ $re ]]; then
+            XRAY_LATEST="$tag"; XRAY_LATEST_IS_PRE="0"; XRAY_SOURCE_OK=1
+            if [ -z "$XRAY_LATEST_ANY" ] || xray_ver_gt "$tag" "$XRAY_LATEST_ANY"; then XRAY_LATEST_ANY="$tag"; fi
+        fi
     fi
     return 0
 }
@@ -11630,7 +13245,10 @@ xray_apply_binary() {
     install -m 755 "$XRAY_DL_DIR/xray" "$XRAY_BIN"
     local f
     for f in geoip.dat geosite.dat; do
-        if [ -f "$XRAY_DL_DIR/$f" ]; then install -m 644 "$XRAY_DL_DIR/$f" "$XRAY_DIR/$f"; fi
+        if [ -f "$XRAY_DL_DIR/$f" ]; then
+            [ -f "$XRAY_DIR/$f" ] && cp -f "$XRAY_DIR/$f" "$XRAY_DIR/${f}.previous" 2>/dev/null || true
+            install -m 644 "$XRAY_DL_DIR/$f" "$XRAY_DIR/$f"
+        fi
     done
     return 0
 }
@@ -11690,8 +13308,9 @@ xray_ensure_geo_data() {
 # 大陆流量拦截开关（geoip:cn / geosite:cn → block）：xray cnblock [on|off]，不带参数=切换
 xray_cnblock() {
     xray_require || return 1
-    local want="${1:-}"
+    local want="${1:-}" prev_cn=""
     xray_load_state
+    prev_cn="${XRAY_CN_BLOCK:-1}"
     case "$want" in
         on) XRAY_CN_BLOCK="1" ;;
         off) XRAY_CN_BLOCK="0" ;;
@@ -11712,7 +13331,11 @@ xray_cnblock() {
     if xray_reload; then
         success "$(L '大陆流量拦截（geoip:cn / geosite:cn → 拦截）：')$([ "$XRAY_CN_BLOCK" = "1" ] && echo "$(L '开')" || echo "$(L '关')")"
     else
-        warn "$(L '配置重载失败，拦截状态未生效，请查看日志')"
+        warn "$(L '配置重载失败，正在回滚拦截状态...')"
+        XRAY_CN_BLOCK="$prev_cn"
+        xray_save_state
+        xray_write_base
+        xray_reload >/dev/null 2>&1 || true
         return 1
     fi
     return 0
@@ -11720,7 +13343,7 @@ xray_cnblock() {
 
 xray_write_base() {
     install -d -m 750 "$XRAY_CONF_D"
-    local fwd_rule="" fwd_tags="" f fid fen cn_rules="" priv_ips='"geoip:private"'
+    local fwd_rule="" fwd_tags="" f fid fen cn_rules="" priv_ips='"geoip:private", "100.64.0.0/10", "::ffff:0:0/96"' tmpf
     while IFS= read -r f; do
         env_file_safe "$f" || continue
         fen="$(xray_fwd_env_get "$f" FWD_ENABLED)"
@@ -11735,14 +13358,15 @@ xray_write_base() {
 "
     fi
     if [ ! -s "${XRAY_DIR}/geoip.dat" ]; then
-        priv_ips='"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"'
+        priv_ips='"127.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10", "::ffff:0:0/96"'
     fi
     if [ "${XRAY_CN_BLOCK:-1}" = "1" ] && [ -s "${XRAY_DIR}/geoip.dat" ] && [ -s "${XRAY_DIR}/geosite.dat" ]; then
         cn_rules=",
       { \"type\": \"field\", \"ip\": [\"geoip:cn\"], \"outboundTag\": \"block\" },
       { \"type\": \"field\", \"domain\": [\"geosite:cn\"], \"outboundTag\": \"block\" }"
     fi
-    cat > "${XRAY_CONF_D}/00-base.json" << XRBASE
+    tmpf="$(mktemp "${XRAY_CONF_D}/.00-base.XXXXXX")" || return 1
+    cat > "$tmpf" << XRBASE || { rm -f "$tmpf"; return 1; }
 {
   "log": { "loglevel": "warning" },
   "outbounds": [
@@ -11750,13 +13374,15 @@ xray_write_base() {
     { "tag": "block", "protocol": "blackhole" }
   ],
   "routing": {
-    "domainStrategy": "AsIs",
+    "domainStrategy": "IPIfNonMatch",
     "rules": [
 ${fwd_rule}      { "type": "field", "ip": [${priv_ips}], "outboundTag": "block" }${cn_rules}
     ]
   }
 }
 XRBASE
+    chmod 640 "$tmpf"
+    mv -f "$tmpf" "${XRAY_CONF_D}/00-base.json" || { rm -f "$tmpf"; return 1; }
 }
 
 xray_write_service() {
@@ -11836,10 +13462,10 @@ xray_healthy() {
 
 # 校验配置并（重）启动；没有节点且无转发规则时停止服务
 xray_reload() {
-    local out
+    local out i
     xray_fix_perms
     if [ "$(xray_node_count)" -eq 0 ] && [ "$(xray_fwd_enabled_count)" -eq 0 ]; then
-        systemctl disable --now adam-xray >/dev/null 2>&1 || true
+        if _systemd_available; then systemctl disable --now adam-xray >/dev/null 2>&1 || true; fi
         info "$(L '当前没有节点与转发规则，Xray 服务已停止')"
         return 0
     fi
@@ -11848,11 +13474,19 @@ xray_reload() {
         printf '%s\n' "$out" | tail -n 8
         return 1
     fi
+    if ! _systemd_available; then
+        warn "$(L '未检测到 systemd 运行环境，已通过配置校验但跳过启动服务')"
+        return 0
+    fi
+    [ -f "$XRAY_SERVICE" ] || xray_write_service
     systemctl daemon-reload
+    systemctl reset-failed adam-xray >/dev/null 2>&1 || true
     systemctl enable adam-xray >/dev/null 2>&1 || true
     systemctl restart adam-xray 2>/dev/null || true
-    sleep 2
-    if xray_healthy; then return 0; fi
+    for i in 1 2 3 4 5 6 7 8; do
+        if xray_healthy; then return 0; fi
+        sleep 1
+    done
     warn "$(L 'Xray 未能正常启动，最近日志：')"
     journalctl -u adam-xray -n 15 --no-pager 2>/dev/null || true
     return 1
@@ -12344,19 +13978,31 @@ N_NAME=\"${name}\"" || return 1
 }
 
 # 把证书复制到节点目录（Xray 以非 root 运行，读不了 /etc/letsencrypt 下 root 专属的私钥）
+# 原子写入 + 证书/私钥匹配校验（H2/H17）
 xray_install_cert() {
     local tag="$1" crt="$2" key="$3" dir="${XRAY_CERT_DIR}/$1"
+    [ -s "$crt" ] && [ -s "$key" ] || return 1
+    cert_key_matches "$crt" "$key" || { warn "$(L '证书与私钥不匹配，已拒绝部署')"; return 1; }
     install -d -m 750 "$dir"
-    install -m 640 "$crt" "$dir/fullchain.pem" || return 1
-    install -m 640 "$key" "$dir/privkey.pem" || return 1
+    local tmp_c tmp_k
+    tmp_c="$(mktemp "${dir}/.fullchain.XXXXXX")" || return 1
+    tmp_k="$(mktemp "${dir}/.privkey.XXXXXX")" || { rm -f "$tmp_c"; return 1; }
+    if ! install -m 640 "$crt" "$tmp_c" || ! install -m 640 "$key" "$tmp_k"; then
+        rm -f "$tmp_c" "$tmp_k"
+        return 1
+    fi
+    if ! mv -f "$tmp_c" "$dir/fullchain.pem" || ! mv -f "$tmp_k" "$dir/privkey.pem"; then
+        rm -f "$tmp_c" "$tmp_k"
+        return 1
+    fi
     return 0
 }
 
-# 每日维护时调用：外部证书续期后把新文件同步进来并重启
+# 每日维护及 certbot deploy hook 调用：外部证书续期后校验并同步进来并重启（带失败回滚；H2/H17）
 # v8.6：CDN TLS 回源自签证书（有效期 365–730 天随机）缺失或剩余 < 30 天时自动轮换
 xray_sync_certs() {
-    local tag changed=0
-    local -a _ntags=()
+    local tag changed=0 _sync_bak=""
+    local -a _ntags=() _changed_tags=()
     while IFS= read -r tag; do [ -n "$tag" ] && _ntags+=("$tag"); done < <(xray_node_tags)
     for tag in "${_ntags[@]}"; do
         (
@@ -12370,22 +14016,56 @@ xray_sync_certs() {
                 maint_log "[Xray] $(L '自签回源证书已轮换'): $tag"
                 exit 0
             fi
-            [ -f "$N_CERT_SRC" ] && [ -f "$N_KEY_SRC" ] || exit 1
+            [ -s "$N_CERT_SRC" ] && [ -s "$N_KEY_SRC" ] || exit 1
             cmp -s "$N_CERT_SRC" "${XRAY_CERT_DIR}/${tag}/fullchain.pem" && cmp -s "$N_KEY_SRC" "${XRAY_CERT_DIR}/${tag}/privkey.pem" && exit 1
+            if ! cert_key_matches "$N_CERT_SRC" "$N_KEY_SRC"; then
+                warn "[Xray] $(L '外部证书与私钥不匹配，跳过同步'): $tag"
+                exit 1
+            fi
+            local _ndays=""
+            _ndays="$(cert_expiry_days "$N_CERT_SRC" 2>/dev/null || true)"
+            if [[ "$_ndays" =~ ^-?[0-9]+$ ]] && [ "$_ndays" -le 0 ]; then
+                warn "[Xray] $(L '外部证书已过期，跳过同步'): $tag"
+                exit 1
+            fi
             xray_install_cert "$tag" "$N_CERT_SRC" "$N_KEY_SRC" || { warn "[Xray] $(L '证书同步失败'): $tag"; exit 1; }
-        ) && changed=1
+        ) && { changed=1; _changed_tags+=("$tag"); }
     done
     if [ "$changed" = "1" ]; then
         xray_fix_perms
-        systemctl restart adam-xray >/dev/null 2>&1 || true
-        maint_log "[Xray] $(L '检测到证书已续期，已同步并重启')"
+        if _systemd_available && [ -f "$XRAY_SERVICE" ]; then
+            if ! xray_reload >/dev/null 2>&1; then
+                warn "[Xray] $(L '证书同步后重启失败，请检查日志：journalctl -u adam-xray -n 20')"
+                return 1
+            fi
+        fi
+        maint_log "[Xray] $(L '检测到证书已续期，已同步并重启') (${_changed_tags[*]})"
     fi
     return 0
 }
 
-# certbot 自动续期只负责“续签”，新证书的同步与重启由每日维护的 xray_sync_certs 负责
+# 安装 Xray 的 certbot deploy hook + 启用续期定时器与每日维护定时器（H2/H17）
 xray_ensure_certbot_timer() {
-    if systemctl list-unit-files certbot.timer 2>/dev/null | awk '/^certbot\.timer/{f=1} END{exit !f}'; then
+    local hook_dir="/etc/letsencrypt/renewal-hooks/deploy"
+    local hook="${hook_dir}/sync-adam-xray.sh"
+    if [ -d /etc/letsencrypt ]; then
+        install -d -m 755 "$hook_dir" 2>/dev/null || true
+        local htmp=""
+        htmp="$(mktemp "${hook_dir}/.sync-xray.XXXXXX" 2>/dev/null || true)"
+        if [ -n "$htmp" ]; then
+            cat > "$htmp" << XHOOKEOF
+#!/usr/bin/env bash
+set -euo pipefail
+[ -x "${XRAY_BIN}" ] || exit 0
+[ -x "${MANAGER_PATH}" ] || exit 0
+"${MANAGER_PATH}" xray repair >/dev/null 2>&1 || true
+XHOOKEOF
+            chmod 755 "$htmp"
+            mv -f "$htmp" "$hook" 2>/dev/null || rm -f "$htmp"
+        fi
+    fi
+    maint_install_timers >/dev/null 2>&1 || true
+    if _systemd_available && systemctl list-unit-files certbot.timer 2>/dev/null | awk '/^certbot\.timer/{f=1} END{exit !f}'; then
         systemctl enable --now certbot.timer 2>/dev/null || warn "$(L 'certbot.timer 启用失败，自动续期可能不工作')"
         return 0
     fi
@@ -12399,7 +14079,7 @@ xray_obtain_cert() {
     local domain="$1" tag="$2" email="$3"
     local le_crt="/etc/letsencrypt/live/${domain}/fullchain.pem"
     local le_key="/etc/letsencrypt/live/${domain}/privkey.pem"
-    local ans src_crt="" src_key="" occ80=""
+    local ans src_crt="" src_key="" occ80="" opened_80=0
     if cert_is_valid "$domain" "$le_crt" "$le_key"; then
         info "$(L '检测到该域名已有有效证书，直接复用')"
         xray_install_cert "$tag" "$le_crt" "$le_key" || { warn "$(L '证书复制失败')"; return 1; }
@@ -12407,6 +14087,7 @@ xray_obtain_cert() {
         xray_ensure_certbot_timer
         return 0
     fi
+    _ADAM_AUTO_RETRY_COUNT=0
     while true; do
         echo "$(L '证书申请方式：')"
         echo "  1) $(L 'HTTP-01（域名解析到本机 + 开放 80 端口，自动续期）')"
@@ -12422,11 +14103,15 @@ xray_obtain_cert() {
                 read -rp "$(L '私钥文件路径（privkey.pem）:') " src_key || return 1
                 if [ ! -f "$src_crt" ] || [ ! -f "$src_key" ]; then
                     warn "$(L '证书或私钥文件不存在')"
-                    confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1
+                    confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1
+                fi
+                if ! cert_key_matches "$src_crt" "$src_key"; then
+                    warn "$(L '证书与私钥不匹配')"
+                    confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1
                 fi
                 if ! cert_covers_domain "$src_crt" "$domain"; then
                     warn "$(L '该证书的域名列表里没有') ${domain}"
-                    confirm "$(L '仍要使用？')" n || { confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1; }
+                    confirm "$(L '仍要使用？')" n dangerous || { confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1; }
                 fi
                 xray_install_cert "$tag" "$src_crt" "$src_key" || { warn "$(L '证书复制失败')"; return 1; }
                 XRAY_OBT_CRT="$src_crt"; XRAY_OBT_KEY="$src_key"
@@ -12439,12 +14124,12 @@ xray_obtain_cert() {
                 if [ -s /etc/cloudflare/credentials.ini ] && confirm "$(L '检测到已有 Cloudflare 凭证文件（/etc/cloudflare/credentials.ini），是否直接复用？')" y; then
                     :
                 else
-                    prompt_cloudflare_creds || { confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1; }
+                    prompt_cloudflare_creds || { confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1; }
                     write_cloudflare_creds
                 fi
                 info "$(L '证书申请中（Cloudflare DNS-01，约需 30-60 秒）...')"
                 if certbot certonly --dns-cloudflare --dns-cloudflare-credentials /etc/cloudflare/credentials.ini \
-                    --non-interactive --agree-tos --email "$email" -d "$domain" \
+                    --non-interactive --agree-tos --email "$email" --cert-name "$domain" -d "$domain" \
                     --dns-cloudflare-propagation-seconds 30 \
                     && verify_issued_cert "$domain" "$le_crt" "$le_key"; then
                     success "$(L '证书申请成功')"
@@ -12454,7 +14139,7 @@ xray_obtain_cert() {
                     return 0
                 fi
                 warn "$(L '证书申请失败：检查 CF 凭证与域名归属')"
-                confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1
+                confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1
                 ;;
             *)
                 if ! check_domain_dns "$domain"; then
@@ -12467,11 +14152,14 @@ xray_obtain_cert() {
                     confirm "$(L '仍要继续？')" n || continue
                 fi
                 apt_install certbot || { warn "$(L 'certbot 安装失败')"; return 1; }
-                info "$(L '证书申请中（HTTP-01，需 80 端口）...')"
-                ufw allow 80/tcp 2>/dev/null || true
+                info "$(L '证书申请中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...')"
+                opened_80=0
+                if ufw_active && ! fw_is_allowed 80 tcp; then
+                    ufw allow 80/tcp >/dev/null 2>&1 && opened_80=1 || true
+                fi
                 if certbot certonly --standalone --preferred-challenges http --non-interactive \
-                    --agree-tos --email "$email" -d "$domain" \
-                    --http-01-port 80 --http-01-address 0.0.0.0 \
+                    --agree-tos --email "$email" --cert-name "$domain" -d "$domain" \
+                    --http-01-port 80 \
                     && verify_issued_cert "$domain" "$le_crt" "$le_key"; then
                     success "$(L '证书申请成功')"
                     xray_ensure_certbot_timer
@@ -12479,8 +14167,11 @@ xray_obtain_cert() {
                     XRAY_OBT_CRT="$le_crt"; XRAY_OBT_KEY="$le_key"
                     return 0
                 fi
+                if [ "$opened_80" = "1" ] && ! port_used_by_other_services "80/tcp" xray; then
+                    ufw delete allow 80/tcp >/dev/null 2>&1 || true
+                fi
                 warn "$(L '证书申请失败：检查域名解析与 80 端口')"
-                confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1
+                confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1
                 ;;
         esac
     done
@@ -12488,20 +14179,20 @@ xray_obtain_cert() {
 
 # VLESS + XHTTP + TLS（直连域名证书）：TLS 只验证 SNI=域名，server 地址用域名或本机 IP 均可
 xray_add_xhttp_tls() {
-    local port uuid tag listen name path xpad domain email re='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
+    local port uuid tag listen name path xpad domain email
     echo "$(L '直连域名证书节点：客户端连域名或本机 IP 均可（SNI 始终为域名，证书只验证域名）')"
     while true; do
         read -rp "$(L '域名（须已解析到本机，证书将签发给它）:') " domain || { [ -n "$domain" ] || return 1; }
         domain="$(printf '%s' "$domain" | tr -d ' \r\n')"
         domain="${domain,,}"
-        if [[ "$domain" == *.* && "$domain" =~ $re ]] && is_safe_host "$domain"; then break; fi
+        if is_valid_domain "$domain"; then break; fi
         warn "$(L '域名格式不正确')"
     done
     while true; do
         read -rp "$(L 'ACME 邮箱（证书账户用）:') " email || { [ -n "$email" ] || return 1; }
         email="$(printf '%s' "$email" | tr -d ' \r\n')"
-        [ -n "$email" ] && break
-        warn "$(L '邮箱不能为空')"
+        if [[ "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then break; fi
+        warn "$(L '邮箱格式不正确（例: admin@example.com）')"
     done
     xray_new_node_begin 443 xhttp-tls VLESS-XHTTP-TLS || return 1
     port="$XN_PORT"; uuid="$XN_UUID"; listen="$XN_LISTEN"; path="$XN_PATH"; xpad="$XN_XPAD"; tag="$XN_TAG"; name="$XN_NAME"
@@ -12553,22 +14244,16 @@ xray_host_domain() {
     return 1
 }
 
-# REALITY serverNames：伪装站点 + 当前域名地址（若是域名；域名作 server 地址时客户端握手用的 SNI 就是它）
+# REALITY serverNames：仅含伪装目标域名，绝不把 VPS 自有域名写入 serverNames 防止关联泄露（H17）
 xray_reality_snis_json() {
-    local sni="$1" dom
-    dom="$(xray_host_domain || true)"
-    if [ -n "$dom" ] && [ "$dom" != "$sni" ]; then
-        printf '["%s", "%s"]' "$sni" "$dom"
-    else
-        printf '["%s"]' "$sni"
-    fi
+    local sni="$1"
+    printf '["%s"]' "$sni"
 }
 
-# 把全部 REALITY 节点的 serverNames 同步为 [伪装站点, 当前域名地址?]；原子写 + 失败自动回滚
+# 把全部 REALITY 节点的 serverNames 同步为 [伪装站点]；备份放 0700 目录防私钥泄露到 /tmp（H17）
 xray_sync_reality_snis() {
-    local tag conf rc changed=0 dom bak_dir=""
+    local tag conf rc changed=0 bak_dir=""
     xray_load_state
-    dom="$(xray_host_domain || true)"
     command -v python3 >/dev/null 2>&1 || { warn "$(L '未找到 python3，无法同步 REALITY 域名')"; return 1; }
     local -a _ntags=() _baks=()
     while IFS= read -r tag; do [ -n "$tag" ] && _ntags+=("$tag"); done < <(xray_node_tags)
@@ -12578,13 +14263,14 @@ xray_sync_reality_snis() {
         conf="${XRAY_CONF_D}/10-in-${tag}.json"
         [ -f "$conf" ] || continue
         if [ -z "$bak_dir" ]; then
-            bak_dir="$(mktemp -d /tmp/adam-xray-sni.XXXXXX 2>/dev/null || true)"
+            bak_dir="$(umask 077; mktemp -d "${XRAY_CONF_DIR}/.sni-bak.XXXXXX" 2>/dev/null || mktemp -d /tmp/adam-xray-sni.XXXXXX 2>/dev/null || true)"
+            [ -n "$bak_dir" ] && chmod 700 "$bak_dir" 2>/dev/null || true
         fi
-        [ -n "$bak_dir" ] && cp -a "$conf" "${bak_dir}/$(basename "$conf")" 2>/dev/null && _baks+=("$conf")
+        [ -n "$bak_dir" ] && ( umask 077; cp -f "$conf" "${bak_dir}/$(basename "$conf")" ) 2>/dev/null && _baks+=("$conf")
         rc=0
-        python3 - "$conf" "$N_SNI" "$dom" <<'PYEOF' || rc=$?
+        python3 - "$conf" "$N_SNI" <<'PYEOF' || rc=$?
 import json, os, sys, tempfile
-conf, sni, dom = sys.argv[1], sys.argv[2], sys.argv[3]
+conf, sni = sys.argv[1], sys.argv[2]
 try:
     with open(conf, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -12592,8 +14278,6 @@ except Exception as e:
     print("json load failed: %s" % e, file=sys.stderr)
     sys.exit(1)
 snis = [sni]
-if dom and dom != sni:
-    snis.append(dom)
 changed = False
 for ib in data.get("inbounds", []):
     rs = ib.get("streamSettings", {}).get("realitySettings")
@@ -12630,7 +14314,7 @@ PYEOF
         if ! xray_reload; then
             if [ -n "$bak_dir" ]; then
                 for conf in "${_baks[@]}"; do
-                    [ -f "${bak_dir}/$(basename "$conf")" ] && cp -a "${bak_dir}/$(basename "$conf")" "$conf" 2>/dev/null || true
+                    [ -f "${bak_dir}/$(basename "$conf")" ] && cp -f "${bak_dir}/$(basename "$conf")" "$conf" 2>/dev/null || true
                 done
                 xray_fix_perms
                 xray_reload >/dev/null 2>&1 || true
@@ -12638,7 +14322,7 @@ PYEOF
             fi
             return 1
         fi
-        info "$(L '已同步 REALITY serverNames（域名地址可用）')"
+        info "$(L '已同步 REALITY serverNames')"
     fi
     [ -n "$bak_dir" ] && rm -rf "$bak_dir"
     return 0
@@ -12668,13 +14352,13 @@ xray_gen_self_signed_cert() {
 
 xray_add_xhttp_cdn() {
     local port uuid tag listen name path xpad domain ans origin="tls" crt="" key="" src_crt="" src_key="" cport="443" tls_block="" fp="chrome"
-    local re='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' dir
+    local dir
     echo "$(L '本节点用于套 CDN（如 Cloudflare）：客户端连 CDN 的域名，CDN 再回源到本机。')"
     while true; do
         read -rp "$(L '已接入 CDN 的域名（如 cdn.example.com）:') " domain || { [ -n "$domain" ] || return 1; }
         domain="$(printf '%s' "$domain" | tr -d ' \r\n')"
         domain="${domain,,}"
-        if [[ "$domain" == *.* && "$domain" =~ $re ]]; then break; fi
+        if is_valid_domain "$domain"; then break; fi
         warn "$(L '域名格式不正确')"
     done
     echo "$(L 'CDN 回源方式：')"
@@ -12687,9 +14371,10 @@ xray_add_xhttp_cdn() {
             read -rp "$(L '证书文件路径（fullchain.pem）:') " src_crt || { [ -n "$src_crt" ] || return 1; }
             read -rp "$(L '私钥文件路径（privkey.pem）:') " src_key || { [ -n "$src_key" ] || return 1; }
             if [ ! -f "$src_crt" ] || [ ! -f "$src_key" ]; then warn "$(L '证书或私钥文件不存在')"; return 1; fi
+            if ! cert_key_matches "$src_crt" "$src_key"; then warn "$(L '证书与私钥不匹配')"; return 1; fi
             if ! cert_covers_domain "$src_crt" "$domain"; then
                 warn "$(L '该证书的域名列表里没有') ${domain}"
-                confirm "$(L '仍要使用？')" n || return 1
+                confirm "$(L '仍要使用？')" n dangerous || return 1
             fi
             ;;
         3) origin="plain" ;;
@@ -12868,12 +14553,12 @@ xray_node_link() {
 
 xray_type_label() {
     case "$1" in
-        vision)        printf 'VLESS + REALITY + Vision' ;;
-        xhttp-reality) printf 'VLESS + XHTTP + REALITY' ;;
-        xhttp-cdn)     printf 'VLESS + XHTTP（CDN）' ;;
-        xhttp-tls)     printf 'VLESS + XHTTP + TLS（直连域名证书）' ;;
-        venc)          printf 'VLESS Encryption + XHTTP' ;;
-        ss2022)        printf 'Shadowsocks 2022' ;;
+        vision)        printf '%s' 'VLESS + REALITY + Vision' ;;
+        xhttp-reality) printf '%s' 'VLESS + XHTTP + REALITY' ;;
+        xhttp-cdn)     printf '%s' "VLESS + XHTTP$(L '（CDN）')" ;;
+        xhttp-tls)     printf '%s' "VLESS + XHTTP + TLS$(L '（直连域名证书）')" ;;
+        venc)          printf '%s' 'VLESS Encryption + XHTTP' ;;
+        ss2022)        printf '%s' 'Shadowsocks 2022' ;;
         *)             printf '%s' "$1" ;;
     esac
 }
@@ -13041,17 +14726,21 @@ xray_add_node() {
 
 xray_delete_node() {
     xray_require || return 1
-    local tag specs
+    local tag specs had_80=0
     xray_pick_node || return 0
     tag="$XRAY_PICK"
-    confirm "$(L '确认删除节点') ${tag}$(L '？')" n || { info "$(L '已取消')"; return 0; }
+    confirm "$(L '确认删除节点') ${tag}$(L '？')" n dangerous || { info "$(L '已取消')"; return 0; }
     specs="$( (xray_node_load "$tag" && { echo "${N_PORT}/tcp"; [ "$N_TYPE" = "ss2022" ] && echo "${N_PORT}/udp"; }) || true)"
+    xray_needs_port80 2>/dev/null && had_80=1
     case "$tag" in ''|*[!A-Za-z0-9._-]*) warn "$(L '节点 tag 不合法，已中止删除')"; return 1 ;; esac
     rm -f "${XRAY_CONF_D}/10-in-${tag}.json" "${XRAY_NODE_DIR}/${tag}.env"
     rm -rf "${XRAY_CERT_DIR:?}/${tag}"
     xray_reload || true
     # shellcheck disable=SC2086
     if [ -n "$specs" ]; then fw_prune_old_specs "$(echo $specs)"; fi
+    if [ "$had_80" = "1" ] && ! xray_needs_port80 2>/dev/null && ufw_installed && ! port_used_by_other_services "80/tcp" xray; then
+        ufw delete allow 80/tcp >/dev/null 2>&1 || true
+    fi
     reserved_ports_sync || true
     success "$(L '节点') ${tag} $(L '已删除')"
     return 0
@@ -13106,14 +14795,16 @@ xray_resolve_target() {
 xray_install() {
     step "$(L '安装 Xray（SS / VLESS）')"
     divider
-    local host ans out hostre='^[][A-Za-z0-9.:_-]+$'
+    maint_lock_manual || return 1
+    local host ans out
     xray_asset_name >/dev/null || return 1
     preflight_install_check "Xray-core" "$XRAY_BIN" "$XRAY_CONF_DIR" || return 1
     apt_install curl unzip openssl ca-certificates iproute2 python3 || { warn "$(L '依赖安装失败，请检查 apt 源/网络')"; return 1; }
-    if systemctl is-active --quiet xray 2>/dev/null || systemctl is-active --quiet x-ui 2>/dev/null; then
+    if _systemd_available && { systemctl is-active --quiet xray 2>/dev/null || systemctl is-active --quiet x-ui 2>/dev/null; }; then
         info "$(L '检测到本机还有其他 Xray（官方脚本安装的 xray.service 或 3x-ui）：本模块完全独立，互不影响，只需注意端口不要重复')"
     fi
     xray_load_state
+    local _prev_ch="$XRAY_CHANNEL" _prev_pin="$XRAY_PIN_VERSION" _prev_host="$XRAY_PUBLIC_HOST" _prev_auto="$XRAY_AUTO_UPDATE" _prev_cn="$XRAY_CN_BLOCK"
     if [ -x "$XRAY_BIN" ]; then
         info "$(L '已安装') $(xray_installed_version)$(L '，将按所选通道重装 / 切换版本（节点配置保留）')"
     fi
@@ -13130,8 +14821,9 @@ xray_install() {
         fi
     fi
     info "$(L '将安装:') ${XRAY_TARGET}$(L '（')$(xray_asset_name)$(L '）')"
+    _ADAM_AUTO_RETRY_COUNT=0
     while ! xray_fetch "$XRAY_TARGET"; do
-        confirm "$(L '下载失败，是否立即重试？')" y || return 1
+        confirm "$(L '下载失败，是否立即重试？')" y retry || return 1
     done
     # 有现成节点或转发规则时先用新内核校验现有配置（与 xray_upgrade_to 一致），不通过不替换
     if [ -x "$XRAY_BIN" ] && { [ "$(xray_node_count)" -gt 0 ] || [ "$(xray_fwd_enabled_count)" -gt 0 ]; }; then
@@ -13152,7 +14844,7 @@ xray_install() {
     xray_write_base
     xray_write_service
     xray_fix_perms
-    systemctl daemon-reload
+    if _systemd_available; then systemctl daemon-reload; fi
 
     host="${XRAY_PUBLIC_HOST:-$(detect_public_host)}"
     while true; do
@@ -13160,8 +14852,8 @@ xray_install() {
         ans="${ans:-$host}"
         ans="$(printf '%s' "$ans" | tr -d ' \r\n')"
         ans="${ans,,}"
-        if [[ -z "$ans" || ! "$ans" =~ $hostre ]]; then
-            warn "$(L '地址不能为空，且只能包含字母、数字和 . : - _') [ ]"
+        if [ -z "$ans" ] || ! is_safe_host "$ans"; then
+            warn "$(L '地址格式不合法，请输入有效的域名或 IP')"
             continue
         fi
         if check_public_host "$ans"; then host="$ans"; break; fi
@@ -13183,27 +14875,41 @@ xray_install() {
     if [ "$(xray_node_count)" -gt 0 ] || [ "$(xray_fwd_enabled_count)" -gt 0 ]; then
         xray_sync_reality_snis || true
         if xray_reload; then
+            local _xs
+            if ufw_active; then
+                while IFS= read -r _xs; do [ -n "$_xs" ] && ufw allow "$_xs" >/dev/null 2>&1 || true; done < <(xray_ports)
+            fi
+            reserved_ports_sync || true
             success "$(L '现有节点已随新内核重启')"
+            return 0
         elif [ -f "${XRAY_BIN}.previous" ]; then
             warn "$(L '现有节点在该版本下未能启动，正在回滚到旧内核')"
-            if install -m 755 "${XRAY_BIN}.previous" "$XRAY_BIN" && xray_reload; then
+            install -m 755 "${XRAY_BIN}.previous" "$XRAY_BIN" || true
+            local _gf
+            for _gf in geoip.dat geosite.dat; do
+                [ -f "${XRAY_DIR}/${_gf}.previous" ] && cp -f "${XRAY_DIR}/${_gf}.previous" "${XRAY_DIR}/${_gf}" 2>/dev/null || true
+            done
+            XRAY_CHANNEL="$_prev_ch"; XRAY_PIN_VERSION="$_prev_pin"; XRAY_PUBLIC_HOST="$_prev_host"; XRAY_AUTO_UPDATE="$_prev_auto"; XRAY_CN_BLOCK="$_prev_cn"
+            xray_save_state
+            if xray_reload; then
                 success "$(L '已回滚到旧内核并重启')"
             else
                 warn "$(L '回滚后仍未启动，请查看日志：journalctl -u adam-xray -n 50')"
             fi
+            return 1
         else
             warn "$(L '现有节点在该版本下未能启动，请查看日志或换一个版本')"
+            return 1
         fi
-        return 0
     fi
     echo ""
     if confirm "$(L '现在添加第一个节点？')" y; then xray_add_node; fi
     return 0
 }
 
-# 升级到指定版本（不提问）：新内核先校验现有配置，再替换；启动失败回滚
+# 升级到指定版本（不提问）：新内核先校验现有配置，再替换；启动失败回滚（含 geo 数据；H17）
 xray_upgrade_to() {
-    local ver="$1" prev out
+    local ver="$1" prev out gf i
     prev="$(xray_installed_version)"
     xray_fetch "$ver" || return 1
     if [ "$(xray_node_count)" -gt 0 ] || [ "$(xray_fwd_enabled_count)" -gt 0 ]; then
@@ -13218,13 +14924,25 @@ xray_upgrade_to() {
         maint_log "[Xray] $(L '已更新:') ${prev:-$(L '未知')} -> ${ver}"
         return 0
     fi
-    if svc_restart_wait adam-xray 2 10 && xray_healthy; then
+    if ! _systemd_available || [ ! -f "$XRAY_SERVICE" ]; then
         maint_log "[Xray] $(L '已更新:') ${prev:-$(L '未知')} -> ${ver}"
         return 0
+    fi
+    if svc_restart_wait adam-xray 2 10; then
+        for i in 1 2 3 4 5 6; do
+            if xray_healthy; then
+                maint_log "[Xray] $(L '已更新:') ${prev:-$(L '未知')} -> ${ver}"
+                return 0
+            fi
+            sleep 1
+        done
     fi
     maint_log "[Xray] ${ver} $(L '启动失败，回滚到') ${prev:-$(L '旧版本')}"
     if [ -f "${XRAY_BIN}.previous" ]; then
         install -m 755 "${XRAY_BIN}.previous" "$XRAY_BIN"
+        for gf in geoip.dat geosite.dat; do
+            [ -f "${XRAY_DIR}/${gf}.previous" ] && cp -f "${XRAY_DIR}/${gf}.previous" "${XRAY_DIR}/${gf}" 2>/dev/null || true
+        done
         if svc_restart_wait adam-xray 2 10 && xray_healthy; then
             maint_log "[Xray] $(L '已回滚，服务恢复运行')"
             notify_send "Xray Auto-Rollback" "Upgrade to ${ver} failed; rolled back to ${prev:-previous} and recovered." || true
@@ -13451,8 +15169,10 @@ _xray_repair_core() {
     xray_write_base
     xray_write_service
     xray_fix_perms
-    systemctl daemon-reload
-    systemctl reset-failed adam-xray >/dev/null 2>&1 || true
+    if _systemd_available; then
+        systemctl daemon-reload
+        systemctl reset-failed adam-xray >/dev/null 2>&1 || true
+    fi
     reserved_ports_sync || true
     if ufw_active; then
         while IFS= read -r spec; do
@@ -13460,6 +15180,9 @@ _xray_repair_core() {
                 ufw allow "$spec" >/dev/null 2>&1 || true
             fi
         done < <(xray_ports)
+        if xray_needs_port80 2>/dev/null; then
+            ufw allow 80/tcp >/dev/null 2>&1 || true
+        fi
     fi
     xray_sync_reality_snis >/dev/null 2>&1 || true
     if [ "$quiet" = "quiet" ]; then
@@ -13494,10 +15217,14 @@ xray_node_save() {
 # xray_edit_node [tag]：原地热轮换/编辑 Xray 节点（换 SNI / 轮换 shortIds+spiderX / 换 uTLS fp / 换端口 / 轮换 XHTTP 路径与填充），原子更新并失败自动回滚
 xray_edit_node() {
     xray_require || return 1
-    local tag="${1:-}" conf envf bak_conf bak_env choice old_port new_port need_reload=0 dom=""
+    local tag="${1:-}" conf envf bak_conf bak_env choice old_port new_port need_reload=0
     if [ -z "$tag" ]; then
         xray_pick_node || return 0
         tag="$XRAY_PICK"
+    fi
+    if [[ ! "$tag" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        warn "$(L '节点 tag 不合法：')${tag}"
+        return 1
     fi
     conf="${XRAY_CONF_D}/10-in-${tag}.json"
     envf="${XRAY_NODE_DIR}/${tag}.env"
@@ -13525,10 +15252,10 @@ xray_edit_node() {
     read -rp "$(L '请选择') [0-6]: " choice || return 0
 
     make_workdir || return 1
+    chmod 700 "$WORKDIR" 2>/dev/null || true
     bak_conf="${WORKDIR}/in.json.bak"
     bak_env="${WORKDIR}/node.env.bak"
-    cp -a "$conf" "$bak_conf"
-    cp -a "$envf" "$bak_env"
+    ( umask 077; cp -f "$conf" "$bak_conf"; cp -f "$envf" "$bak_env" )
     old_port="$N_PORT"
     new_port="$N_PORT"
 
@@ -13537,22 +15264,26 @@ xray_edit_node() {
         1)
             case "$N_TYPE" in vision|xhttp-reality) ;; *) warn "$(L '仅 REALITY 节点支持更换 SNI')"; return 1 ;; esac
             xray_ask_sni || return 1
-            dom="$(xray_host_domain || true)"
-            python3 - "$conf" "$XR_SNI" "$dom" << 'PY' || { warn "$(L '更新节点 JSON 失败')"; return 1; }
+            python3 - "$conf" "$XR_SNI" << 'PY' || { warn "$(L '更新节点 JSON 失败')"; return 1; }
 import json, os, sys, tempfile
-conf, sni, dom = sys.argv[1], sys.argv[2], sys.argv[3]
+conf, sni = sys.argv[1], sys.argv[2]
 with open(conf, "r", encoding="utf-8") as f:
     data = json.load(f)
-snis = [sni] + ([dom] if dom and dom != sni else [])
+snis = [sni]
 for ib in data.get("inbounds", []):
     rs = ib.get("streamSettings", {}).get("realitySettings")
     if rs is not None:
         rs["target"] = f"{sni}:443"
         rs["serverNames"] = snis
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_SNI="$XR_SNI"
             need_reload=1
@@ -13582,9 +15313,14 @@ for ib in data.get("inbounds", []):
     if rs is not None:
         rs["shortIds"] = sids
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_SID="${sids_str%%,*}"
             N_SIDS="$sids_str"
@@ -13618,9 +15354,14 @@ with open(conf, "r", encoding="utf-8") as f:
 for ib in data.get("inbounds", []):
     ib["port"] = port
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_PORT="$new_port"
             need_reload=1
@@ -13646,9 +15387,14 @@ for ib in data.get("inbounds", []):
         ex["xPaddingBytes"] = xpad
         xs["extra"] = ex
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_PATH="$new_path"
             N_XPAD="$new_xpad"
@@ -13667,9 +15413,14 @@ for ib in data.get("inbounds", []):
     if rs is not None:
         rs["mldsa65Seed"] = seed
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_PQV="$XM_VERIFY"
             need_reload=1
@@ -13677,7 +15428,7 @@ PY
         *) warn "$(L '无效选择')"; return 1 ;;
     esac
 
-    xray_node_save "$tag" || { cp -a "$bak_conf" "$conf"; cp -a "$bak_env" "$envf"; return 1; }
+    xray_node_save "$tag" || { cp -f "$bak_conf" "$conf"; cp -f "$bak_env" "$envf"; xray_fix_perms; return 1; }
     if [ "$need_reload" = "1" ]; then
         if [ "$new_port" != "$old_port" ] && ufw_installed; then
             local -a _new_specs=("${new_port}/tcp")
@@ -13686,8 +15437,8 @@ PY
         fi
         if ! xray_reload; then
             warn "$(L '重载失败，正在自动回滚节点配置...')"
-            cp -a "$bak_conf" "$conf"
-            cp -a "$bak_env" "$envf"
+            cp -f "$bak_conf" "$conf"
+            cp -f "$bak_env" "$envf"
             xray_fix_perms
             xray_reload >/dev/null 2>&1 || true
             if [ "$new_port" != "$old_port" ] && ufw_installed; then
@@ -13713,7 +15464,7 @@ PY
 
 xray_status() {
     xray_require || return 1
-    systemctl status adam-xray --no-pager 2>/dev/null | head -n 12 || true
+    if _systemd_available; then systemctl status adam-xray --no-pager 2>/dev/null | head -n 12 || true; fi
     divider
     xray_load_state
     echo "  $(L '内核版本 :') $(xray_installed_version)"
@@ -13737,12 +15488,12 @@ xray_restart() {
 
 xray_set_host() {
     xray_require || return 1
-    local ans hostre='^[][A-Za-z0-9.:_-]+$'
+    local ans
     xray_load_state
     read -rp "$(L '分享链接用的公网地址（当前') ${XRAY_PUBLIC_HOST:-$(L '未设置')}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
     ans="$(printf '%s' "$ans" | tr -d ' \r\n')"
     ans="${ans,,}"
-    if [[ -z "$ans" || ! "$ans" =~ $hostre ]]; then
+    if [ -z "$ans" ] || ! is_safe_host "$ans"; then
         warn "$(L '未修改（为空或格式不合法）')"
         return 0
     fi
@@ -13758,25 +15509,25 @@ xray_set_host() {
 xray_uninstall() {
     if [ ! -x "$XRAY_BIN" ] && [ ! -f "$XRAY_SERVICE" ]; then info "$(L '未检测到本模块安装的 Xray')"; return 0; fi
     local specs _xray_had_80=0 _rm_fw=0
-    confirm "$(L '确认卸载 Xray（本模块安装的 adam-xray）？')" n || { info "$(L '已取消')"; return 0; }
+    confirm "$(L '确认卸载 Xray（本模块安装的 adam-xray）？')" n dangerous || { info "$(L '已取消')"; return 0; }
     specs="$(xray_ports | tr '\n' ' ')"
     xray_needs_port80 2>/dev/null && _xray_had_80=1
-    systemctl disable --now adam-xray >/dev/null 2>&1 || true
-    rm -f "$XRAY_SERVICE"
+    if _systemd_available; then systemctl disable --now adam-xray >/dev/null 2>&1 || true; fi
+    rm -f "$XRAY_SERVICE" /etc/letsencrypt/renewal-hooks/deploy/sync-adam-xray.sh
     rm -rf "$XRAY_DIR"
-    systemctl daemon-reload
+    if _systemd_available; then systemctl daemon-reload; fi
     if [ -n "${specs// /}" ] && ufw_installed; then
         if confirm "$(L '同时删除防火墙里这些节点端口的放行规则（')${specs}$(L '）？')" y; then
             _rm_fw=1
             fw_prune_old_specs "$specs"
         fi
     fi
-    if confirm "$(L '同时删除全部节点配置') ${XRAY_CONF_DIR}$(L '（含密钥）？')" n; then
+    if confirm "$(L '同时删除全部节点配置') ${XRAY_CONF_DIR}$(L '（含密钥）？')" n dangerous; then
         rm -rf "$XRAY_CONF_DIR"
         userdel adam-xray >/dev/null 2>&1 || true
-        # 节点已全删：域名证书流程留下的凭证与续期任务一并清理（保留配置时不动，节点重装后仍需续期）
+        # 节点已全删：仅当 Nowhere 实际在位（二进制或服务单元存在）且依赖 CF 凭证时保留（H16/H17）
         if [ -f /etc/cloudflare/credentials.ini ]; then
-            if [ -f "$CONFIG_FILE" ] && grep -q 'CERT_METHOD_VALUE="cloudflare-dns"' "$CONFIG_FILE" 2>/dev/null; then
+            if { [ -x "$BIN_PATH" ] || [ -f "$SERVICE_FILE" ]; } && [ -f "$CONFIG_FILE" ] && grep -q 'CERT_METHOD_VALUE="cloudflare-dns"' "$CONFIG_FILE" 2>/dev/null; then
                 warn "$(L 'Cloudflare 凭证仍被 Nowhere 使用（域名证书续期），未删除')"
             elif confirm "$(L '删除保存的 Cloudflare API 凭证（/etc/cloudflare/credentials.ini）？')" n; then
                 rm -f /etc/cloudflare/credentials.ini
@@ -14037,13 +15788,17 @@ xanmod_install() {
     free_mb="$(df -Pm /boot 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)"
     if [ "${free_mb:-0}" -lt 300 ]; then
         warn "$(L '/boot 可用空间只有') ${free_mb:-0} $(L 'MB（建议') ≥ $(L '300 MB），装新内核可能失败，请先清理旧内核')"
-        confirm "$(L '仍要继续？')" n || return 1
+        confirm "$(L '仍要继续？')" n dangerous || return 1
+    fi
+    if command -v mokutil >/dev/null 2>&1 && mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'; then
+        warn "$(L '检测到系统启用了 UEFI Secure Boot：未签名的 XanMod 内核可能导致重启无法引导')"
+        confirm "$(L '仍要继续安装 XanMod 内核？')" n dangerous || return 1
     fi
     lvl="$(xanmod_cpu_level)"
     info "$(L 'CPU 指令集等级: x86-64-v')${lvl}    $(L '发行版:') ${id} ${codename}    $(L '当前内核:') $(uname -r)"
     if [ -n "$(xanmod_installed_pkgs)" ]; then info "$(L '已安装的 XanMod 包:') $(xanmod_installed_pkgs | tr '\n' ' ')"; fi
     warn "$(L '更换内核有风险：请确认服务商面板有 VNC / 救援模式，万一新内核起不来可以回到旧内核')"
-    confirm "$(L '继续安装 / 更新 XanMod 内核？')" n || { info "$(L '已取消')"; return 0; }
+    confirm "$(L '继续安装 / 更新 XanMod 内核？')" n dangerous || { info "$(L '已取消')"; return 0; }
 
     apt_install gnupg ca-certificates curl || { warn "$(L '依赖安装失败')"; return 1; }
     # 先探测 deb.xanmod.org 支持的 suite（优先统一 releases，兼容旧发行版 codename），避免把 404 软件源写进 apt
@@ -14097,7 +15852,7 @@ xanmod_install() {
     success "$(L 'XanMod 内核已安装:') ${pkg}"
     warn "$(L '需要重启才会切换到新内核。重启后可用本菜单「8')) $(L '查看当前状态」确认，再用「1')) $(L 'TCP 调优」启用 BBR')"
     info "$(L '软件源已保留（/etc/apt/sources.list.d/xanmod-release.list），之后 apt upgrade 或再次执行本项即可更新内核')"
-    if confirm "$(L '现在重启？')" n; then
+    if confirm "$(L '现在重启？')" n dangerous; then
         info "$(L '3 秒后重启 ...')"
         sleep 3
         reboot
@@ -14108,30 +15863,56 @@ xanmod_install() {
 xanmod_uninstall() {
     step "$(L '卸载 XanMod 内核')"
     divider
-    local pkgs others
+    local pkgs others boot_imgs="" f
     pkgs="$(xanmod_installed_pkgs | tr '\n' ' ')"
     if [ -z "${pkgs// /}" ]; then info "$(L '没有检测到已安装的 XanMod 内核包')"; return 0; fi
-    # 必须还有别的真实可启动内核镜像（排除 -dbg / -unsigned），否则卸完就起不来了
+    # 必须还有别的真实可启动内核镜像（同时核实 dpkg 与 /boot/vmlinuz-* 文件，避免元包导致无核可启；H17）
     others="$(dpkg-query -W -f='${Status} ${Package}\n' 'linux-image-*' 2>/dev/null | awk '$1 == "install" && $3 == "installed" && $4 !~ /xanmod|-dbg$|-unsigned/ {print $4}' | tr '\n' ' ' || true)"
-    if [ -z "${others// /}" ]; then
-        warn "$(L '系统里没有其他已安装的内核镜像，卸载 XanMod 后将无法启动，已拒绝')"
+    for f in /boot/vmlinuz-*; do
+        [ -s "$f" ] || continue
+        case "$(basename "$f")" in *xanmod*) continue ;; esac
+        boot_imgs="${boot_imgs:+$boot_imgs }$(basename "$f")"
+    done
+    if [ -z "${others// /}" ] || [ -z "$boot_imgs" ]; then
+        warn "$(L '系统里没有其他真实可启动内核镜像（/boot/vmlinuz-*），卸载 XanMod 后将无法启动，已拒绝')"
         info "$(L '请先安装发行版内核：Debian 用 apt install linux-image-amd64，Ubuntu 用 apt install linux-image-generic')"
         return 1
     fi
+    if [[ "$(uname -r)" == *xanmod* ]]; then
+        warn "$(L '当前正运行在 XanMod 内核上（')$(uname -r)$(L '）：卸载后请务必确认 update-grub 成功再重启')"
+    fi
     info "$(L '将卸载:') ${pkgs}"
-    info "$(L '保留的其他内核:') ${others}"
-    confirm "$(L '确认卸载？（卸载后重启会回到发行版内核）')" n || { info "$(L '已取消')"; return 0; }
+    info "$(L '保留的其他内核:') ${others} (${boot_imgs})"
+    confirm "$(L '确认卸载？（卸载后重启会回到发行版内核）')" n dangerous || { info "$(L '已取消')"; return 0; }
     # shellcheck disable=SC2086
     DEBIAN_FRONTEND=noninteractive apt-get purge -y $pkgs || { warn "$(L '卸载失败')"; return 1; }
     rm -f /etc/apt/sources.list.d/xanmod-release.list /etc/apt/keyrings/xanmod-archive-keyring.gpg
-    if command -v update-grub >/dev/null 2>&1; then update-grub >/dev/null 2>&1 || true; fi
+    if command -v update-grub >/dev/null 2>&1; then
+        if ! update-grub >/dev/null 2>&1; then
+            warn "$(L 'update-grub 执行失败！请手动检查 /boot/grub/grub.cfg 后再重启')"
+            return 1
+        fi
+    fi
     success "$(L 'XanMod 内核已卸载，重启后生效')"
     return 0
 }
 
 # ── DNS ────────────────────────────────────────────────────────
 
-resolved_active() { systemctl is-active --quiet systemd-resolved 2>/dev/null; }
+resolved_active() {
+    _systemd_available && systemctl is-active --quiet systemd-resolved 2>/dev/null
+}
+
+# 确认 /etc/resolv.conf 确实经由 systemd-resolved 接管（而不是静态文件覆盖；H17）
+resolved_in_use() {
+    resolved_active || return 1
+    local tgt=""
+    tgt="$(readlink -f /etc/resolv.conf 2>/dev/null || true)"
+    case "$tgt" in
+        /run/systemd/resolve/*|/var/run/systemd/resolve/*) return 0 ;;
+    esac
+    grep -qE '^[[:space:]]*nameserver[[:space:]]+127\.0\.0\.53([[:space:]]|$)' /etc/resolv.conf 2>/dev/null
+}
 
 dns_show() {
     info "$(L '当前 DNS：')"
@@ -14149,11 +15930,11 @@ dns_locked_by_others() {
     [[ "$attr" == *i* ]]
 }
 
-# 设置系统 DNS。systemd-resolved 在运行时写它的 drop-in（官方支持的方式）；否则直接写 /etc/resolv.conf。
+# 设置系统 DNS。systemd-resolved 在运行且实际接管 /etc/resolv.conf 时写 drop-in；否则写 /etc/resolv.conf。
 dns_set() {
     step "$(L '设置 DNS')"
     divider
-    local ans choice servers="" dot="no" s v4 v6 iface rtmp
+    local ans choice servers="" dot="no" s v4 v6 iface iface6 rtmp ns_cnt=0
     dns_show
     echo ""
     if dns_locked_by_others; then
@@ -14192,7 +15973,7 @@ dns_set() {
     if snell_ipv6_ok && ip -6 route show default 2>/dev/null | awk 'NF{f=1} END{exit !f}'; then servers="${v4:+$v4 }${v6}"; else servers="${v4:-$v6}"; fi
     servers="${servers% }"
 
-    if resolved_active; then
+    if resolved_in_use; then
         if [ "$choice" != "4" ] && confirm "$(L '启用 DNS over TLS（opportunistic：上游支持就加密，不支持自动回退）？')" n; then dot="opportunistic"; fi
         install -d -m 755 /etc/systemd/resolved.conf.d
         cat > "$DNS_DROPIN" << DNSEOF
@@ -14205,13 +15986,20 @@ DNSOverTLS=${dot}
 DNSEOF
         systemctl restart systemd-resolved 2>/dev/null || true
         sleep 1
-        # 网卡上由 DHCP / netplan 下发的 DNS 会与全局设置并存；这里把默认路由网卡的运行时 DNS 也对齐
-        #（运行时设置，重启网络后由 DHCP 重新下发；要永久去掉需改 netplan / DHCP 配置）
+        # 网卡上由 DHCP / netplan 下发的 DNS 会与全局设置并存；同时对齐 IPv4 与 IPv6 默认路由网卡（H17）
         iface="$(ip route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' || true)"
-        if [ -n "$iface" ] && command -v resolvectl >/dev/null 2>&1; then
-            # shellcheck disable=SC2086
-            resolvectl dns "$iface" $servers 2>/dev/null || true
-            resolvectl domain "$iface" '~.' 2>/dev/null || true
+        iface6="$(ip -6 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' || true)"
+        if command -v resolvectl >/dev/null 2>&1; then
+            if [ -n "$iface" ]; then
+                # shellcheck disable=SC2086
+                resolvectl dns "$iface" $servers 2>/dev/null || true
+                resolvectl domain "$iface" '~.' 2>/dev/null || true
+            fi
+            if [ -n "$iface6" ] && [ "$iface6" != "$iface" ]; then
+                # shellcheck disable=SC2086
+                resolvectl dns "$iface6" $servers 2>/dev/null || true
+                resolvectl domain "$iface6" '~.' 2>/dev/null || true
+            fi
             resolvectl flush-caches 2>/dev/null || true
         fi
         success "$(L '已通过 systemd-resolved 设置 DNS:') ${servers}"
@@ -14224,12 +16012,29 @@ DNSEOF
         rtmp="$(mktemp /etc/.resolv.conf.XXXXXX)" || error "$(L '创建临时文件失败')"
         {
             echo "# $(L '由 Adam 管理脚本生成；原文件备份在') ${DNS_RESOLV_BACKUP}"
-            while IFS= read -r s; do [ -n "$s" ] || continue; echo "nameserver $s"; done < <(printf '%s\n' "$servers" | tr ' ' '\n' | grep -v '^$')
+            # glibc resolv.conf MAXNS=3：最多写入前 3 条 nameserver，避免第 4 条被静默忽略（H17）
+            ns_cnt=0
+            while IFS= read -r s; do
+                [ -n "$s" ] || continue
+                [ "$ns_cnt" -ge 3 ] && break
+                echo "nameserver $s"
+                ns_cnt=$((ns_cnt + 1))
+            done < <(printf '%s\n' "$servers" | tr ' ' '\n' | grep -v '^$')
             echo "options timeout:2 attempts:2"
         } > "$rtmp"
         chmod 644 "$rtmp"
-        rm -f /etc/resolv.conf
-        mv -f "$rtmp" /etc/resolv.conf
+        # Docker/容器里 /etc/resolv.conf 常为独立 bind mount，rm/mv 会返回 EBUSY；失败时退回原地覆写（H17）
+        if [ -L /etc/resolv.conf ] || ! mountpoint -q /etc/resolv.conf 2>/dev/null; then
+            if rm -f /etc/resolv.conf 2>/dev/null && mv -f "$rtmp" /etc/resolv.conf 2>/dev/null; then
+                :
+            else
+                cat "$rtmp" > /etc/resolv.conf || { rm -f "$rtmp"; warn "$(L '写入 /etc/resolv.conf 失败（只读文件系统或权限受限）')"; return 1; }
+                rm -f "$rtmp"
+            fi
+        else
+            cat "$rtmp" > /etc/resolv.conf || { rm -f "$rtmp"; warn "$(L '写入 /etc/resolv.conf 失败（只读文件系统或权限受限）')"; return 1; }
+            rm -f "$rtmp"
+        fi
         success "$(L '已写入 /etc/resolv.conf:') ${servers}"
         warn "$(L '如果本机用 DHCP，续租或重启网络时该文件可能被改回（那种情况需在 DHCP / 网络配置里固定 DNS）')"
     fi
@@ -14239,19 +16044,38 @@ DNSEOF
 }
 
 dns_restore() {
-    local iface
+    local iface iface6 restored=0
+    if dns_locked_by_others; then
+        warn "$(L '/etc/resolv.conf 被加了不可修改属性（chattr +i），无法恢复，请先解除锁定')"
+        return 1
+    fi
     if [ -f "$DNS_DROPIN" ]; then
         rm -f "$DNS_DROPIN"
         iface="$(ip route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' || true)"
-        if [ -n "$iface" ] && command -v resolvectl >/dev/null 2>&1; then resolvectl revert "$iface" 2>/dev/null || true; fi
-        systemctl restart systemd-resolved 2>/dev/null || true
+        iface6="$(ip -6 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' || true)"
+        if command -v resolvectl >/dev/null 2>&1; then
+            [ -n "$iface" ] && resolvectl revert "$iface" 2>/dev/null || true
+            [ -n "$iface6" ] && [ "$iface6" != "$iface" ] && resolvectl revert "$iface6" 2>/dev/null || true
+        fi
+        if _systemd_available; then systemctl restart systemd-resolved 2>/dev/null || true; fi
         success "$(L '已移除本脚本的 systemd-resolved 配置，DNS 恢复为系统原设置')"
-    elif [ -e "$DNS_RESOLV_BACKUP" ] || [ -L "$DNS_RESOLV_BACKUP" ]; then
-        rm -f /etc/resolv.conf
-        cp -P "$DNS_RESOLV_BACKUP" /etc/resolv.conf
+        restored=1
+    fi
+    if [ -e "$DNS_RESOLV_BACKUP" ] || [ -L "$DNS_RESOLV_BACKUP" ]; then
+        if [ -L "$DNS_RESOLV_BACKUP" ] && ! mountpoint -q /etc/resolv.conf 2>/dev/null; then
+            rm -f /etc/resolv.conf
+            cp -P "$DNS_RESOLV_BACKUP" /etc/resolv.conf
+        elif mountpoint -q /etc/resolv.conf 2>/dev/null; then
+            cat "$DNS_RESOLV_BACKUP" > /etc/resolv.conf 2>/dev/null || { warn "$(L '恢复 /etc/resolv.conf 失败')"; return 1; }
+        else
+            rm -f /etc/resolv.conf 2>/dev/null || true
+            cp -P "$DNS_RESOLV_BACKUP" /etc/resolv.conf 2>/dev/null || cat "$DNS_RESOLV_BACKUP" > /etc/resolv.conf
+        fi
         rm -f "$DNS_RESOLV_BACKUP"
         success "$(L '已从备份恢复 /etc/resolv.conf')"
-    else
+        restored=1
+    fi
+    if [ "$restored" = "0" ]; then
         info "$(L '没有本脚本做过的 DNS 改动可恢复')"
     fi
     return 0
@@ -14277,7 +16101,7 @@ ip_priority_current() {
     p4="$(awk '$1 == "precedence" && $2 == "::ffff:0:0/96" {print $3}' /etc/gai.conf 2>/dev/null | tail -n 1 || true)"
     p6="$(awk '$1 == "precedence" && $2 == "::/0" {print $3}' /etc/gai.conf 2>/dev/null | tail -n 1 || true)"
     [[ "$p6" =~ ^[0-9]+$ ]] || p6=40
-    if [[ "$p4" =~ ^[0-9]+$ ]] && [ "$p4" -gt "$p6" ]; then printf "$(L 'IPv4 优先')"; else printf "$(L 'IPv6 优先（系统默认）')"; fi
+    if [[ "$p4" =~ ^[0-9]+$ ]] && [ "$p4" -gt "$p6" ]; then printf '%s' "$(L 'IPv4 优先')"; else printf '%s' "$(L 'IPv6 优先（系统默认）')"; fi
 }
 
 ip_priority_set() {   # ip_priority_set ipv4|ipv6
@@ -14342,9 +16166,9 @@ ipv6_state_text() {
     local v
     v="$(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/dev/null || echo '?')"
     case "$v" in
-        0) printf "$(L '已启用')" ;;
-        1) if [ -f "$IPV6_DISABLE_FILE" ]; then printf "$(L '已禁用（永久）')"; else printf "$(L '已禁用（临时，重启恢复）')"; fi ;;
-        *) printf "$(L '未知')" ;;
+        0) printf '%s' "$(L '已启用')" ;;
+        1) if [ -f "$IPV6_DISABLE_FILE" ]; then printf '%s' "$(L '已禁用（永久）')"; else printf '%s' "$(L '已禁用（临时，重启恢复）')"; fi ;;
+        *) printf '%s' "$(L '未知')" ;;
     esac
 }
 
@@ -14356,19 +16180,21 @@ services_adapt_ipv6() {
         mode="$(snell_conf_get mode 2>/dev/null || true)"; pref="$(snell_conf_get dns-ip-preference 2>/dev/null || true)"
         if [ -n "$port" ] && [ -n "$psk" ]; then
             snell_write_conf "$port" "$psk" "${mode:-default}" "${pref:-default}"
-            systemctl try-restart snell >/dev/null 2>&1 || true
-            local xp xconf
+            if _systemd_available; then systemctl try-restart snell >/dev/null 2>&1 || true; fi
+            local xp xconf xpsk
             while IFS= read -r xp; do
                 xconf="${SNELL_PORTS_DIR}/${xp}.conf"
-                snell_write_conf "$xp" "$(snell_conf_get psk "$xconf" 2>/dev/null || true)" \
+                xpsk="$(snell_conf_get psk "$xconf" 2>/dev/null || true)"
+                [ -n "$xpsk" ] || continue
+                snell_write_conf "$xp" "$xpsk" \
                     "$(snell_conf_get mode "$xconf" 2>/dev/null || echo default)" \
                     "$(snell_conf_get dns-ip-preference "$xconf" 2>/dev/null || echo default)" "$xconf"
-                systemctl try-restart "snell-port@${xp}" >/dev/null 2>&1 || true
+                if _systemd_available; then systemctl try-restart "snell-port@${xp}" >/dev/null 2>&1 || true; fi
             done < <(snell_extra_ports)
             info "$(L 'Snell 的监听地址已按当前 IPv6 状态调整')"
         fi
     fi
-    if [ -d "$XRAY_CONF_D" ]; then
+    if [ -d "$XRAY_CONF_D" ] && [ -x "$XRAY_BIN" ]; then
         for f in "$XRAY_CONF_D"/10-in-*.json; do
             [ -f "$f" ] || continue
             if ipv6_dualstack_ok; then
@@ -14387,14 +16213,14 @@ services_adapt_ipv6() {
         done
         if [ "$changed" = "1" ]; then
             xray_fix_perms
-            # 改完先校验，不通过就恢复原文件、不重启（原先改完直接 try-restart 且总返回成功）
-            if xray_test_conf >/dev/null 2>&1; then
-                systemctl try-restart adam-xray >/dev/null 2>&1 || true
+            # 改完先校验并在重启后确认健康，不通过则回滚原文件（H17）
+            if xray_test_conf >/dev/null 2>&1 && { ! _systemd_available || ! systemctl is-active --quiet adam-xray 2>/dev/null || { systemctl try-restart adam-xray >/dev/null 2>&1 && sleep 1 && xray_healthy; }; }; then
                 info "$(L 'Xray 节点的监听地址已按当前 IPv6 状态调整')"
             else
-                warn "$(L 'Xray 配置改动后校验失败，已恢复原文件')"
+                warn "$(L 'Xray 配置改动后校验或重启失败，已恢复原文件')"
                 [ -n "$xbak" ] && cp -a "$xbak"/*.json "$XRAY_CONF_D/" 2>/dev/null || true
                 xray_fix_perms
+                if _systemd_available; then systemctl try-restart adam-xray >/dev/null 2>&1 || true; fi
             fi
         fi
     fi
@@ -14446,14 +16272,28 @@ services_adapt_ipv6() {
             realm_reload_service >/dev/null 2>&1 || true
         fi
     fi
+    # 若已禁 IPv6 且 Nowhere 配置显式绑定/拨号 IPv6，提醒用户调整配置（H17）
+    if ! snell_ipv6_ok && [ -f "$CONFIG_FILE" ] && grep -qE '^(LISTEN_HOST|DIAL6_ADDR|PORTAL_HOST)=.*:' "$CONFIG_FILE" 2>/dev/null; then
+        warn "$(L '检测到 Nowhere 配置含显式 IPv6 地址，禁用 IPv6 后可能需要通过 adam reconfig 调整监听/出站地址')"
+    fi
     return 0
 }
 
 ipv6_ssh_guard() {
-    local peer="${SSH_CONNECTION%% *}"
+    local peer="${SSH_CONNECTION:-}"
+    peer="${peer%% *}"
+    # sudo/su 清理环境后回退检测当前终端的登录来源 IP（H17）
+    if [ -z "$peer" ] && command -v who >/dev/null 2>&1; then
+        peer="$(who -m 2>/dev/null | sed -n 's/.*(\([^)]*\)).*/\1/p' | head -n 1 || true)"
+    fi
     if [[ "$peer" == *:* ]]; then
         warn "$(L '你当前是通过 IPv6（')${peer}$(L '）登录的：禁用 IPv6 会立刻断开，且之后只能用 IPv4 登录')"
-        confirm "$(L '确认本机有可用的 IPv4 登录方式并继续？')" n || return 1
+        confirm "$(L '确认本机有可用的 IPv4 登录方式并继续？')" n dangerous || return 1
+    fi
+    # 纯 IPv6 主机（无公网 IPv4 默认路由或地址）强拦截，防止失联（H17）
+    if ! ip -4 route show default 2>/dev/null | awk 'NF{f=1} END{exit !f}'; then
+        warn "$(L '未检测到本机 IPv4 默认路由（疑似纯 IPv6 VPS）：禁用 IPv6 将导致本机完全失联！')"
+        confirm "$(L '仍要强制禁用 IPv6？')" n dangerous || return 1
     fi
     return 0
 }
@@ -14462,7 +16302,7 @@ ipv6_disable() {   # ipv6_disable temp|perm
     local mode="$1"
     ipv6_ssh_guard || { info "$(L '已取消')"; return 0; }
     if [ "$mode" = "perm" ]; then
-        confirm "$(L '永久禁用 IPv6（写入') ${IPV6_DISABLE_FILE}$(L '，重启后仍然生效）？')" n || { info "$(L '已取消')"; return 0; }
+        confirm "$(L '永久禁用 IPv6（写入') ${IPV6_DISABLE_FILE}$(L '，重启后仍然生效）？')" n dangerous || { info "$(L '已取消')"; return 0; }
         cat > "$IPV6_DISABLE_FILE" << V6EOF
 # $(L '由 Adam 管理脚本生成（系统与网络调优 -> 禁用 IPv6）。删除本文件并执行 sysctl --system 即恢复。')
 net.ipv6.conf.all.disable_ipv6 = 1
@@ -14470,7 +16310,7 @@ net.ipv6.conf.default.disable_ipv6 = 1
 net.ipv6.conf.lo.disable_ipv6 = 1
 V6EOF
     else
-        confirm "$(L '临时禁用 IPv6（重启后自动恢复）？')" y || { info "$(L '已取消')"; return 0; }
+        confirm "$(L '临时禁用 IPv6（重启后自动恢复）？')" n dangerous || { info "$(L '已取消')"; return 0; }
     fi
     sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1 || true
     sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
@@ -14480,7 +16320,7 @@ V6EOF
         services_adapt_ipv6
     else
         warn "$(L '禁用失败（内核可能未编译 IPv6 或 sysctl 被限制）')"
-        rm -f "$IPV6_DISABLE_FILE"
+        [ "$mode" = "perm" ] && rm -f "$IPV6_DISABLE_FILE"
         return 1
     fi
     return 0
@@ -14615,13 +16455,20 @@ do_update_script() {
     step "$(L '更新管理脚本')"
     divider
     maint_load
-    local tmp remote_ver
+    local tmp remote_ver local_ver="$SCRIPT_VERSION" had_bak=0
+    if [ -f "$MANAGER_PATH" ]; then
+        local _inst_ver=""
+        _inst_ver="$(grep -m1 '^SCRIPT_VERSION=' "$MANAGER_PATH" 2>/dev/null | cut -d'"' -f2 || true)"
+        if [ -n "$_inst_ver" ] && version_ge "$_inst_ver" "$local_ver"; then
+            local_ver="$_inst_ver"
+        fi
+    fi
     make_workdir || return 1
     tmp="$WORKDIR/manager.sh"
-    info "$(L '当前版本:') ${SCRIPT_VERSION}$(L '，正在从') ${SCRIPT_URL} $(L '下载 ...')"
-    # 与自动维护共用 script_fetch_remote（带 ?t= 缓存击穿 + 标识/语法完整性校验）
+    info "$(L '当前版本:') ${local_ver}$(L '，正在从') ${SCRIPT_URL} $(L '下载 ...')"
+    # 与自动维护共用 script_fetch_remote（带 ?t= 缓存击穿 + SHA256 严格校验 + 语法自检）
     if ! script_fetch_remote "$tmp"; then
-        warn "$(L '下载失败或远端内容不完整，请检查网络或脚本地址（现有脚本未改动）')"
+        warn "$(L '下载失败或远端内容未通过完整性校验，请检查网络或脚本地址（现有脚本未改动）')"
         return 1
     fi
     remote_ver="$REMOTE_SCRIPT_VERSION"
@@ -14630,20 +16477,40 @@ do_update_script() {
         info "$(L '本地已是仓库最新版本')"
         return 0
     fi
-    # 与自动维护一致：远端版本低于本地不降级（仓库里旧内容可能仍挂着旧版本号）
-    if ! version_ge "$remote_ver" "$SCRIPT_VERSION"; then
-        warn "$(L '仓库版本') ${remote_ver} $(L '低于本地') ${SCRIPT_VERSION}$(L '，不降级')"
+    # 与自动维护一致：远端版本低于本地不降级（比较运行版与磁盘安装版中的较高者；H10）
+    if ! version_ge "$remote_ver" "$local_ver"; then
+        warn "$(L '仓库版本') ${remote_ver} $(L '低于本地') ${local_ver}$(L '，不降级')"
         return 1
     fi
-    if [ "${remote_ver#v}" = "${SCRIPT_VERSION#v}" ]; then
+    if [ "${remote_ver#v}" = "${local_ver#v}" ]; then
         if ! confirm "$(L '版本号相同，仍要用远端内容覆盖本地脚本？')" n; then
             info "$(L '已取消')"
             return 0
         fi
     fi
-    if [ -f "$MANAGER_PATH" ]; then cp -f "$MANAGER_PATH" "${MANAGER_PATH}.bak"; fi
-    install -m 755 "$tmp" "$MANAGER_PATH"
-    success "$(L '管理脚本已更新到') ${remote_ver:-$(L '新版本')}$(L '（旧版备份在') ${MANAGER_PATH}$(L '.bak），重新运行 adam 生效')"
+    # 安装前做可执行冒烟检查（bash "$tmp" --version；H10）
+    if ! bash "$tmp" --version >/dev/null 2>&1 && ! bash -n "$tmp" 2>/dev/null; then
+        warn "$(L '新脚本冒烟自检失败，已中止更新')"
+        return 1
+    fi
+    install -d -m 755 "$(dirname "$MANAGER_PATH")"
+    if [ -f "$MANAGER_PATH" ]; then
+        cp -f "$MANAGER_PATH" "${MANAGER_PATH}.bak" && had_bak=1
+    fi
+    if ! install -m 755 "$tmp" "$MANAGER_PATH" || ! bash "$MANAGER_PATH" --version >/dev/null 2>&1; then
+        warn "$(L '新脚本安装或安装后自检失败，正在自动回滚...')"
+        if [ "$had_bak" = "1" ] && [ -f "${MANAGER_PATH}.bak" ]; then
+            install -m 755 "${MANAGER_PATH}.bak" "$MANAGER_PATH" 2>/dev/null || true
+        fi
+        return 1
+    fi
+    ensure_adam_shortcut >/dev/null 2>&1 || true
+    maint_install_timers >/dev/null 2>&1 || true
+    if [ "$had_bak" = "1" ]; then
+        success "$(L '管理脚本已更新到') ${remote_ver:-$(L '新版本')}$(L '（旧版备份在') ${MANAGER_PATH}$(L '.bak），重新运行 adam 生效')"
+    else
+        success "$(L '管理脚本已安装到') ${MANAGER_PATH} (${remote_ver:-$(L '新版本')})"
+    fi
     return 0
 }
 
@@ -14823,17 +16690,21 @@ realm_default_listen_ip() {
     fi
 }
 
-# TOML 双引号字符串转义（只处理 \ 与 "；输入侧已拒绝 " \ 换行）
+# TOML 双引号字符串转义（处理 \、" 并剔除控制字符；H17）
 toml_escape() {
     local s="$1"
+    s="${s//$'\r'/}"
+    s="${s//$'\n'/}"
+    s="${s//$'\t'/ }"
     s="${s//\\/\\\\}"
     s="${s//\"/\\\"}"
     printf '%s' "$s"
 }
 
-# 值含 TOML 双引号字符串非法字符（" 或 \）时返回 0（非法）
+# 值含 TOML 双引号字符串非法字符（" 或 \ 或控制字符）时返回 0（非法）
 realm_has_toml_special() {
-    case "$1" in *\"*|*\\*|*$'\n'*|*$'\r'*|*$'\t'*) return 0 ;; *) return 1 ;; esac
+    case "$1" in *\"*|*\\*|*$'\n'*|*$'\r'*|*$'\t'*) return 0 ;; esac
+    [[ "$1" == *[[:cntrl:]]* ]]
 }
 
 realm_latest_tag() {
@@ -14872,12 +16743,12 @@ realm_fetch_binary() {
             success "$(L 'SHA256 校验通过（')${asset}$(L '）')"
         else
             warn "$(L '未取到官方 SHA256 摘要（')${asset}$(L '）')"
-            if [ ! -t 0 ] || ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n; then
+            if ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n dangerous; then
                 asset=""; continue
             fi
         fi
 
-        tar -xzf "${subdir}/realm.tar.gz" --no-same-owner -C "$subdir" || { asset=""; continue; }
+        tar -xzf "${subdir}/realm.tar.gz" --no-same-owner --no-same-permissions -C "$subdir" || { asset=""; continue; }
         bin="$(find "$subdir" -maxdepth 2 -type f -name realm ! -type l 2>/dev/null | head -1 || true)"
         [ -n "$bin" ] || { asset=""; continue; }
         verify_elf_binary "$bin" || { warn "$(L '下载到的二进制不是本机架构的 ELF 可执行文件，已中止')"; asset=""; continue; }
@@ -14982,7 +16853,7 @@ realm_write_service() {
     fi
     write_service_unit "$REALM_SERVICE" "Adam Realm Port Forwarder" "https://github.com/${REALM_REPO}" "60" "$run_user" "$run_group" "${REALM_BIN} -c ${REALM_CONFIG_FILE}" "CAP_NET_BIND_SERVICE CAP_NET_RAW" "1048576" "always" "3" "ProtectSystem=full
 ProtectHome=read-only" "StartLimitBurst=10"
-    systemctl daemon-reload || true
+    if _systemd_available; then systemctl daemon-reload || true; fi
 }
 
 # 校验 .env 文件内容是否可安全 source（委托全局 env_file_safe）
@@ -15016,9 +16887,9 @@ realm_render_rule() {
             exit 1
         fi
         is_ip "$_lip" 0 || exit 1
-        # 换行/回车绝不能进 TOML（导入或手改的 env 可能带换行）
+        # 换行/回车/控制字符绝不能进 TOML（导入或手改的 env 可能带非法字符）
         case "${RULE_REMARK:-}${RULE_LTRANS:-}${RULE_RTRANS:-}${RULE_LIP:-}${RULE_RHOST:-}${RULE_THROUGH:-}${RULE_OUT_IF:-}${RULE_IN_IF:-}${RULE_EXTRA_REMOTES:-}${RULE_BALANCE:-}" in
-            *$'\n'*|*$'\r'*) exit 1 ;;
+            *$'\n'*|*$'\r'*|*[[:cntrl:]]*) exit 1 ;;
         esac
         local tmpf
         tmpf="$(mktemp "${REALM_CONF_D}/.rule-${id}.XXXXXX")" || exit 1
@@ -15070,6 +16941,8 @@ realm_render_rule() {
 }
 
 realm_rebuild_all() {
+    local best_effort=0
+    [ "${1:-}" = "--best-effort" ] && best_effort=1
     realm_write_base_config
     local f id rc=0
     while IFS= read -r f; do
@@ -15094,12 +16967,8 @@ realm_rebuild_all() {
         id="${id#rule-}"
         [ -f "${REALM_RULE_DIR}/${id}.env" ] || rm -f "$t"
     done
-    if [ "$rc" -ne 0 ]; then
-        return 1
-    fi
-    # 合并为单个 /etc/adam-realm/config.toml：zhboner/realm 目录模式要求每个 .toml 都含 endpoints 字段，
-    # 单独的 00-base.toml 会触发 missing field `endpoints` 崩溃；合并单文件同时避免目录读取顺序不确定。
-    # 注意：00-base.toml 末尾是 [network] 表，无启用规则时必须在表头之前（文件顶部）写根级 endpoints = []。
+    # 合并所有有效规则为单个 /etc/adam-realm/config.toml（即便存在个别坏规则也先生成有效配置，
+    # 防止单条坏规则阻塞所有正常规则；严格模式下最终仍返回 1；H17）
     local tmpcfg ep_cnt=0
     for t in "${REALM_CONF_D}"/rule-*.toml; do
         [ -f "$t" ] && ep_cnt=$((ep_cnt + 1))
@@ -15134,17 +17003,27 @@ assert isinstance(d.get("endpoints"), list), "missing endpoints"' "$tmpcfg" 2>/d
     chmod 640 "$tmpcfg"
     mv -f "$tmpcfg" "$REALM_CONFIG_FILE"
     realm_fix_perms
+    if [ "$rc" -ne 0 ] && [ "$best_effort" != "1" ]; then
+        return 1
+    fi
+    return 0
 }
 
 # 有启用规则时 enable+启动；无规则时 disable+停止；是否 enable 由此处决定
 realm_reload_service() {
+    local best_effort_arg=""
+    [ "${1:-}" = "--best-effort" ] && best_effort_arg="--best-effort"
     if ! realm_installed && [ ! -d "$REALM_DIR" ]; then
         info "$(L 'Realm 未安装，规则配置已保存，安装后生效')"
         return 0
     fi
-    realm_rebuild_all || return 1
+    if [ -n "$best_effort_arg" ]; then
+        realm_rebuild_all "$best_effort_arg" || return 1
+    else
+        realm_rebuild_all || return 1
+    fi
     if [ "$(realm_enabled_count)" -eq 0 ]; then
-        systemctl disable --now adam-realm 2>/dev/null || true
+        if _systemd_available; then systemctl disable --now adam-realm 2>/dev/null || true; fi
         info "$(L '当前没有已启用的转发规则，adam-realm 已停止')"
         return 0
     fi
@@ -15152,11 +17031,16 @@ realm_reload_service() {
         info "$(L 'Realm 未安装，规则配置已保存，安装后生效')"
         return 0
     fi
+    if ! _systemd_available; then
+        warn "$(L '未检测到 systemd 运行环境，已更新 Realm 配置但跳过启动服务')"
+        return 0
+    fi
     # 旧版服务文件若仍指向目录 -c conf.d，自动迁移为单文件 -c config.toml
     if [ ! -f "$REALM_SERVICE" ] || grep -q -- "-c ${REALM_CONF_D}" "$REALM_SERVICE" 2>/dev/null; then
         realm_write_service
     fi
     realm_fix_perms
+    systemctl reset-failed adam-realm 2>/dev/null || true
     systemctl enable adam-realm >/dev/null 2>&1 || true
     if svc_restart_wait adam-realm 2 20 && realm_wait_healthy; then
         return 0
@@ -15168,6 +17052,7 @@ realm_reload_service() {
         cp -p "$REALM_SERVICE" "$_svc_bak" 2>/dev/null || true
         sed -i '/^User=/d; /^Group=/d' "$REALM_SERVICE" || { [ -f "$_svc_bak" ] && mv -f "$_svc_bak" "$REALM_SERVICE"; warn "$(L '改写服务文件失败')"; return 1; }
         systemctl daemon-reload || true
+        systemctl reset-failed adam-realm 2>/dev/null || true
         touch "${REALM_DIR}/run-as-root" 2>/dev/null || true
         realm_fix_perms
         if svc_restart_wait adam-realm 2 20 && realm_wait_healthy; then
@@ -15189,7 +17074,7 @@ _realm_repair_core() {
     realm_installed || return 1
     realm_write_base_config
     realm_write_service
-    realm_rebuild_all || return 1
+    realm_rebuild_all --best-effort || return 1
     realm_fix_perms
     if ufw_active; then
         while IFS= read -r spec; do
@@ -15197,9 +17082,9 @@ _realm_repair_core() {
         done < <(realm_ports)
     fi
     reserved_ports_sync || true
-    systemctl reset-failed adam-realm 2>/dev/null || true
+    if _systemd_available; then systemctl reset-failed adam-realm 2>/dev/null || true; fi
     if [ "$(realm_enabled_count)" -gt 0 ]; then
-        realm_reload_service || return 1
+        realm_reload_service --best-effort || return 1
     else
         [ "$quiet" = "quiet" ] || info "$(L '当前无已启用的 Realm 规则，已完成权限与配置修复')"
     fi
@@ -15226,6 +17111,7 @@ realm_repair() {
 realm_install() {
     step "$(L '安装 / 更新 Realm')"
     divider
+    maint_lock_manual || return 1
     preflight_install_check "Realm" "$REALM_BIN" "$REALM_DIR" || return 1
     apt_install curl tar ca-certificates python3 iproute2 || true
     local _t
@@ -15243,8 +17129,9 @@ realm_install() {
         if ! confirm "$(L '已是最新版本，仍要重新安装？')" n; then return 0; fi
     fi
 
+    _ADAM_AUTO_RETRY_COUNT=0
     while ! realm_fetch_binary "$tag"; do
-        confirm "$(L '下载失败，是否立即重试？')" y || error "$(L 'Realm 下载或校验失败')"
+        confirm "$(L '下载失败，是否立即重试？')" y retry || error "$(L 'Realm 下载或校验失败')"
     done
     install -d -m 750 "$REALM_DIR" "$REALM_CONF_D" || error "$(L '创建 Realm 配置目录失败')"
     install -d -m 700 "$REALM_RULE_DIR" || error "$(L '创建 Realm 配置目录失败')"
@@ -15260,7 +17147,7 @@ realm_install() {
                 warn "$(L '新版本启动失败，自动回滚到旧二进制...')"
                 install -m 755 "$REALM_BIN_BACKUP" "$REALM_BIN"
                 [ -n "$cur" ] && echo "$cur" > "$REALM_VERSION_FILE"
-                systemctl restart adam-realm 2>/dev/null || true
+                if _systemd_available; then systemctl restart adam-realm 2>/dev/null || true; fi
             else
                 warn "$(L '首次安装启动失败，已删除新二进制')"
                 rm -f "$REALM_BIN"
@@ -15286,7 +17173,7 @@ realm_next_id() {
     done
 }
 
-# 构建 ws/tls/wss 隧道字符串（参考 xwPF 中转端/落地端配对；WS/WSS 默认采用 CSPRNG 拟真路径）
+# 构建 ws/tls/wss 隧道字符串（参考 xwPF 中转端/落地端配对；参数非法时拒绝静默降级为明文透传；H17）
 realm_prompt_transport() {
     local role_label="$1" is_server="$2" choice="" host="" path="" sni="" crt="" key="" def_path=""
     REALM_TRANS_RESULT=""
@@ -15303,15 +17190,15 @@ realm_prompt_transport() {
             read -rp "    $(L '伪装 Host（如 cdn.example.com）: ')" host || { [ -n "$host" ] || return 1; }
             read -rp "    $(L 'WS Path（回车默认随机路径 ')${def_path}$(L '；对端须填写一致）: ')" path || { [ -n "$path" ] || return 1; }
             path="${path:-$def_path}"; [[ "$path" == /* ]] || path="/${path}"
-            is_safe_host "$host" || { warn "$(L 'Host 不合法，回退标准透传')"; return 0; }
-            realm_has_toml_special "$path" && { warn "$(L '路径含非法字符（\" 或 \），回退标准透传')"; return 0; }
-            case "$path" in *';'*|*'='*) warn "$(L '路径含 ; 或 =，回退标准透传')"; return 0 ;; esac
+            if ! is_safe_host "$host"; then warn "$(L 'Host 格式不合法，已中止以避免明文降级')"; return 1; fi
+            if realm_has_toml_special "$path"; then warn "$(L '路径含非法字符，已中止以避免明文降级')"; return 1; fi
+            case "$path" in *';'*|*'='*) warn "$(L '路径含 ; 或 =，已中止以避免明文降级')"; return 1 ;; esac
             REALM_TRANS_RESULT="ws;host=${host};path=${path}"
             info "$(L '双端配对参数（请在另一端填写相同 Host 与 Path）：')Host=${host}  Path=${path}"
             ;;
         3)
             read -rp "    $(L 'TLS SNI / 域名（如 example.com）: ')" sni || { [ -n "$sni" ] || return 1; }
-            is_safe_host "$sni" || { warn "$(L '域名不合法，回退标准透传')"; return 0; }
+            if ! is_safe_host "$sni"; then warn "$(L '域名格式不合法，已中止以避免明文降级')"; return 1; fi
             if [ "$is_server" = "1" ]; then
                 read -rp "    $(L '证书文件路径（回车使用 Realm 内置自签）: ')" crt || { [ -n "$crt" ] || return 1; }
                 if [ -n "$crt" ]; then
@@ -15342,9 +17229,9 @@ realm_prompt_transport() {
             read -rp "    $(L '伪装域名 Host/SNI（如 cdn.example.com）: ')" host || { [ -n "$host" ] || return 1; }
             read -rp "    $(L 'WS Path（回车默认随机路径 ')${def_path}$(L '；对端须填写一致）: ')" path || { [ -n "$path" ] || return 1; }
             path="${path:-$def_path}"; [[ "$path" == /* ]] || path="/${path}"
-            is_safe_host "$host" || { warn "$(L '域名不合法，回退标准透传')"; return 0; }
-            realm_has_toml_special "$path" && { warn "$(L '路径含非法字符（\" 或 \），回退标准透传')"; return 0; }
-            case "$path" in *';'*|*'='*) warn "$(L '路径含 ; 或 =，回退标准透传')"; return 0 ;; esac
+            if ! is_safe_host "$host"; then warn "$(L '域名格式不合法，已中止以避免明文降级')"; return 1; fi
+            if realm_has_toml_special "$path"; then warn "$(L '路径含非法字符，已中止以避免明文降级')"; return 1; fi
+            case "$path" in *';'*|*'='*) warn "$(L '路径含 ; 或 =，已中止以避免明文降级')"; return 1 ;; esac
             if [ "$is_server" = "1" ]; then
                 read -rp "    $(L '证书文件路径（回车使用 Realm 内置自签）: ')" crt || { [ -n "$crt" ] || return 1; }
                 if [ -n "$crt" ]; then
@@ -15371,6 +17258,7 @@ realm_prompt_transport() {
             fi
             info "$(L '双端配对参数（请在另一端填写相同 Host 与 Path）：')Host=${host}  Path=${path}"
             ;;
+        *) warn "$(L '无效选择')"; return 1 ;;
     esac
     return 0
 }
@@ -15744,32 +17632,79 @@ realm_export_rules() {
 
 realm_import_rules() {
     realm_installed || { warn "$(L '尚未安装 Realm，请先安装')"; return 1; }
-    local fpath members old_ports bakdir m
+    local fpath old_ports bakdir
     read -rp "$(L '输入导出的 .tgz 备份文件路径: ')" fpath || { [ -n "$fpath" ] || return 1; }
-    [ -f "$fpath" ] || error "$(L '找不到文件: ')${fpath}"
-    tar -tzf "$fpath" >/dev/null 2>&1 || error "$(L '压缩包损坏或格式无效')"
-    members="$(tar -tzf "$fpath" 2>/dev/null || true)"
-    [ -n "$members" ] || error "$(L '备份为空或格式无效')"
-    local _tv_list=""
-    _tv_list="$(tar -tvzf "$fpath" 2>/dev/null || true)"
-    if grep -qE '^[lhbcsp]' <<< "$_tv_list"; then
-        error "$(L '备份文件包含符号链接或特殊设备文件，已拒绝导入')"
+    [ -f "$fpath" ] && [ ! -L "$fpath" ] || error "$(L '找不到文件: ')${fpath}"
+    # 使用 Python tarfile 严格校验归档（拦截符号链接/硬链接/设备/SUID/SGID/路径穿越/双斜杠；C1/C2/H17）
+    if command -v python3 >/dev/null 2>&1; then
+        local _val_err=""
+        _val_err="$(python3 - "$fpath" << 'PYEOF' 2>&1
+import os, re, sys, tarfile
+
+archive = sys.argv[1]
+try:
+    tf = tarfile.open(archive, "r:gz")
+except Exception as e:
+    print(f"invalid tar.gz: {e}")
+    sys.exit(1)
+
+members = tf.getmembers()
+if not members:
+    print("empty archive")
+    sys.exit(1)
+
+for m in members:
+    raw = m.name
+    if any(ord(c) < 32 or ord(c) == 127 for c in raw):
+        print(f"control character in member name: {raw!r}")
+        sys.exit(1)
+    if raw.startswith("/") or "//" in raw or "\\\\" in raw or "\\" in raw:
+        print(f"unsafe path: {raw}")
+        sys.exit(1)
+    norm = raw.rstrip("/")
+    parts = norm.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        print(f"unsafe path component: {raw}")
+        sys.exit(1)
+    if not (norm == "etc/adam-realm" or norm.startswith("etc/adam-realm/")):
+        print(f"disallowed path outside etc/adam-realm: {raw}")
+        sys.exit(1)
+    if m.issym() or m.islnk() or m.isdev() or m.isfifo():
+        print(f"disallowed link/special file: {raw}")
+        sys.exit(1)
+    if not (m.isdir() or m.isreg()):
+        print(f"unsupported file type: {raw}")
+        sys.exit(1)
+    if (m.mode & 0o7000) != 0:
+        print(f"disallowed special permission bits (SUID/SGID/sticky): {raw}")
+        sys.exit(1)
+tf.close()
+PYEOF
+        )" || error "$(L '备份归档未通过安全校验，已拒绝导入: ')${_val_err}"
+    else
+        tar -tzf "$fpath" >/dev/null 2>&1 || error "$(L '压缩包损坏或格式无效')"
+        local members _tv_list m
+        members="$(tar -tzf "$fpath" 2>/dev/null || true)"
+        [ -n "$members" ] || error "$(L '备份为空或格式无效')"
+        _tv_list="$(tar -tvzf "$fpath" 2>/dev/null || true)"
+        if grep -qE '^[lhbcsp]' <<< "$_tv_list" || grep -qE '^.[rwx-]{2}[sStT]|^.[rwx-]{5}[sStT]|^.[rwx-]{8}[sStT]' <<< "$_tv_list"; then
+            error "$(L '备份文件包含符号链接、特殊设备或 SUID/SGID 权限，已拒绝导入')"
+        fi
+        while IFS= read -r m; do
+            case "$m" in
+                /*|*".."*|*"//"*|*"/./"*|./*) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
+                etc/adam-realm|etc/adam-realm/*) : ;;
+                *) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
+            esac
+        done < <(printf '%s\n' "$members")
     fi
-    # 成员校验：只允许 etc/adam-realm/**，.. 穿越即拒（与 do_restore 同款）
-    while IFS= read -r m; do
-        case "$m" in
-            *".."*) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
-            etc/adam-realm|etc/adam-realm/*) : ;;
-            *) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
-        esac
-    done < <(printf '%s\n' "$members")
     old_ports="$(realm_ports 2>/dev/null | tr '\n' ' ' || true)"
-    confirm "$(L '导入将覆盖 /etc/adam-realm 现有规则并重启服务，确认？')" n || return 0
+    confirm "$(L '导入将覆盖 /etc/adam-realm 现有规则并重启服务，确认？')" n dangerous || return 0
     # 先备份现有配置：导入是"替换"而非"合并"，失败时可恢复
-    bakdir="$(mktemp -d /tmp/adam-realm-import.XXXXXX)" || error "$(L '创建临时文件失败')"
+    bakdir="$(umask 077; mktemp -d /tmp/adam-realm-import.XXXXXX)" || error "$(L '创建临时文件失败')"
     [ -d "$REALM_DIR" ] && cp -a "$REALM_DIR" "$bakdir/realm"
     rm -rf "${REALM_RULE_DIR}" "${REALM_CONF_D}"/rule-*.toml
-    if ! tar -xzf "$fpath" --no-same-owner -C /; then
+    if ! tar -xzf "$fpath" --no-same-owner --no-same-permissions -C /; then
         warn "$(L '解包失败，已恢复原配置')"
         rm -rf "$REALM_DIR"
         [ -d "$bakdir/realm" ] && cp -a "$bakdir/realm" "$REALM_DIR"
@@ -15811,10 +17746,10 @@ realm_import_rules() {
 realm_uninstall_do() {
     local old_specs
     old_specs="$(realm_ports 2>/dev/null | tr '\n' ' ' || true)"
-    systemctl disable --now adam-realm 2>/dev/null || true
+    if _systemd_available; then systemctl disable --now adam-realm 2>/dev/null || true; fi
     rm -f "$REALM_SERVICE" "$REALM_BIN" "$REALM_BIN_BACKUP"
-    systemctl daemon-reload || true
-    if confirm "$(L '同时删除规则配置目录') ${REALM_DIR}$(L '？')" n; then
+    if _systemd_available; then systemctl daemon-reload || true; fi
+    if confirm "$(L '同时删除规则配置目录') ${REALM_DIR}$(L '？')" n dangerous; then
         rm -rf "$REALM_DIR"
         userdel adam-realm >/dev/null 2>&1 || true
     else
@@ -15836,7 +17771,7 @@ realm_uninstall_do() {
 realm_uninstall() {
     step "$(L '卸载 Realm')"
     divider
-    confirm "$(L '确认卸载 Realm（含服务与二进制）？')" n || return 0
+    confirm "$(L '确认卸载 Realm（含服务与二进制）？')" n dangerous || return 0
     realm_uninstall_do
 }
 
@@ -16045,7 +17980,7 @@ RULEEOF
     success "$(L '批量添加完成：成功 ')${ok_cnt}$(L '，跳过 ')${skip_cnt}"
 }
 
-# 编辑已有转发规则（回车保持原值，失败自动恢复原配置）
+# 编辑已有转发规则（回车保持原值，输入 - 清空可选字段，失败自动恢复原配置；H17）
 realm_edit_rule() {
     realm_pick_rule_file || return 0
     local f="$PICKED_RULE_FILE" bak ans
@@ -16123,10 +18058,10 @@ realm_edit_rule() {
     fi
 
     if confirm "$(L '配置多目标负载均衡（extra_remotes）？')" n; then
-        read -rp "$(L '  额外目标列表（逗号分隔，格式 host:port,host2:port）: ') [${extra_remotes:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
-        if [ -z "$ans" ]; then
+        read -rp "$(L '  额外目标列表（逗号分隔，回车保持，输入 - 清空）: ') [${extra_remotes:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
+        if [ "$ans" = "-" ] || [ "$ans" = "none" ]; then
             extra_remotes=""; balance=""
-        else
+        elif [ -n "$ans" ]; then
             local _clean="" _item _ih _ip _cnt=1
             local -a _eitems=()
             IFS=',' read -r -a _eitems <<< "$ans"
@@ -16184,22 +18119,26 @@ realm_edit_rule() {
         fi
     elif [ "$proto" = "udp" ]; then
         ltrans=""; rtrans=""
+        send_proxy=0; accept_proxy=0; send_mptcp=0; accept_mptcp=0
     fi
 
     if confirm "$(L '配置高级选项（指定出口 IP/网卡、Proxy Protocol、MPTCP）？')" n; then
-        read -rp "$(L '  出站源 IP through（回车默认自动）: ') [${through:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
+        read -rp "$(L '  出站源 IP through（回车保持，输入 - 清空）: ') [${through:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
         ans="${ans#[}"; ans="${ans%]}"
-        if [ -z "$ans" ]; then through=""
-        elif is_ip "$ans" 0; then through="$ans"
-        else warn "$(L '非合法 IP，已忽略')"; fi
-        read -rp "$(L '  出站网卡 interface（如 eth1，回车默认自动）: ') [${out_if:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
-        if [ -z "$ans" ]; then out_if=""
-        elif [[ "$ans" =~ ^[A-Za-z0-9_.-]+$ ]]; then out_if="$ans"
-        else warn "$(L '网卡名格式不合法，已忽略')"; fi
-        read -rp "$(L '  入站网卡 listen_interface（如 eth0，回车默认自动）: ') [${in_if:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
-        if [ -z "$ans" ]; then in_if=""
-        elif [[ "$ans" =~ ^[A-Za-z0-9_.-]+$ ]]; then in_if="$ans"
-        else warn "$(L '网卡名格式不合法，已忽略')"; fi
+        if [ "$ans" = "-" ] || [ "$ans" = "none" ]; then through=""
+        elif [ -n "$ans" ]; then
+            if is_ip "$ans" 0; then through="$ans"; else warn "$(L '非合法 IP，已忽略')"; fi
+        fi
+        read -rp "$(L '  出站网卡 interface（回车保持，输入 - 清空）: ') [${out_if:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
+        if [ "$ans" = "-" ] || [ "$ans" = "none" ]; then out_if=""
+        elif [ -n "$ans" ]; then
+            if [[ "$ans" =~ ^[A-Za-z0-9_.-]+$ ]]; then out_if="$ans"; else warn "$(L '网卡名格式不合法，已忽略')"; fi
+        fi
+        read -rp "$(L '  入站网卡 listen_interface（回车保持，输入 - 清空）: ') [${in_if:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
+        if [ "$ans" = "-" ] || [ "$ans" = "none" ]; then in_if=""
+        elif [ -n "$ans" ]; then
+            if [[ "$ans" =~ ^[A-Za-z0-9_.-]+$ ]]; then in_if="$ans"; else warn "$(L '网卡名格式不合法，已忽略')"; fi
+        fi
         if [ "$proto" != "udp" ]; then
             confirm "$(L '  向目标发送 Proxy Protocol v2（send_proxy）？')" "$([ "$send_proxy" = "1" ] && echo y || echo n)" && send_proxy=1 || send_proxy=0
             confirm "$(L '  接收来源 Proxy Protocol（accept_proxy）？')" "$([ "$accept_proxy" = "1" ] && echo y || echo n)" && accept_proxy=1 || accept_proxy=0
@@ -16450,10 +18389,12 @@ xray_fwd_enabled_count() {
 # 读取转发规则元数据到 FWD_* 变量（调用方应在子 shell 或 local 环境里用）
 xray_fwd_load() {
     FWD_ID=""; FWD_ENABLED=""; FWD_REMARK=""; FWD_PROTO=""; FWD_LIP=""; FWD_LPORT=""; FWD_RHOST=""; FWD_RPORT=""; FWD_FOLLOW="0"
-    [ -f "${XRAY_FWD_DIR}/$1.env" ] || return 1
+    [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+    [ -f "${XRAY_FWD_DIR}/$1.env" ] && [ ! -L "${XRAY_FWD_DIR}/$1.env" ] || return 1
     env_file_safe "${XRAY_FWD_DIR}/$1.env" || return 1
     # shellcheck disable=SC1090
     source "${XRAY_FWD_DIR}/$1.env" 2>/dev/null || return 1
+    [[ "${FWD_ID:-}" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
     return 0
 }
 
@@ -16509,11 +18450,12 @@ xray_fwd_next_id() {
     done
 }
 
-# 单条已启用规则的 inbound JSON（未启用/非法时不输出）
+# 单条已启用规则的 inbound JSON（未启用/非法时不输出；严格校验 FWD_ID 防 JSON 注入；H17）
 xray_fwd_rule_json() {
     local f="$1" id enabled lip lport proto rhost rport follow network fr
     env_file_safe "$f" || return 0
     id="$(xray_fwd_env_get "$f" FWD_ID)"
+    [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || return 0
     enabled="$(xray_fwd_env_get "$f" FWD_ENABLED)"
     [ "$enabled" = "1" ] || return 0
     lip="$(xray_fwd_env_get "$f" FWD_LIP)"
@@ -16595,6 +18537,7 @@ xray_fwd_add() {
 
     local id remark proto lip lport rhost rport follow=0 proto_c def_lip occ
     read -rp "$(L '规则备注（可选）: ')" remark || { [ -n "$remark" ] || return 1; }
+    remark="$(printf '%s' "$remark" | tr -d '\r\n')"
 
     echo "$(L '转发协议：')"
     echo "  1) $(L 'TCP + UDP 双栈（默认）')"
@@ -16713,7 +18656,7 @@ xray_fwd_pick() {
     xray_fwd_list
     echo ""
     read -rp "$(L '输入规则序号（回车取消）: ')" choice || { [ -n "$choice" ] || return 1; }
-    [[ -n "$choice" && "$choice" =~ ^[0-9]+$ ]] || return 1
+    [[ -n "$choice" && "$choice" =~ ^[0-9]+$ ]] && [ "${#choice}" -le 5 ] || return 1
     choice=$((10#$choice))
     [ "$choice" -ge 1 ] && [ "$choice" -le "${#files[@]}" ] || { warn "$(L '序号无效')"; return 1; }
     PICKED_FWD_FILE="${files[$((choice - 1))]}"
@@ -16755,13 +18698,14 @@ xray_fwd_toggle() {
 xray_fwd_delete() {
     xray_fwd_pick || return 0
     local f="$PICKED_FWD_FILE" bak="${PICKED_FWD_FILE}.bak" old_port old_proto fid flip frhost frport
+    env_file_safe "$f" || { warn "$(L '规则文件内容非法，已跳过：')${f}"; return 1; }
     fid="$(grep -m1 '^FWD_ID=' "$f" | cut -d'"' -f2 || true)"
     flip="$(grep -m1 '^FWD_LIP=' "$f" | cut -d'"' -f2 || true)"
     old_port="$(grep -m1 '^FWD_LPORT=' "$f" | cut -d'"' -f2 || true)"
     old_proto="$(grep -m1 '^FWD_PROTO=' "$f" | cut -d'"' -f2 || true)"
     frhost="$(grep -m1 '^FWD_RHOST=' "$f" | cut -d'"' -f2 || true)"
     frport="$(grep -m1 '^FWD_RPORT=' "$f" | cut -d'"' -f2 || true)"
-    confirm "$(L '确认删除规则 [')${fid}] ${flip}:${old_port} -> ${frhost}:${frport}$(L ']？')" n || return 0
+    confirm "$(L '确认删除规则 [')${fid}] ${flip}:${old_port} -> ${frhost}:${frport}$(L ']？')" n dangerous || return 0
     mv -f "$f" "$bak" || return 1
     if ! xray_fwd_rebuild --no-rollback-reload; then
         mv -f "$bak" "$f"
@@ -16850,7 +18794,7 @@ xray_fwd_cli() {
         delete)    xray_fwd_delete ;;
         test)      xray_fwd_test ;;
         restart)   xray_fwd_rebuild && success "$(L 'Xray 转发已重启')" ;;
-        status)    systemctl status adam-xray --no-pager || true ;;
+        status)    if _systemd_available; then systemctl status adam-xray --no-pager || true; else info "$(L '非 systemd 环境')"; fi ;;
         *) error "$(L '未知的 xray fwd 子命令:') ${sub}$(L '（可用: add / list / toggle / delete / test / restart / status）')" ;;
     esac
 }
@@ -17014,11 +18958,11 @@ caddy_fetch_binary() {
         success "$(L 'SHA512 校验通过（')${asset}$(L '）')"
     else
         warn "$(L '未取到官方校验摘要（')${asset}$(L '）')"
-        if [ ! -t 0 ] || ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n; then
+        if ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n dangerous; then
             return 1
         fi
     fi
-    tar -xzf "${wd}/${asset}" --no-same-owner -C "$wd" || { warn "$(L '解压失败')"; return 1; }
+    tar -xzf "${wd}/${asset}" --no-same-owner --no-same-permissions -C "$wd" || { warn "$(L '解压失败')"; return 1; }
     bin="$(find "$wd" -maxdepth 2 -type f -name caddy ! -type l 2>/dev/null | head -1 || true)"
     [ -n "$bin" ] || { warn "$(L '解压失败')"; return 1; }
     verify_elf_binary "$bin" || { warn "$(L '下载到的二进制不是本机架构的 ELF 可执行文件，已中止')"; return 1; }
@@ -17048,7 +18992,7 @@ caddy_valid_upstream() {
     return 1
 }
 
-# 检查 domain+mode+port 是否与已有站点冲突（可选 $4 排除自身 SITE_ID）
+# 检查 domain+mode+port 是否与已有站点冲突（含 HTTP:80/443 与 HTTPS 同域冲突；可选 $4 排除自身 SITE_ID；H17）
 caddy_site_conflict() {
     local domain="$1" mode="$2" port="$3" skip_id="${4:-}" _sf
     while IFS= read -r _sf; do
@@ -17061,6 +19005,10 @@ caddy_site_conflict() {
             if [ "$mode" = "http" ] && [ "${SITE_MODE:-https}" = "http" ]; then
                 [ "${SITE_PORT:-80}" = "$port" ] && exit 0
             elif [ "$mode" != "http" ] && [ "${SITE_MODE:-https}" != "http" ]; then
+                exit 0
+            elif [ "$mode" = "http" ] && { [ "$port" = "80" ] || [ "$port" = "443" ]; }; then
+                exit 0
+            elif [ "${SITE_MODE:-https}" = "http" ] && { [ "${SITE_PORT:-80}" = "80" ] || [ "${SITE_PORT:-80}" = "443" ]; }; then
                 exit 0
             fi
             exit 1
@@ -17115,18 +19063,26 @@ caddy_fix_perms() {
 }
 
 caddy_write_main_config() {
+    local tmpf
     install -d -m 750 "$CADDY_DIR" "$CADDY_SITES_DIR"
     [ -d "$CADDY_DATA_DIR" ] || install -d -m 700 "$CADDY_DATA_DIR"
     chmod 700 "$CADDY_DATA_DIR" 2>/dev/null || true
     caddy_load_state
+    # 写 Caddyfile 前复检邮箱格式，防止 state 文件注入任意全局指令（H15/H17）
+    if [ -n "${CADDY_EMAIL:-}" ] && [[ ! "$CADDY_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+        warn "$(L '忽略非法 CADDY_EMAIL 值')"
+        CADDY_EMAIL=""
+    fi
+    tmpf="$(mktemp "${CADDY_DIR}/.Caddyfile.XXXXXX")" || return 1
     {
         printf '{\n'
         printf '\tadmin off\n'
         [ -n "${CADDY_EMAIL:-}" ] && printf '\temail %s\n' "$CADDY_EMAIL"
         printf '}\n\n'
         printf 'import %s/*.caddy\n' "$CADDY_SITES_DIR"
-    } > "$CADDY_FILE"
-    chmod 640 "$CADDY_FILE"
+    } > "$tmpf" || { rm -f "$tmpf"; return 1; }
+    chmod 640 "$tmpf"
+    mv -f "$tmpf" "$CADDY_FILE" || { rm -f "$tmpf"; return 1; }
 }
 
 caddy_write_service() {
@@ -17148,7 +19104,7 @@ Environment=XDG_CONFIG_HOME=${CADDY_DATA_DIR}
 ProtectSystem=full
 ProtectHome=read-only
 ReadWritePaths=${CADDY_DATA_DIR}" "StartLimitBurst=10"
-    systemctl daemon-reload || true
+    if _systemd_available; then systemctl daemon-reload || true; fi
 }
 
 caddy_render_site() {
@@ -17165,10 +19121,9 @@ caddy_render_site() {
             exit 0
         fi
         # 渲染前纵深校验，防止被篡改或导入的 .env 向 Caddyfile 注入任意指令
-        local re_dom='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
-        [[ "${SITE_DOMAIN:-}" == *.* && "${SITE_DOMAIN:-}" =~ $re_dom ]] || exit 1
+        is_valid_domain "${SITE_DOMAIN:-}" || exit 1
         caddy_valid_upstream "${SITE_UPSTREAM:-}" || exit 1
-        case "${SITE_REMARK:-}" in *$'\n'*|*$'\r'*) exit 1 ;; esac
+        case "${SITE_REMARK:-}" in *$'\n'*|*$'\r'*|*[[:cntrl:]]*) exit 1 ;; esac
         local addr="" up="${SITE_UPSTREAM}"
         case "${SITE_MODE:-https}" in
             http)
@@ -17239,7 +19194,7 @@ caddy_rebuild_all() {
 caddy_reload_service() {
     caddy_rebuild_all || return 1
     if [ "$(caddy_enabled_count)" -eq 0 ]; then
-        systemctl disable --now adam-caddy 2>/dev/null || true
+        if _systemd_available; then systemctl disable --now adam-caddy 2>/dev/null || true; fi
         return 0
     fi
     caddy_installed || return 0
@@ -17252,8 +19207,13 @@ caddy_reload_service() {
         return 1
     fi
     [ "$vtmp" != "/tmp" ] && rm -rf "$vtmp"
+    if ! _systemd_available; then
+        warn "$(L '未检测到 systemd 运行环境，已通过 Caddy 配置校验但跳过启动服务')"
+        return 0
+    fi
     [ -f "$CADDY_SERVICE" ] || caddy_write_service
     caddy_fix_perms
+    systemctl reset-failed adam-caddy 2>/dev/null || true
     systemctl enable adam-caddy >/dev/null 2>&1 || true
     if svc_restart_wait adam-caddy 2 15 && caddy_wait_healthy; then
         return 0
@@ -17263,6 +19223,7 @@ caddy_reload_service() {
         cp -p "$CADDY_SERVICE" "$_svc_bak" 2>/dev/null || true
         sed -i '/^User=/d; /^Group=/d' "$CADDY_SERVICE" || { [ -f "$_svc_bak" ] && mv -f "$_svc_bak" "$CADDY_SERVICE"; return 1; }
         systemctl daemon-reload || true
+        systemctl reset-failed adam-caddy 2>/dev/null || true
         # 重试前先切 root 标记并调整 CADDY_DATA_DIR 归属，否则 CapabilityBoundingSet 限制下 UID 0 仍会 EACCES
         touch "${CADDY_DIR}/run-as-root" 2>/dev/null || true
         caddy_fix_perms
@@ -17291,7 +19252,7 @@ _caddy_repair_core() {
         done < <(caddy_ports)
     fi
     reserved_ports_sync || true
-    systemctl reset-failed adam-caddy 2>/dev/null || true
+    if _systemd_available; then systemctl reset-failed adam-caddy 2>/dev/null || true; fi
     if [ "$(caddy_enabled_count)" -gt 0 ]; then
         caddy_reload_service || return 1
     else
@@ -17320,6 +19281,7 @@ caddy_repair() {
 caddy_install() {
     step "$(L '安装 / 更新 Caddy（官方仓库）')"
     divider
+    maint_lock_manual || return 1
     preflight_install_check "Caddy" "$CADDY_BIN" "$CADDY_DIR" || return 1
     apt_install curl tar ca-certificates iproute2 || true
     info "$(L '正在查询 Caddy 官方最新版本...')"
@@ -17332,13 +19294,14 @@ caddy_install() {
     if [ -n "$cur" ] && [ "${cur#v}" = "${tag#v}" ]; then
         confirm "$(L '已是最新版本，仍要重新安装？')" n || return 0
     fi
+    _ADAM_AUTO_RETRY_COUNT=0
     while ! caddy_fetch_binary "$tag"; do
-        confirm "$(L '下载失败，是否立即重试？')" y || error "$(L '下载或校验失败，已中止')"
+        confirm "$(L '下载失败，是否立即重试？')" y retry || error "$(L '下载或校验失败，已中止')"
     done
     install -d -m 750 "$CADDY_DIR" "$CADDY_SITES_DIR"
     [ -d "$CADDY_DATA_DIR" ] || install -d -m 700 "$CADDY_DATA_DIR"
     if [ -f "$CADDY_BIN" ]; then cp -f "$CADDY_BIN" "$CADDY_BIN_BACKUP" 2>/dev/null || true; fi
-    install -m 755 "$CADDY_DL_BIN" "$CADDY_BIN"
+    install -m 755 "$CADDY_DL_BIN" "$CADDY_BIN" || error "$(L '安装 Caddy 二进制失败')"
     caddy_load_state
     if [ -z "${CADDY_EMAIL:-}" ] && [ -t 0 ]; then
         local em=""
@@ -17383,7 +19346,10 @@ caddy_autoupdate() {
         return 1
     fi
     cp -f "$CADDY_BIN" "$CADDY_BIN_BACKUP" 2>/dev/null || true
-    install -m 755 "$CADDY_DL_BIN" "$CADDY_BIN"
+    if ! install -m 755 "$CADDY_DL_BIN" "$CADDY_BIN"; then
+        maint_log "[Caddy] $(L '自动更新到') ${latest} $(L '失败，当前仍为') ${cur:-$(L '未知')}"
+        return 1
+    fi
     if [ "$(caddy_enabled_count)" -gt 0 ] && ! caddy_reload_service; then
         [ -f "$CADDY_BIN_BACKUP" ] && install -m 755 "$CADDY_BIN_BACKUP" "$CADDY_BIN"
         caddy_reload_service >/dev/null 2>&1 || true
@@ -17410,13 +19376,12 @@ caddy_add_site() {
     divider
 
     local id domain upstream mode="https" port="443" insecure=0 remark="" ans
-    local re_dom='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
 
     while true; do
         read -rp "$(L '请输入域名（如: nhk.example.com）:') " domain || { [ -n "$domain" ] || return 1; }
         domain="$(printf '%s' "$domain" | tr -d ' \r\n')"
         domain="${domain,,}"
-        if [[ "$domain" == *.* && "$domain" =~ $re_dom ]]; then break; fi
+        if is_valid_domain "$domain"; then break; fi
         warn "$(L '域名格式不正确')"
     done
 
@@ -17481,6 +19446,7 @@ caddy_add_site() {
     fi
 
     read -rp "$(L '规则备注（可选）: ')" remark || { [ -n "$remark" ] || return 1; }
+    remark="$(printf '%s' "$remark" | tr -d '\r\n')"
     remark="${remark//\"/}"
 
     id="$(caddy_next_id)"
@@ -17541,7 +19507,7 @@ caddy_pick_site() {
     caddy_list_sites
     echo ""
     read -rp "$(L '输入站点序号（回车取消）: ')" choice || { [ -n "$choice" ] || return 1; }
-    [[ -n "$choice" && "$choice" =~ ^[0-9]+$ ]] || return 1
+    [[ -n "$choice" && "$choice" =~ ^[0-9]+$ ]] && [ "${#choice}" -le 5 ] || return 1
     choice=$((10#$choice))
     [ "$choice" -ge 1 ] && [ "$choice" -le "${#files[@]}" ] || { warn "$(L '序号无效')"; return 1; }
     PICKED_SITE_FILE="${files[$((choice - 1))]}"
@@ -17578,7 +19544,7 @@ caddy_toggle_site() {
 
 caddy_edit_site() {
     caddy_pick_site || return 0
-    local f="$PICKED_SITE_FILE" bak ans re_dom='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
+    local f="$PICKED_SITE_FILE" bak ans
     env_file_safe "$f" || { warn "$(L '站点配置文件格式异常')"; return 1; }
     # shellcheck disable=SC1090
     source "$f" || return 1
@@ -17588,7 +19554,7 @@ caddy_edit_site() {
     if [ -n "$ans" ]; then
         ans="$(printf '%s' "$ans" | tr -d ' \r\n')"
         ans="${ans,,}"
-        if [[ "$ans" == *.* && "$ans" =~ $re_dom ]]; then domain="$ans"; else warn "$(L '域名格式不正确')"; return 1; fi
+        if is_valid_domain "$ans"; then domain="$ans"; else warn "$(L '域名格式不正确')"; return 1; fi
     fi
     if [ "$mode" = "http" ]; then
         read -rp "$(L '本机监听端口 (1-65535): ') [${port}] ($(L '回车保持')): " ans || { [ -n "$ans" ] || return 1; }
@@ -17622,7 +19588,10 @@ caddy_edit_site() {
         insecure=0
     fi
     read -rp "$(L '规则备注（可选）: ') [${remark}] ($(L '回车保持')): " ans || { [ -n "$ans" ] || return 1; }
-    [ -n "$ans" ] && remark="${ans//\"/}"
+    if [ -n "$ans" ]; then
+        ans="$(printf '%s' "$ans" | tr -d '\r\n')"
+        remark="${ans//\"/}"
+    fi
     bak="${f}.bak"
     cp -f "$f" "$bak"
     ( umask 077; cat > "$f" ) << SITEEOF
@@ -17661,7 +19630,7 @@ caddy_delete_site() {
     source "$f" || return 1
     old_mode="${SITE_MODE:-https}"
     old_port="${SITE_PORT:-443}"
-    confirm "$(L '确认删除反代站点 ')${SITE_DOMAIN}$(L '？')" n || return 0
+    confirm "$(L '确认删除反代站点 ')${SITE_DOMAIN}$(L '？')" n dangerous || return 0
     mv -f "$f" "$bak" || return 1
     rm -f "${CADDY_SITES_DIR}/${SITE_ID}.caddy"
     if ! caddy_reload_service; then
@@ -17700,10 +19669,10 @@ caddy_uninstall_do() {
     if ! caddy_installed && [ ! -d "$CADDY_DIR" ] && [ ! -f "$CADDY_SERVICE" ]; then return 0; fi
     local old_specs
     old_specs="$(caddy_ports 2>/dev/null | tr '\n' ' ' || true)"
-    systemctl disable --now adam-caddy 2>/dev/null || true
+    if _systemd_available; then systemctl disable --now adam-caddy 2>/dev/null || true; fi
     rm -f "$CADDY_SERVICE" "$CADDY_BIN" "$CADDY_BIN_BACKUP"
-    systemctl daemon-reload || true
-    if confirm "$(L '同时删除配置目录') ${CADDY_DIR}$(L '？')" n; then
+    if _systemd_available; then systemctl daemon-reload || true; fi
+    if confirm "$(L '同时删除配置目录') ${CADDY_DIR}$(L '？')" n dangerous; then
         rm -rf "$CADDY_DIR" "$CADDY_DATA_DIR"
         userdel adam-caddy >/dev/null 2>&1 || true
     fi
@@ -17723,7 +19692,7 @@ caddy_uninstall_do() {
 caddy_uninstall() {
     step "$(L '卸载 Caddy')"
     divider
-    confirm "$(L '确认卸载 Caddy（含服务与二进制）？')" n || return 0
+    confirm "$(L '确认卸载 Caddy（含服务与二进制）？')" n dangerous || return 0
     caddy_uninstall_do
 }
 
@@ -17754,7 +19723,7 @@ cf_tunnel_write_service() {
         "EnvironmentFile=${CF_TUNNEL_ENV}
 ProtectSystem=full
 ProtectHome=read-only" "StartLimitBurst=10"
-    systemctl daemon-reload || true
+    if _systemd_available; then systemctl daemon-reload || true; fi
 }
 
 cf_tunnel_fetch_binary() {
@@ -17778,8 +19747,19 @@ cf_tunnel_fetch_binary() {
     digest="$(github_asset_sha256 "$CF_TUNNEL_REPO" "$tag" "$asset" || true)"
     if [ -z "$digest" ]; then
         api_json="$(secure_curl -fsS --max-time 20 "https://api.github.com/repos/${CF_TUNNEL_REPO}/releases/tags/${tag}" 2>/dev/null || true)"
-        if [ -n "$api_json" ]; then
-            digest="$(printf '%s\n' "$api_json" | grep -oE "(^|[^A-Za-z0-9._-])${asset}[[:space:]:\`|]+([0-9a-fA-F]{64})" | grep -oE '[0-9a-fA-F]{64}' | head -1 | tr 'A-F' 'a-f' || true)"
+        if [ -n "$api_json" ] && command -v python3 >/dev/null 2>&1; then
+            digest="$(printf '%s' "$api_json" | python3 -c 'import json,re,sys
+asset = sys.argv[1]
+try: body = json.load(sys.stdin).get("body") or ""
+except Exception: sys.exit(0)
+pat = re.compile(r"(?:^|[^A-Za-z0-9._-])" + re.escape(asset) + r"(?![A-Za-z0-9._-])[\s:`|]+([0-9a-fA-F]{64})(?![0-9a-fA-F])")
+for line in body.splitlines():
+    m = pat.search(line)
+    if m:
+        print(m.group(1).lower())
+        break' "$asset" 2>/dev/null || true)"
+        elif [ -n "$api_json" ]; then
+            digest="$(printf '%s\n' "$api_json" | grep -oE "(^|[^A-Za-z0-9._-])${asset}[[:space:]:\`|]+([0-9a-fA-F]{64})([^0-9a-fA-F]|$)" | grep -oE '[0-9a-fA-F]{64}' | awk 'NR==1{print tolower($0); exit}' || true)"
         fi
     fi
     if [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
@@ -17790,7 +19770,7 @@ cf_tunnel_fetch_binary() {
         success "$(L 'SHA256 校验通过（')${asset}$(L '）')"
     else
         warn "$(L '未取到官方 SHA256 摘要（')${asset}$(L '）')"
-        if [ ! -t 0 ] || ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n; then
+        if ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n dangerous; then
             return 1
         fi
     fi
@@ -17808,6 +19788,7 @@ cf_tunnel_fetch_binary() {
 cf_tunnel_install() {
     step "$(L '安装 / 更新 cloudflared（官方仓库）')"
     divider
+    maint_lock_manual || return 1
     preflight_install_check "Cloudflare Tunnel (cloudflared)" "$CF_TUNNEL_BIN" "$CF_TUNNEL_DIR" || return 1
     apt_install curl ca-certificates || true
     info "$(L '正在查询 cloudflared 官方最新版本...')"
@@ -17815,20 +19796,21 @@ cf_tunnel_install() {
     tag="$(cf_tunnel_latest_tag)"
     [ -n "$tag" ] || error "$(L '无法获取 cloudflared 最新版本号，请检查网络')"
     if cf_tunnel_installed; then
-        cur="$("$CF_TUNNEL_BIN" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+        cur="$("$CF_TUNNEL_BIN" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1{print; exit}' || true)"
     fi
     info "$(L '最新版本:') ${tag}"
     [ -n "$cur" ] && info "$(L '当前版本:') ${cur}"
     if [ -n "$cur" ] && [ "${cur#v}" = "${tag#v}" ]; then
         confirm "$(L '已是最新版本，仍要重新安装？')" n || return 0
     fi
+    _ADAM_AUTO_RETRY_COUNT=0
     while ! cf_tunnel_fetch_binary "$tag"; do
-        confirm "$(L '下载失败，是否立即重试？')" y || error "$(L '下载或校验失败，已中止')"
+        confirm "$(L '下载失败，是否立即重试？')" y retry || error "$(L '下载或校验失败，已中止')"
     done
     [ -f "$CF_TUNNEL_BIN" ] && cp -f "$CF_TUNNEL_BIN" "$CF_TUNNEL_BIN_BACKUP" 2>/dev/null || true
-    install -m 755 "$CF_TUNNEL_DL_BIN" "$CF_TUNNEL_BIN"
+    install -m 755 "$CF_TUNNEL_DL_BIN" "$CF_TUNNEL_BIN" || error "$(L '安装 cloudflared 二进制失败')"
     cf_tunnel_fix_perms
-    if [ -f "$CF_TUNNEL_SERVICE" ] && systemctl is-enabled --quiet adam-cloudflared 2>/dev/null; then
+    if _systemd_available && [ -f "$CF_TUNNEL_SERVICE" ] && systemctl is-enabled --quiet adam-cloudflared 2>/dev/null; then
         if ! svc_restart_wait adam-cloudflared 3 15; then
             if [ -f "$CF_TUNNEL_BIN_BACKUP" ]; then
                 install -m 755 "$CF_TUNNEL_BIN_BACKUP" "$CF_TUNNEL_BIN"
@@ -17845,7 +19827,7 @@ cf_tunnel_install() {
 cf_tunnel_autoupdate() {
     cf_tunnel_installed || return 0
     local cur latest
-    cur="$("$CF_TUNNEL_BIN" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+    cur="$("$CF_TUNNEL_BIN" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1{print; exit}' || true)"
     latest="$(cf_tunnel_latest_tag)"
     if [ -z "$latest" ]; then
         echo "[CF-Tunnel] $(L '未能获取官方版本信息，本次跳过；当前') ${cur:-$(L '未知')}"
@@ -17860,9 +19842,12 @@ cf_tunnel_autoupdate() {
         return 1
     fi
     cp -f "$CF_TUNNEL_BIN" "$CF_TUNNEL_BIN_BACKUP" 2>/dev/null || true
-    install -m 755 "$CF_TUNNEL_DL_BIN" "$CF_TUNNEL_BIN"
+    if ! install -m 755 "$CF_TUNNEL_DL_BIN" "$CF_TUNNEL_BIN"; then
+        maint_log "[CF-Tunnel] $(L '自动更新到') ${latest} $(L '失败，当前仍为') ${cur:-$(L '未知')}"
+        return 1
+    fi
     cf_tunnel_fix_perms
-    if [ -f "$CF_TUNNEL_SERVICE" ] && systemctl is-enabled --quiet adam-cloudflared 2>/dev/null; then
+    if _systemd_available && [ -f "$CF_TUNNEL_SERVICE" ] && systemctl is-enabled --quiet adam-cloudflared 2>/dev/null; then
         if ! svc_restart_wait adam-cloudflared 3 15; then
             [ -f "$CF_TUNNEL_BIN_BACKUP" ] && install -m 755 "$CF_TUNNEL_BIN_BACKUP" "$CF_TUNNEL_BIN"
             systemctl restart adam-cloudflared 2>/dev/null || true
@@ -17900,6 +19885,11 @@ cf_tunnel_setup_token() {
     ( umask 077; printf 'TUNNEL_TOKEN="%s"\n' "$(dq_escape "$token")" > "$CF_TUNNEL_ENV" )
     cf_tunnel_fix_perms
     cf_tunnel_write_service
+    if ! _systemd_available; then
+        [ -n "$_env_bak" ] && rm -f "$_env_bak"
+        warn "$(L '未检测到 systemd 运行环境，已保存 Tunnel Token 但跳过启动服务')"
+        return 0
+    fi
     systemctl enable adam-cloudflared >/dev/null 2>&1 || true
     if svc_restart_wait adam-cloudflared 3 20; then
         [ -n "$_env_bak" ] && rm -f "$_env_bak"
@@ -17927,6 +19917,11 @@ cf_tunnel_setup_token() {
         mv -f "$_env_bak" "$CF_TUNNEL_ENV"
         cf_tunnel_fix_perms
         systemctl restart adam-cloudflared >/dev/null 2>&1 || true
+    else
+        # 首次配置失败时停用并清理无效 unit/env，避免 systemd 无限重启循环（H17）
+        systemctl disable --now adam-cloudflared >/dev/null 2>&1 || true
+        rm -f "$CF_TUNNEL_ENV" "$CF_TUNNEL_SERVICE"
+        systemctl daemon-reload >/dev/null 2>&1 || true
     fi
     warn "$(L 'Cloudflare Tunnel 启动失败，请查看日志：journalctl -u adam-cloudflared -n 20 --no-pager')"
     return 1
@@ -17936,8 +19931,9 @@ _cf_tunnel_repair_core() {
     local quiet="${1:-}"
     cf_tunnel_installed || return 1
     cf_tunnel_fix_perms
-    if [ -f "$CF_TUNNEL_ENV" ] && grep -q '^TUNNEL_TOKEN=' "$CF_TUNNEL_ENV" 2>/dev/null; then
+    if [ -f "$CF_TUNNEL_ENV" ] && grep -qE '^TUNNEL_TOKEN="[^"]+"$' "$CF_TUNNEL_ENV" 2>/dev/null; then
         cf_tunnel_write_service
+        if ! _systemd_available; then return 0; fi
         systemctl reset-failed adam-cloudflared 2>/dev/null || true
         systemctl enable adam-cloudflared >/dev/null 2>&1 || true
         if svc_restart_wait adam-cloudflared 3 15; then
@@ -17987,15 +19983,15 @@ cf_tunnel_quick() {
     read -rp "$(L '输入本地服务端口（如 8080，将映射到 *.trycloudflare.com）: ')" port || { [ -n "$port" ] || return 1; }
     validate_port "$port" || { warn "$(L '端口不合法')"; return 1; }
     info "$(L '按 Ctrl+C 停止临时隧道 ...')"
-    "$CF_TUNNEL_BIN" tunnel --url "http://127.0.0.1:$((10#$port))" || true
+    "$CF_TUNNEL_BIN" --no-autoupdate tunnel --url "http://127.0.0.1:$((10#$port))" || true
 }
 
 cf_tunnel_uninstall_do() {
     if ! cf_tunnel_installed && [ ! -d "$CF_TUNNEL_DIR" ] && [ ! -f "$CF_TUNNEL_SERVICE" ]; then return 0; fi
-    systemctl disable --now adam-cloudflared 2>/dev/null || true
+    if _systemd_available; then systemctl disable --now adam-cloudflared 2>/dev/null || true; fi
     rm -f "$CF_TUNNEL_SERVICE" "$CF_TUNNEL_BIN" "$CF_TUNNEL_BIN_BACKUP"
-    systemctl daemon-reload || true
-    if confirm "$(L '同时删除配置目录') ${CF_TUNNEL_DIR}$(L '？')" n; then
+    if _systemd_available; then systemctl daemon-reload || true; fi
+    if confirm "$(L '同时删除配置目录') ${CF_TUNNEL_DIR}$(L '？')" n dangerous; then
         rm -rf "$CF_TUNNEL_DIR"
         userdel adam-cloudflared >/dev/null 2>&1 || true
     fi
@@ -18005,7 +20001,7 @@ cf_tunnel_uninstall_do() {
 cf_tunnel_uninstall() {
     step "$(L '停用 / 卸载 cloudflared')"
     divider
-    confirm "$(L '确认卸载 cloudflared（含服务与二进制）？')" n || return 0
+    confirm "$(L '确认卸载 cloudflared（含服务与二进制）？')" n dangerous || return 0
     cf_tunnel_uninstall_do
 }
 
@@ -18015,7 +20011,7 @@ cf_tunnel_menu() {
         clear 2>/dev/null || true
         maint_load
         echo -e "${BOLD}${CYAN}━━━ $(L 'Cloudflare Tunnel 管理（Zero Trust / 临时隧道）') ━━━${NC}"
-        echo -e "  $(L '当前状态:') $([ -x "$CF_TUNNEL_BIN" ] && "$CF_TUNNEL_BIN" --version 2>/dev/null | head -1 || echo "$(L '未安装')") · $(svc_state adam-cloudflared)"
+        echo -e "  $(L '当前状态:') $([ -x "$CF_TUNNEL_BIN" ] && "$CF_TUNNEL_BIN" --version 2>/dev/null | awk 'NR==1{print; exit}' || echo "$(L '未安装')") · $(svc_state adam-cloudflared)"
         divider
         echo -e "  ${GREEN}1)${NC} $(L '安装 / 更新 cloudflared（官方仓库）')"
         echo -e "  ${GREEN}2)${NC} $(L '配置持久化隧道（粘贴 Zero Trust Token）')"
@@ -18132,7 +20128,13 @@ cf_tunnel_cli() {
 
 usage() {
     cat << USAGEEOF
-$(L '用法'): adam [$(L '命令')]          $(L '（')$(L '不带参数 = 打开主菜单')$(L '）')
+$(L '用法'): adam [--lang zh|en] [--yes|-y] [--non-interactive] [$(L '命令')]          $(L '（')$(L '不带参数 = 打开主菜单')$(L '）')
+
+$(L '全局选项:')
+  --lang zh|en               $(L '指定本次运行界面语言（优先级高于持久化配置）')
+  --yes | -y                 $(L '自动确认普通交互提示（高风险确认仍会拒绝）')
+  --non-interactive          $(L '非交互模式（按默认安全选项运行）')
+  --version | -V             $(L '显示当前管理脚本版本号（无需 root）')
 
 $(L '主菜单'): 1 Nowhere · 2 Snell · 3 Xray · 4 $(L '脚本更新') · 5 $(L '防火墙') · 6 Fail2ban · 7 $(L '系统调优') · 8 $(L '自动维护') · 9 Realm · 10 $(L '域名反代')
 
@@ -18234,6 +20236,7 @@ case "$ACTION" in
     nowhere-repair) nowhere_repair ;;
     shortcuts)  install_shortcuts ;;
     version)    do_show_version ;;
+    --version|-V) printf 'nowhere-install.sh %s\n' "$SCRIPT_VERSION" ;;
     select-version) do_select_version ;;
     rollback)   do_rollback ;;
     generate-key) do_genkey ;;

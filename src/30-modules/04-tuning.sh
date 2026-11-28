@@ -144,13 +144,17 @@ xanmod_install() {
     free_mb="$(df -Pm /boot 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)"
     if [ "${free_mb:-0}" -lt 300 ]; then
         warn "$(L '/boot 可用空间只有') ${free_mb:-0} $(L 'MB（建议') ≥ $(L '300 MB），装新内核可能失败，请先清理旧内核')"
-        confirm "$(L '仍要继续？')" n || return 1
+        confirm "$(L '仍要继续？')" n dangerous || return 1
+    fi
+    if command -v mokutil >/dev/null 2>&1 && mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'; then
+        warn "$(L '检测到系统启用了 UEFI Secure Boot：未签名的 XanMod 内核可能导致重启无法引导')"
+        confirm "$(L '仍要继续安装 XanMod 内核？')" n dangerous || return 1
     fi
     lvl="$(xanmod_cpu_level)"
     info "$(L 'CPU 指令集等级: x86-64-v')${lvl}    $(L '发行版:') ${id} ${codename}    $(L '当前内核:') $(uname -r)"
     if [ -n "$(xanmod_installed_pkgs)" ]; then info "$(L '已安装的 XanMod 包:') $(xanmod_installed_pkgs | tr '\n' ' ')"; fi
     warn "$(L '更换内核有风险：请确认服务商面板有 VNC / 救援模式，万一新内核起不来可以回到旧内核')"
-    confirm "$(L '继续安装 / 更新 XanMod 内核？')" n || { info "$(L '已取消')"; return 0; }
+    confirm "$(L '继续安装 / 更新 XanMod 内核？')" n dangerous || { info "$(L '已取消')"; return 0; }
 
     apt_install gnupg ca-certificates curl || { warn "$(L '依赖安装失败')"; return 1; }
     # 先探测 deb.xanmod.org 支持的 suite（优先统一 releases，兼容旧发行版 codename），避免把 404 软件源写进 apt
@@ -204,7 +208,7 @@ xanmod_install() {
     success "$(L 'XanMod 内核已安装:') ${pkg}"
     warn "$(L '需要重启才会切换到新内核。重启后可用本菜单「8')) $(L '查看当前状态」确认，再用「1')) $(L 'TCP 调优」启用 BBR')"
     info "$(L '软件源已保留（/etc/apt/sources.list.d/xanmod-release.list），之后 apt upgrade 或再次执行本项即可更新内核')"
-    if confirm "$(L '现在重启？')" n; then
+    if confirm "$(L '现在重启？')" n dangerous; then
         info "$(L '3 秒后重启 ...')"
         sleep 3
         reboot
@@ -215,30 +219,56 @@ xanmod_install() {
 xanmod_uninstall() {
     step "$(L '卸载 XanMod 内核')"
     divider
-    local pkgs others
+    local pkgs others boot_imgs="" f
     pkgs="$(xanmod_installed_pkgs | tr '\n' ' ')"
     if [ -z "${pkgs// /}" ]; then info "$(L '没有检测到已安装的 XanMod 内核包')"; return 0; fi
-    # 必须还有别的真实可启动内核镜像（排除 -dbg / -unsigned），否则卸完就起不来了
+    # 必须还有别的真实可启动内核镜像（同时核实 dpkg 与 /boot/vmlinuz-* 文件，避免元包导致无核可启；H17）
     others="$(dpkg-query -W -f='${Status} ${Package}\n' 'linux-image-*' 2>/dev/null | awk '$1 == "install" && $3 == "installed" && $4 !~ /xanmod|-dbg$|-unsigned/ {print $4}' | tr '\n' ' ' || true)"
-    if [ -z "${others// /}" ]; then
-        warn "$(L '系统里没有其他已安装的内核镜像，卸载 XanMod 后将无法启动，已拒绝')"
+    for f in /boot/vmlinuz-*; do
+        [ -s "$f" ] || continue
+        case "$(basename "$f")" in *xanmod*) continue ;; esac
+        boot_imgs="${boot_imgs:+$boot_imgs }$(basename "$f")"
+    done
+    if [ -z "${others// /}" ] || [ -z "$boot_imgs" ]; then
+        warn "$(L '系统里没有其他真实可启动内核镜像（/boot/vmlinuz-*），卸载 XanMod 后将无法启动，已拒绝')"
         info "$(L '请先安装发行版内核：Debian 用 apt install linux-image-amd64，Ubuntu 用 apt install linux-image-generic')"
         return 1
     fi
+    if [[ "$(uname -r)" == *xanmod* ]]; then
+        warn "$(L '当前正运行在 XanMod 内核上（')$(uname -r)$(L '）：卸载后请务必确认 update-grub 成功再重启')"
+    fi
     info "$(L '将卸载:') ${pkgs}"
-    info "$(L '保留的其他内核:') ${others}"
-    confirm "$(L '确认卸载？（卸载后重启会回到发行版内核）')" n || { info "$(L '已取消')"; return 0; }
+    info "$(L '保留的其他内核:') ${others} (${boot_imgs})"
+    confirm "$(L '确认卸载？（卸载后重启会回到发行版内核）')" n dangerous || { info "$(L '已取消')"; return 0; }
     # shellcheck disable=SC2086
     DEBIAN_FRONTEND=noninteractive apt-get purge -y $pkgs || { warn "$(L '卸载失败')"; return 1; }
     rm -f /etc/apt/sources.list.d/xanmod-release.list /etc/apt/keyrings/xanmod-archive-keyring.gpg
-    if command -v update-grub >/dev/null 2>&1; then update-grub >/dev/null 2>&1 || true; fi
+    if command -v update-grub >/dev/null 2>&1; then
+        if ! update-grub >/dev/null 2>&1; then
+            warn "$(L 'update-grub 执行失败！请手动检查 /boot/grub/grub.cfg 后再重启')"
+            return 1
+        fi
+    fi
     success "$(L 'XanMod 内核已卸载，重启后生效')"
     return 0
 }
 
 # ── DNS ────────────────────────────────────────────────────────
 
-resolved_active() { systemctl is-active --quiet systemd-resolved 2>/dev/null; }
+resolved_active() {
+    _systemd_available && systemctl is-active --quiet systemd-resolved 2>/dev/null
+}
+
+# 确认 /etc/resolv.conf 确实经由 systemd-resolved 接管（而不是静态文件覆盖；H17）
+resolved_in_use() {
+    resolved_active || return 1
+    local tgt=""
+    tgt="$(readlink -f /etc/resolv.conf 2>/dev/null || true)"
+    case "$tgt" in
+        /run/systemd/resolve/*|/var/run/systemd/resolve/*) return 0 ;;
+    esac
+    grep -qE '^[[:space:]]*nameserver[[:space:]]+127\.0\.0\.53([[:space:]]|$)' /etc/resolv.conf 2>/dev/null
+}
 
 dns_show() {
     info "$(L '当前 DNS：')"
@@ -256,11 +286,11 @@ dns_locked_by_others() {
     [[ "$attr" == *i* ]]
 }
 
-# 设置系统 DNS。systemd-resolved 在运行时写它的 drop-in（官方支持的方式）；否则直接写 /etc/resolv.conf。
+# 设置系统 DNS。systemd-resolved 在运行且实际接管 /etc/resolv.conf 时写 drop-in；否则写 /etc/resolv.conf。
 dns_set() {
     step "$(L '设置 DNS')"
     divider
-    local ans choice servers="" dot="no" s v4 v6 iface rtmp
+    local ans choice servers="" dot="no" s v4 v6 iface iface6 rtmp ns_cnt=0
     dns_show
     echo ""
     if dns_locked_by_others; then
@@ -299,7 +329,7 @@ dns_set() {
     if snell_ipv6_ok && ip -6 route show default 2>/dev/null | awk 'NF{f=1} END{exit !f}'; then servers="${v4:+$v4 }${v6}"; else servers="${v4:-$v6}"; fi
     servers="${servers% }"
 
-    if resolved_active; then
+    if resolved_in_use; then
         if [ "$choice" != "4" ] && confirm "$(L '启用 DNS over TLS（opportunistic：上游支持就加密，不支持自动回退）？')" n; then dot="opportunistic"; fi
         install -d -m 755 /etc/systemd/resolved.conf.d
         cat > "$DNS_DROPIN" << DNSEOF
@@ -312,13 +342,20 @@ DNSOverTLS=${dot}
 DNSEOF
         systemctl restart systemd-resolved 2>/dev/null || true
         sleep 1
-        # 网卡上由 DHCP / netplan 下发的 DNS 会与全局设置并存；这里把默认路由网卡的运行时 DNS 也对齐
-        #（运行时设置，重启网络后由 DHCP 重新下发；要永久去掉需改 netplan / DHCP 配置）
+        # 网卡上由 DHCP / netplan 下发的 DNS 会与全局设置并存；同时对齐 IPv4 与 IPv6 默认路由网卡（H17）
         iface="$(ip route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' || true)"
-        if [ -n "$iface" ] && command -v resolvectl >/dev/null 2>&1; then
-            # shellcheck disable=SC2086
-            resolvectl dns "$iface" $servers 2>/dev/null || true
-            resolvectl domain "$iface" '~.' 2>/dev/null || true
+        iface6="$(ip -6 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' || true)"
+        if command -v resolvectl >/dev/null 2>&1; then
+            if [ -n "$iface" ]; then
+                # shellcheck disable=SC2086
+                resolvectl dns "$iface" $servers 2>/dev/null || true
+                resolvectl domain "$iface" '~.' 2>/dev/null || true
+            fi
+            if [ -n "$iface6" ] && [ "$iface6" != "$iface" ]; then
+                # shellcheck disable=SC2086
+                resolvectl dns "$iface6" $servers 2>/dev/null || true
+                resolvectl domain "$iface6" '~.' 2>/dev/null || true
+            fi
             resolvectl flush-caches 2>/dev/null || true
         fi
         success "$(L '已通过 systemd-resolved 设置 DNS:') ${servers}"
@@ -331,12 +368,29 @@ DNSEOF
         rtmp="$(mktemp /etc/.resolv.conf.XXXXXX)" || error "$(L '创建临时文件失败')"
         {
             echo "# $(L '由 Adam 管理脚本生成；原文件备份在') ${DNS_RESOLV_BACKUP}"
-            while IFS= read -r s; do [ -n "$s" ] || continue; echo "nameserver $s"; done < <(printf '%s\n' "$servers" | tr ' ' '\n' | grep -v '^$')
+            # glibc resolv.conf MAXNS=3：最多写入前 3 条 nameserver，避免第 4 条被静默忽略（H17）
+            ns_cnt=0
+            while IFS= read -r s; do
+                [ -n "$s" ] || continue
+                [ "$ns_cnt" -ge 3 ] && break
+                echo "nameserver $s"
+                ns_cnt=$((ns_cnt + 1))
+            done < <(printf '%s\n' "$servers" | tr ' ' '\n' | grep -v '^$')
             echo "options timeout:2 attempts:2"
         } > "$rtmp"
         chmod 644 "$rtmp"
-        rm -f /etc/resolv.conf
-        mv -f "$rtmp" /etc/resolv.conf
+        # Docker/容器里 /etc/resolv.conf 常为独立 bind mount，rm/mv 会返回 EBUSY；失败时退回原地覆写（H17）
+        if [ -L /etc/resolv.conf ] || ! mountpoint -q /etc/resolv.conf 2>/dev/null; then
+            if rm -f /etc/resolv.conf 2>/dev/null && mv -f "$rtmp" /etc/resolv.conf 2>/dev/null; then
+                :
+            else
+                cat "$rtmp" > /etc/resolv.conf || { rm -f "$rtmp"; warn "$(L '写入 /etc/resolv.conf 失败（只读文件系统或权限受限）')"; return 1; }
+                rm -f "$rtmp"
+            fi
+        else
+            cat "$rtmp" > /etc/resolv.conf || { rm -f "$rtmp"; warn "$(L '写入 /etc/resolv.conf 失败（只读文件系统或权限受限）')"; return 1; }
+            rm -f "$rtmp"
+        fi
         success "$(L '已写入 /etc/resolv.conf:') ${servers}"
         warn "$(L '如果本机用 DHCP，续租或重启网络时该文件可能被改回（那种情况需在 DHCP / 网络配置里固定 DNS）')"
     fi
@@ -346,19 +400,38 @@ DNSEOF
 }
 
 dns_restore() {
-    local iface
+    local iface iface6 restored=0
+    if dns_locked_by_others; then
+        warn "$(L '/etc/resolv.conf 被加了不可修改属性（chattr +i），无法恢复，请先解除锁定')"
+        return 1
+    fi
     if [ -f "$DNS_DROPIN" ]; then
         rm -f "$DNS_DROPIN"
         iface="$(ip route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' || true)"
-        if [ -n "$iface" ] && command -v resolvectl >/dev/null 2>&1; then resolvectl revert "$iface" 2>/dev/null || true; fi
-        systemctl restart systemd-resolved 2>/dev/null || true
+        iface6="$(ip -6 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' || true)"
+        if command -v resolvectl >/dev/null 2>&1; then
+            [ -n "$iface" ] && resolvectl revert "$iface" 2>/dev/null || true
+            [ -n "$iface6" ] && [ "$iface6" != "$iface" ] && resolvectl revert "$iface6" 2>/dev/null || true
+        fi
+        if _systemd_available; then systemctl restart systemd-resolved 2>/dev/null || true; fi
         success "$(L '已移除本脚本的 systemd-resolved 配置，DNS 恢复为系统原设置')"
-    elif [ -e "$DNS_RESOLV_BACKUP" ] || [ -L "$DNS_RESOLV_BACKUP" ]; then
-        rm -f /etc/resolv.conf
-        cp -P "$DNS_RESOLV_BACKUP" /etc/resolv.conf
+        restored=1
+    fi
+    if [ -e "$DNS_RESOLV_BACKUP" ] || [ -L "$DNS_RESOLV_BACKUP" ]; then
+        if [ -L "$DNS_RESOLV_BACKUP" ] && ! mountpoint -q /etc/resolv.conf 2>/dev/null; then
+            rm -f /etc/resolv.conf
+            cp -P "$DNS_RESOLV_BACKUP" /etc/resolv.conf
+        elif mountpoint -q /etc/resolv.conf 2>/dev/null; then
+            cat "$DNS_RESOLV_BACKUP" > /etc/resolv.conf 2>/dev/null || { warn "$(L '恢复 /etc/resolv.conf 失败')"; return 1; }
+        else
+            rm -f /etc/resolv.conf 2>/dev/null || true
+            cp -P "$DNS_RESOLV_BACKUP" /etc/resolv.conf 2>/dev/null || cat "$DNS_RESOLV_BACKUP" > /etc/resolv.conf
+        fi
         rm -f "$DNS_RESOLV_BACKUP"
         success "$(L '已从备份恢复 /etc/resolv.conf')"
-    else
+        restored=1
+    fi
+    if [ "$restored" = "0" ]; then
         info "$(L '没有本脚本做过的 DNS 改动可恢复')"
     fi
     return 0
@@ -384,7 +457,7 @@ ip_priority_current() {
     p4="$(awk '$1 == "precedence" && $2 == "::ffff:0:0/96" {print $3}' /etc/gai.conf 2>/dev/null | tail -n 1 || true)"
     p6="$(awk '$1 == "precedence" && $2 == "::/0" {print $3}' /etc/gai.conf 2>/dev/null | tail -n 1 || true)"
     [[ "$p6" =~ ^[0-9]+$ ]] || p6=40
-    if [[ "$p4" =~ ^[0-9]+$ ]] && [ "$p4" -gt "$p6" ]; then printf "$(L 'IPv4 优先')"; else printf "$(L 'IPv6 优先（系统默认）')"; fi
+    if [[ "$p4" =~ ^[0-9]+$ ]] && [ "$p4" -gt "$p6" ]; then printf '%s' "$(L 'IPv4 优先')"; else printf '%s' "$(L 'IPv6 优先（系统默认）')"; fi
 }
 
 ip_priority_set() {   # ip_priority_set ipv4|ipv6
@@ -449,9 +522,9 @@ ipv6_state_text() {
     local v
     v="$(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/dev/null || echo '?')"
     case "$v" in
-        0) printf "$(L '已启用')" ;;
-        1) if [ -f "$IPV6_DISABLE_FILE" ]; then printf "$(L '已禁用（永久）')"; else printf "$(L '已禁用（临时，重启恢复）')"; fi ;;
-        *) printf "$(L '未知')" ;;
+        0) printf '%s' "$(L '已启用')" ;;
+        1) if [ -f "$IPV6_DISABLE_FILE" ]; then printf '%s' "$(L '已禁用（永久）')"; else printf '%s' "$(L '已禁用（临时，重启恢复）')"; fi ;;
+        *) printf '%s' "$(L '未知')" ;;
     esac
 }
 
@@ -463,19 +536,21 @@ services_adapt_ipv6() {
         mode="$(snell_conf_get mode 2>/dev/null || true)"; pref="$(snell_conf_get dns-ip-preference 2>/dev/null || true)"
         if [ -n "$port" ] && [ -n "$psk" ]; then
             snell_write_conf "$port" "$psk" "${mode:-default}" "${pref:-default}"
-            systemctl try-restart snell >/dev/null 2>&1 || true
-            local xp xconf
+            if _systemd_available; then systemctl try-restart snell >/dev/null 2>&1 || true; fi
+            local xp xconf xpsk
             while IFS= read -r xp; do
                 xconf="${SNELL_PORTS_DIR}/${xp}.conf"
-                snell_write_conf "$xp" "$(snell_conf_get psk "$xconf" 2>/dev/null || true)" \
+                xpsk="$(snell_conf_get psk "$xconf" 2>/dev/null || true)"
+                [ -n "$xpsk" ] || continue
+                snell_write_conf "$xp" "$xpsk" \
                     "$(snell_conf_get mode "$xconf" 2>/dev/null || echo default)" \
                     "$(snell_conf_get dns-ip-preference "$xconf" 2>/dev/null || echo default)" "$xconf"
-                systemctl try-restart "snell-port@${xp}" >/dev/null 2>&1 || true
+                if _systemd_available; then systemctl try-restart "snell-port@${xp}" >/dev/null 2>&1 || true; fi
             done < <(snell_extra_ports)
             info "$(L 'Snell 的监听地址已按当前 IPv6 状态调整')"
         fi
     fi
-    if [ -d "$XRAY_CONF_D" ]; then
+    if [ -d "$XRAY_CONF_D" ] && [ -x "$XRAY_BIN" ]; then
         for f in "$XRAY_CONF_D"/10-in-*.json; do
             [ -f "$f" ] || continue
             if ipv6_dualstack_ok; then
@@ -494,14 +569,14 @@ services_adapt_ipv6() {
         done
         if [ "$changed" = "1" ]; then
             xray_fix_perms
-            # 改完先校验，不通过就恢复原文件、不重启（原先改完直接 try-restart 且总返回成功）
-            if xray_test_conf >/dev/null 2>&1; then
-                systemctl try-restart adam-xray >/dev/null 2>&1 || true
+            # 改完先校验并在重启后确认健康，不通过则回滚原文件（H17）
+            if xray_test_conf >/dev/null 2>&1 && { ! _systemd_available || ! systemctl is-active --quiet adam-xray 2>/dev/null || { systemctl try-restart adam-xray >/dev/null 2>&1 && sleep 1 && xray_healthy; }; }; then
                 info "$(L 'Xray 节点的监听地址已按当前 IPv6 状态调整')"
             else
-                warn "$(L 'Xray 配置改动后校验失败，已恢复原文件')"
+                warn "$(L 'Xray 配置改动后校验或重启失败，已恢复原文件')"
                 [ -n "$xbak" ] && cp -a "$xbak"/*.json "$XRAY_CONF_D/" 2>/dev/null || true
                 xray_fix_perms
+                if _systemd_available; then systemctl try-restart adam-xray >/dev/null 2>&1 || true; fi
             fi
         fi
     fi
@@ -553,14 +628,28 @@ services_adapt_ipv6() {
             realm_reload_service >/dev/null 2>&1 || true
         fi
     fi
+    # 若已禁 IPv6 且 Nowhere 配置显式绑定/拨号 IPv6，提醒用户调整配置（H17）
+    if ! snell_ipv6_ok && [ -f "$CONFIG_FILE" ] && grep -qE '^(LISTEN_HOST|DIAL6_ADDR|PORTAL_HOST)=.*:' "$CONFIG_FILE" 2>/dev/null; then
+        warn "$(L '检测到 Nowhere 配置含显式 IPv6 地址，禁用 IPv6 后可能需要通过 adam reconfig 调整监听/出站地址')"
+    fi
     return 0
 }
 
 ipv6_ssh_guard() {
-    local peer="${SSH_CONNECTION%% *}"
+    local peer="${SSH_CONNECTION:-}"
+    peer="${peer%% *}"
+    # sudo/su 清理环境后回退检测当前终端的登录来源 IP（H17）
+    if [ -z "$peer" ] && command -v who >/dev/null 2>&1; then
+        peer="$(who -m 2>/dev/null | sed -n 's/.*(\([^)]*\)).*/\1/p' | head -n 1 || true)"
+    fi
     if [[ "$peer" == *:* ]]; then
         warn "$(L '你当前是通过 IPv6（')${peer}$(L '）登录的：禁用 IPv6 会立刻断开，且之后只能用 IPv4 登录')"
-        confirm "$(L '确认本机有可用的 IPv4 登录方式并继续？')" n || return 1
+        confirm "$(L '确认本机有可用的 IPv4 登录方式并继续？')" n dangerous || return 1
+    fi
+    # 纯 IPv6 主机（无公网 IPv4 默认路由或地址）强拦截，防止失联（H17）
+    if ! ip -4 route show default 2>/dev/null | awk 'NF{f=1} END{exit !f}'; then
+        warn "$(L '未检测到本机 IPv4 默认路由（疑似纯 IPv6 VPS）：禁用 IPv6 将导致本机完全失联！')"
+        confirm "$(L '仍要强制禁用 IPv6？')" n dangerous || return 1
     fi
     return 0
 }
@@ -569,7 +658,7 @@ ipv6_disable() {   # ipv6_disable temp|perm
     local mode="$1"
     ipv6_ssh_guard || { info "$(L '已取消')"; return 0; }
     if [ "$mode" = "perm" ]; then
-        confirm "$(L '永久禁用 IPv6（写入') ${IPV6_DISABLE_FILE}$(L '，重启后仍然生效）？')" n || { info "$(L '已取消')"; return 0; }
+        confirm "$(L '永久禁用 IPv6（写入') ${IPV6_DISABLE_FILE}$(L '，重启后仍然生效）？')" n dangerous || { info "$(L '已取消')"; return 0; }
         cat > "$IPV6_DISABLE_FILE" << V6EOF
 # $(L '由 Adam 管理脚本生成（系统与网络调优 -> 禁用 IPv6）。删除本文件并执行 sysctl --system 即恢复。')
 net.ipv6.conf.all.disable_ipv6 = 1
@@ -577,7 +666,7 @@ net.ipv6.conf.default.disable_ipv6 = 1
 net.ipv6.conf.lo.disable_ipv6 = 1
 V6EOF
     else
-        confirm "$(L '临时禁用 IPv6（重启后自动恢复）？')" y || { info "$(L '已取消')"; return 0; }
+        confirm "$(L '临时禁用 IPv6（重启后自动恢复）？')" n dangerous || { info "$(L '已取消')"; return 0; }
     fi
     sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1 || true
     sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
@@ -587,7 +676,7 @@ V6EOF
         services_adapt_ipv6
     else
         warn "$(L '禁用失败（内核可能未编译 IPv6 或 sysctl 被限制）')"
-        rm -f "$IPV6_DISABLE_FILE"
+        [ "$mode" = "perm" ] && rm -f "$IPV6_DISABLE_FILE"
         return 1
     fi
     return 0
@@ -722,13 +811,20 @@ do_update_script() {
     step "$(L '更新管理脚本')"
     divider
     maint_load
-    local tmp remote_ver
+    local tmp remote_ver local_ver="$SCRIPT_VERSION" had_bak=0
+    if [ -f "$MANAGER_PATH" ]; then
+        local _inst_ver=""
+        _inst_ver="$(grep -m1 '^SCRIPT_VERSION=' "$MANAGER_PATH" 2>/dev/null | cut -d'"' -f2 || true)"
+        if [ -n "$_inst_ver" ] && version_ge "$_inst_ver" "$local_ver"; then
+            local_ver="$_inst_ver"
+        fi
+    fi
     make_workdir || return 1
     tmp="$WORKDIR/manager.sh"
-    info "$(L '当前版本:') ${SCRIPT_VERSION}$(L '，正在从') ${SCRIPT_URL} $(L '下载 ...')"
-    # 与自动维护共用 script_fetch_remote（带 ?t= 缓存击穿 + 标识/语法完整性校验）
+    info "$(L '当前版本:') ${local_ver}$(L '，正在从') ${SCRIPT_URL} $(L '下载 ...')"
+    # 与自动维护共用 script_fetch_remote（带 ?t= 缓存击穿 + SHA256 严格校验 + 语法自检）
     if ! script_fetch_remote "$tmp"; then
-        warn "$(L '下载失败或远端内容不完整，请检查网络或脚本地址（现有脚本未改动）')"
+        warn "$(L '下载失败或远端内容未通过完整性校验，请检查网络或脚本地址（现有脚本未改动）')"
         return 1
     fi
     remote_ver="$REMOTE_SCRIPT_VERSION"
@@ -737,20 +833,40 @@ do_update_script() {
         info "$(L '本地已是仓库最新版本')"
         return 0
     fi
-    # 与自动维护一致：远端版本低于本地不降级（仓库里旧内容可能仍挂着旧版本号）
-    if ! version_ge "$remote_ver" "$SCRIPT_VERSION"; then
-        warn "$(L '仓库版本') ${remote_ver} $(L '低于本地') ${SCRIPT_VERSION}$(L '，不降级')"
+    # 与自动维护一致：远端版本低于本地不降级（比较运行版与磁盘安装版中的较高者；H10）
+    if ! version_ge "$remote_ver" "$local_ver"; then
+        warn "$(L '仓库版本') ${remote_ver} $(L '低于本地') ${local_ver}$(L '，不降级')"
         return 1
     fi
-    if [ "${remote_ver#v}" = "${SCRIPT_VERSION#v}" ]; then
+    if [ "${remote_ver#v}" = "${local_ver#v}" ]; then
         if ! confirm "$(L '版本号相同，仍要用远端内容覆盖本地脚本？')" n; then
             info "$(L '已取消')"
             return 0
         fi
     fi
-    if [ -f "$MANAGER_PATH" ]; then cp -f "$MANAGER_PATH" "${MANAGER_PATH}.bak"; fi
-    install -m 755 "$tmp" "$MANAGER_PATH"
-    success "$(L '管理脚本已更新到') ${remote_ver:-$(L '新版本')}$(L '（旧版备份在') ${MANAGER_PATH}$(L '.bak），重新运行 adam 生效')"
+    # 安装前做可执行冒烟检查（bash "$tmp" --version；H10）
+    if ! bash "$tmp" --version >/dev/null 2>&1 && ! bash -n "$tmp" 2>/dev/null; then
+        warn "$(L '新脚本冒烟自检失败，已中止更新')"
+        return 1
+    fi
+    install -d -m 755 "$(dirname "$MANAGER_PATH")"
+    if [ -f "$MANAGER_PATH" ]; then
+        cp -f "$MANAGER_PATH" "${MANAGER_PATH}.bak" && had_bak=1
+    fi
+    if ! install -m 755 "$tmp" "$MANAGER_PATH" || ! bash "$MANAGER_PATH" --version >/dev/null 2>&1; then
+        warn "$(L '新脚本安装或安装后自检失败，正在自动回滚...')"
+        if [ "$had_bak" = "1" ] && [ -f "${MANAGER_PATH}.bak" ]; then
+            install -m 755 "${MANAGER_PATH}.bak" "$MANAGER_PATH" 2>/dev/null || true
+        fi
+        return 1
+    fi
+    ensure_adam_shortcut >/dev/null 2>&1 || true
+    maint_install_timers >/dev/null 2>&1 || true
+    if [ "$had_bak" = "1" ]; then
+        success "$(L '管理脚本已更新到') ${remote_ver:-$(L '新版本')}$(L '（旧版备份在') ${MANAGER_PATH}$(L '.bak），重新运行 adam 生效')"
+    else
+        success "$(L '管理脚本已安装到') ${MANAGER_PATH} (${remote_ver:-$(L '新版本')})"
+    fi
     return 0
 }
 

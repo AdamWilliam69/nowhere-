@@ -52,7 +52,12 @@ f2b_get() {
 }
 
 # 没有活跃 syslog 写入 auth.log 的系统（Debian 12+ 默认不装 rsyslog，但可能残留旧 auth.log）改用 systemd journal（BUG-14a）
+# 非 systemd 环境（容器 / OpenRC）绝不返回 systemd
 f2b_pick_backend() {
+    if [ ! -d /run/systemd/system ]; then
+        printf 'auto'
+        return 0
+    fi
     if { [ -s /var/log/auth.log ] || [ -s /var/log/secure ]; } \
         && { systemctl is-active --quiet rsyslog 2>/dev/null || systemctl is-active --quiet syslog-ng 2>/dev/null || ! systemctl is-active --quiet systemd-journald 2>/dev/null; }; then
         printf 'auto'
@@ -74,12 +79,13 @@ f2b_pick_banaction() {
 # f2b_write_jail BANTIME FINDTIME MAXRETRY IGNOREIP [BACKEND]
 f2b_write_jail() {
     local bantime="$1" findtime="$2" maxretry="$3" ignoreip="$4" backend="${5:-}"
-    local ports banaction
+    local ports banaction tmp
     if [ -z "$backend" ]; then backend="$(f2b_pick_backend)"; fi
     ports="$(detect_ssh_ports | tr ' ' ',')"
     banaction="$(f2b_pick_banaction)"
     install -d -m 755 /etc/fail2ban/jail.d
-    cat > "$F2B_JAIL_FILE" << F2BEOF
+    tmp="$(mktemp "${F2B_JAIL_FILE}.tmp.XXXXXX")"
+    cat > "$tmp" << F2BEOF
 # $(L '由 Adam 管理脚本生成（adam -> Fail2ban 管理）。请通过菜单修改，手动改动会在下次调整时被覆盖。')
 # $(L '用 jail.d/')*$(L '.local：读取顺序在 jail.conf、jail.d/')*$(L '.conf、jail.local 之后，同名项以这里为准。')
 [sshd]
@@ -92,7 +98,8 @@ findtime = ${findtime}
 maxretry = ${maxretry}
 ignoreip = ${ignoreip}
 F2BEOF
-    chmod 644 "$F2B_JAIL_FILE"
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$F2B_JAIL_FILE"
 }
 
 f2b_rewrite_keep() {
@@ -103,8 +110,12 @@ f2b_rewrite_keep() {
 # 重启并确认 sshd jail 真的起来了（服务 active 不等于 jail 已加载）
 f2b_apply() {
     local i
-    systemctl enable fail2ban >/dev/null 2>&1 || true
-    systemctl restart fail2ban >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        systemctl enable fail2ban >/dev/null 2>&1 || true
+        systemctl restart fail2ban >/dev/null 2>&1 || true
+    elif command -v rc-service >/dev/null 2>&1; then
+        rc-service fail2ban restart >/dev/null 2>&1 || true
+    fi
     for i in 1 2 3 4 5 6 7 8 9 10; do
         if fail2ban-client ping >/dev/null 2>&1 && fail2ban-client status "$F2B_JAIL" >/dev/null 2>&1; then
             return 0
@@ -115,20 +126,32 @@ f2b_apply() {
 }
 
 f2b_diagnose_and_fix() {
-    local log backend
+    local log backend pm
     log="$( { journalctl -u fail2ban -n 40 --no-pager 2>/dev/null; fail2ban-client -t 2>&1; } || true)"
     backend="$(f2b_get backend auto)"
+    pm="$(_pkg_mgr)"
     if [[ "$log" == *"asynchat"* || "$log" == *"asyncore"* ]]; then
         warn "$(L 'fail2ban 与当前 Python 版本不兼容（缺 asynchat/asyncore，常见于 Ubuntu 24.04 的初版软件包），尝试升级 fail2ban ...')"
-        apt-get update -qq || true
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade fail2ban || true
+        case "$pm" in
+            apt)
+                apt-get update -qq || true
+                DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade fail2ban || true ;;
+            dnf|yum) "$pm" upgrade -y -q fail2ban || true ;;
+            apk) apk upgrade fail2ban || true ;;
+        esac
         if f2b_apply; then return 0; fi
     fi
-    if [ "$backend" != "systemd" ]; then
-        warn "$(L '按日志文件方式启动失败（常见原因：系统没有 /var/log/auth.log），改用 systemd journal 后端重试 ...')"
-        apt_install python3-systemd || true
-        f2b_rewrite_keep systemd
-        if f2b_apply; then return 0; fi
+    if [ -d /run/systemd/system ]; then
+        if [ "$backend" = "systemd" ] && { [[ "$log" == *"systemd"* ]] || ! python3 -c 'import systemd' >/dev/null 2>&1; }; then
+            warn "$(L '检测到 systemd 后端缺少 python3-systemd 依赖，尝试补装并重启 ...')"
+            apt_install python3-systemd || true
+            if f2b_apply; then return 0; fi
+        elif [ "$backend" != "systemd" ]; then
+            warn "$(L '按日志文件方式启动失败（常见原因：系统没有 /var/log/auth.log），改用 systemd journal 后端重试 ...')"
+            apt_install python3-systemd || true
+            f2b_rewrite_keep systemd
+            if f2b_apply; then return 0; fi
+        fi
     fi
     warn "$(L 'Fail2ban 仍未能正常启动，最近日志：')"
     journalctl -u fail2ban -n 15 --no-pager 2>/dev/null || true
@@ -151,7 +174,9 @@ f2b_install() {
     local -a pkgs=(fail2ban)
     backend="$(f2b_pick_backend)"
     if [ "$backend" = "systemd" ]; then pkgs+=(python3-systemd); fi
-    if ! command -v iptables >/dev/null 2>&1 && ! command -v nft >/dev/null 2>&1; then pkgs+=(nftables); fi
+    if { ! command -v iptables >/dev/null 2>&1 || ! iptables -L -n >/dev/null 2>&1; } && ! command -v nft >/dev/null 2>&1; then
+        pkgs+=(nftables)
+    fi
     info "$(L '正在安装:') ${pkgs[*]}"
     apt_install "${pkgs[@]}" || { warn "$(L '安装失败，请检查 apt 源/网络')"; return 1; }
 
@@ -259,7 +284,7 @@ f2b_banned() {
         ips="$(printf '%s\n' "$out" | sed -n 's/.*Banned IP list:[[:space:]]*//p')"
         echo -e "  ${BOLD}[${j}]${NC} $(L '当前封禁') ${cur:-0} $(L '个，累计') ${total:-0} $(L '次')"
         if [ -n "$ips" ]; then echo "    ${ips}"; fi
-    done < <(printf '%s\n' "$jails" | tr ' ' '\n' | grep -v '^$')
+    done < <(printf '%s\n' "$jails" | tr ' \t' '\n' | grep -v '^$')
     return 0
 }
 
@@ -279,13 +304,26 @@ f2b_banlog() {
     return 0
 }
 
+_f2b_norm_ip() {
+    local raw="$1"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -c 'import ipaddress, sys
+try:
+    print(ipaddress.ip_address(sys.argv[1]).compressed)
+except Exception:
+    print(sys.argv[1].lower())' "$raw" 2>/dev/null || printf '%s' "${raw,,}"
+    else
+        printf '%s' "${raw,,}"
+    fi
+}
+
 f2b_ban_ip() {
     f2b_require_running || return 1
     local ip="${1:-}" myip="${SSH_CONNECTION%% *}"
     if [ -z "$ip" ]; then read -rp "$(L '输入要封禁的 IP 地址:') " ip || { [ -n "$ip" ] || return 1; }; fi
     ip="${ip//[[:space:]]/}"
     if ! is_ip "$ip"; then warn "$(L 'IP 地址格式不合法:') ${ip}"; return 1; fi
-    if [ -n "$myip" ] && [ "$ip" = "$myip" ]; then
+    if [ -n "$myip" ] && [ "$(_f2b_norm_ip "$ip")" = "$(_f2b_norm_ip "$myip")" ]; then
         warn "$(L '这是你当前登录所用的 IP，封禁后会立刻断开且无法重连，已拒绝')"
         return 1
     fi
@@ -338,6 +376,9 @@ f2b_status() {
 
 f2b_restart() {
     f2b_require || return 1
+    if [ -f "$F2B_JAIL_FILE" ]; then
+        f2b_rewrite_keep || true
+    fi
     if f2b_apply; then
         success "$(L 'Fail2ban 已重启')"
     elif [ -f "$F2B_JAIL_FILE" ]; then
@@ -352,20 +393,38 @@ f2b_restart() {
 
 f2b_on() {
     f2b_require || return 1
-    systemctl enable --now fail2ban >/dev/null 2>&1 || true
-    sleep 1
-    if f2b_running; then
-        success "$(L 'Fail2ban 已启用（开机自启）')"
-    else
-        warn "$(L '启动失败: journalctl -u fail2ban -n 30 --no-pager')"
-        return 1
+    local i
+    if [ -d /run/systemd/system ]; then
+        systemctl enable --now fail2ban >/dev/null 2>&1 || true
+    elif command -v rc-service >/dev/null 2>&1; then
+        rc-service fail2ban start >/dev/null 2>&1 || true
     fi
-    return 0
+    for i in 1 2 3 4 5; do
+        if f2b_running && { [ ! -f "$F2B_JAIL_FILE" ] || fail2ban-client status "$F2B_JAIL" >/dev/null 2>&1; }; then
+            success "$(L 'Fail2ban 已启用（开机自启）')"
+            return 0
+        fi
+        sleep 1
+    done
+    if [ -f "$F2B_JAIL_FILE" ] && f2b_diagnose_and_fix; then
+        success "$(L 'Fail2ban 已启用（开机自启）')"
+        return 0
+    fi
+    warn "$(L '启动失败: journalctl -u fail2ban -n 30 --no-pager')"
+    return 1
 }
 
 f2b_off() {
     f2b_require || return 1
-    systemctl disable --now fail2ban >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        systemctl disable --now fail2ban >/dev/null 2>&1 || true
+    elif command -v rc-service >/dev/null 2>&1; then
+        rc-service fail2ban stop >/dev/null 2>&1 || true
+    fi
+    if f2b_running; then
+        warn "$(L '停用 Fail2ban 失败，服务仍在运行')"
+        return 1
+    fi
     success "$(L 'Fail2ban 已停用（现有封禁随服务停止而解除，配置保留）')"
     return 0
 }
@@ -407,7 +466,7 @@ f2b_whitelist() {
 
 f2b_uninstall() {
     f2b_require || return 1
-    local choice
+    local choice i pm rm_ok=0
     echo -e "  ${GREEN}1)${NC} $(L '只移除本脚本的 SSH 防护配置（保留 Fail2ban 及其他 jail）')"
     echo -e "  ${GREEN}2)${NC} $(L '卸载 Fail2ban（保留 /etc/fail2ban 下你自己的其他配置）')"
     echo -e "  ${GREEN}0)${NC} $(L '返回')"
@@ -415,21 +474,42 @@ f2b_uninstall() {
     case "$choice" in
         1)
             rm -f "$F2B_JAIL_FILE"
-            systemctl restart fail2ban >/dev/null 2>&1 || true
-            sleep 1
-            if fail2ban-client status >/dev/null 2>&1; then
-                success "$(L '已移除本脚本的 SSH 防护配置')"
-            else
-                warn "$(L 'Fail2ban 重启后校验失败，请查看: fail2ban-client status')"
-                return 1
+            if [ -d /run/systemd/system ]; then
+                systemctl restart fail2ban >/dev/null 2>&1 || true
+            elif command -v rc-service >/dev/null 2>&1; then
+                rc-service fail2ban restart >/dev/null 2>&1 || true
             fi
+            for i in 1 2 3 4 5; do
+                if fail2ban-client status >/dev/null 2>&1; then
+                    success "$(L '已移除本脚本的 SSH 防护配置')"
+                    return 0
+                fi
+                sleep 1
+            done
+            warn "$(L 'Fail2ban 重启后校验失败，请查看: fail2ban-client status')"
+            return 1
             ;;
         2)
-            if ! confirm "$(L '确认卸载 Fail2ban？')" n; then info "$(L '已取消')"; return 0; fi
-            systemctl disable --now fail2ban >/dev/null 2>&1 || true
+            if ! confirm "$(L '确认卸载 Fail2ban？')" n dangerous; then info "$(L '已取消')"; return 0; fi
+            if [ -d /run/systemd/system ]; then
+                systemctl disable --now fail2ban >/dev/null 2>&1 || true
+            elif command -v rc-service >/dev/null 2>&1; then
+                rc-service fail2ban stop >/dev/null 2>&1 || true
+            fi
             rm -f "$F2B_JAIL_FILE"
-            DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq fail2ban || warn "$(L 'apt-get remove 失败，请手动处理')"
-            success "$(L 'Fail2ban 已卸载')"
+            pm="$(_pkg_mgr)"
+            case "$pm" in
+                apt)     DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq fail2ban && rm_ok=1 || rm_ok=0 ;;
+                dnf|yum) "$pm" remove -y -q fail2ban && rm_ok=1 || rm_ok=0 ;;
+                apk)     apk del fail2ban && rm_ok=1 || rm_ok=0 ;;
+                *)       rm_ok=0 ;;
+            esac
+            if [ "$rm_ok" -eq 1 ]; then
+                success "$(L 'Fail2ban 已卸载')"
+            else
+                warn "$(L '软件包卸载失败，请手动移除 fail2ban')"
+                return 1
+            fi
             ;;
         *) return 0 ;;
     esac
