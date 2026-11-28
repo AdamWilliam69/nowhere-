@@ -7,7 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Target tag to upload assets for (e.g. nowhereV8.7; leave blank for current SCRIPT_VERSION)'
+        description: 'Target tag to upload assets for (e.g. nowhereV8.8; leave blank for current SCRIPT_VERSION)'
+        required: false
+        type: string
+      version_override:
+        description: 'Optional SCRIPT_VERSION stamp applied to the assembled release artifact only (e.g. 8.8)'
         required: false
         type: string
 
@@ -18,25 +22,31 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Resolve target ref
+      - name: Resolve target ref and version override
         id: resolve
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_VER_OVERRIDE: ${{ inputs.version_override }}
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           if [ "$EVENT_NAME" = "push" ]; then
             TAG="$REF_NAME"
-          elif [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
+            VER_OVERRIDE=""
           else
-            TAG=""
+            TAG="$INPUT_TAG"
+            VER_OVERRIDE="$INPUT_VER_OVERRIDE"
           fi
           if [ -n "$TAG" ] && [[ ! "$TAG" =~ ^nowhereV[0-9]+(\.[0-9]+)*$ ]]; then
             echo "Invalid tag format: $TAG" >&2
             exit 1
           fi
+          if [ -n "$VER_OVERRIDE" ] && [[ ! "$VER_OVERRIDE" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "Invalid version_override format: $VER_OVERRIDE" >&2
+            exit 1
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version_override=${VER_OVERRIDE}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout target ref
         uses: actions/checkout@v4
@@ -48,36 +58,108 @@ jobs:
           ./scripts/build.sh --check
           sha256sum -c nowhere-install.sh.sha256
 
-      - name: Upload release assets
+      - name: Setup Go 1.24 (if core/ exists)
+        if: hashFiles('core/go.mod') != ''
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Build and upload release assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION_OVERRIDE: ${{ steps.resolve.outputs.version_override }}
         run: |
-          VER="$(grep -m1 '^SCRIPT_VERSION=' nowhere-install.sh | cut -d'"' -f2)"
+          set -euo pipefail
+          OUT="${RUNNER_TEMP}/release-assets"
+          rm -rf "$OUT"
+          mkdir -p "$OUT"
+
+          # Stage assembled Bash script (apply version_override only to the staged artifact, never tracked files)
+          cp -p nowhere-install.sh "$OUT/nowhere-install.sh"
+          chmod 755 "$OUT/nowhere-install.sh"
+          if [ -n "$VERSION_OVERRIDE" ]; then
+            sed -i -E "s/^SCRIPT_VERSION=\"[^\"]*\"/SCRIPT_VERSION=\"${VERSION_OVERRIDE}\"/" "$OUT/nowhere-install.sh"
+            VER="$VERSION_OVERRIDE"
+          else
+            VER="$(grep -m1 '^SCRIPT_VERSION=' "$OUT/nowhere-install.sh" | cut -d'"' -f2)"
+          fi
           if [[ ! "$VER" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
             echo "Invalid SCRIPT_VERSION: $VER" >&2
             exit 1
           fi
+          bash -n "$OUT/nowhere-install.sh"
+          if [ -n "$VERSION_OVERRIDE" ]; then
+            GOT_VER="$(bash "$OUT/nowhere-install.sh" --version)"
+            if [ "$GOT_VER" != "nowhere-install.sh ${VER}" ]; then
+              echo "Version stamp verification failed: got '${GOT_VER}', expected 'nowhere-install.sh ${VER}'" >&2
+              exit 1
+            fi
+          fi
           if [ -z "$TAG" ]; then
             TAG="nowhereV${VER}"
           fi
+
           VERSIONED="nowhere-install-v${VER}.sh"
-          cp nowhere-install.sh "$VERSIONED"
-          sha256sum nowhere-install.sh "$VERSIONED"
+          cp -p "$OUT/nowhere-install.sh" "$OUT/${VERSIONED}"
+          (cd "$OUT" && sha256sum nowhere-install.sh > nowhere-install.sh.sha256)
+
+          SUM_TARGETS=(nowhere-install.sh "${VERSIONED}")
+          UPLOAD_FILES=(
+            "$OUT/nowhere-install.sh"
+            "$OUT/${VERSIONED}"
+            "$OUT/nowhere-install.sh.sha256"
+          )
+
+          # Include Phase 3 thin bootstrap installer if present at target ref
+          if [ -f adam-bootstrap.sh ]; then
+            cp -p adam-bootstrap.sh "$OUT/adam-bootstrap.sh"
+            chmod 755 "$OUT/adam-bootstrap.sh"
+            bash -n "$OUT/adam-bootstrap.sh"
+            SUM_TARGETS+=(adam-bootstrap.sh)
+            UPLOAD_FILES+=("$OUT/adam-bootstrap.sh")
+          fi
+
+          # Cross-compile static stripped Go adam-core binaries (linux/amd64 & linux/arm64) if present
+          if [ -f core/go.mod ]; then
+            (
+              cd core
+              CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$OUT/adam-core-linux-amd64" ./cmd/adam
+              CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$OUT/adam-core-linux-arm64" ./cmd/adam
+            )
+            chmod 755 "$OUT/adam-core-linux-amd64" "$OUT/adam-core-linux-arm64"
+            (
+              cd "$OUT"
+              sha256sum adam-core-linux-amd64 > adam-core-linux-amd64.sha256
+              sha256sum adam-core-linux-arm64 > adam-core-linux-arm64.sha256
+            )
+            SUM_TARGETS+=(adam-core-linux-amd64 adam-core-linux-arm64)
+            UPLOAD_FILES+=(
+              "$OUT/adam-core-linux-amd64"
+              "$OUT/adam-core-linux-amd64.sha256"
+              "$OUT/adam-core-linux-arm64"
+              "$OUT/adam-core-linux-arm64.sha256"
+            )
+          fi
+
+          (
+            cd "$OUT"
+            sha256sum "${SUM_TARGETS[@]}" > SHA256SUMS
+            sha256sum -c nowhere-install.sh.sha256
+            sha256sum -c SHA256SUMS
+          )
+          UPLOAD_FILES+=("$OUT/SHA256SUMS")
+
+          ls -la "$OUT"
+          cat "$OUT/SHA256SUMS"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Updating existing release: $TAG"
-            gh release upload "$TAG" \
-              nowhere-install.sh \
-              nowhere-install.sh.sha256 \
-              "$VERSIONED" \
-              --clobber
+            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber
           else
             echo "Creating new release: $TAG (title: nowhere${VER})"
-            gh release create "$TAG" \
-              nowhere-install.sh \
-              nowhere-install.sh.sha256 \
-              "$VERSIONED" \
+            gh release create "$TAG" "${UPLOAD_FILES[@]}" \
               --title "nowhere${VER}" \
               --generate-notes
           fi
