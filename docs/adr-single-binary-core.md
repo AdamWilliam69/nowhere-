@@ -8,7 +8,7 @@
 
 ## 1. Context & Problem Statement
 
-As of v9.0, `nowhere-install.sh` has grown beyond 21,600 lines across 17 modular Bash fragments. While Phase 1 (v8.8) and Phase 2 (v9.0) eliminated critical restore-time root execution bugs (C1/C2), symlink bypasses, TLS renewal races, and cross-distro fragility, Bash remains structurally ill-suited for long-term evolution of a privileged root VPS control plane:
+As of v8.8, `nowhere-install.sh` has grown beyond 21,600 lines across 17 modular Bash fragments. While Phase 1 and Phase 2 of v8.8 eliminated critical restore-time root execution bugs (C1/C2), symlink bypasses, TLS renewal races, and cross-distro fragility, Bash remains structurally ill-suited for long-term evolution of a privileged root VPS control plane:
 
 1. **Shell-injection & parsing surface:** Every `.env` load, tar listing, JSON/TOML edit, and subprocess pipeline requires constant vigilance against word-splitting, `set -e` / `pipefail` interactions, SIGPIPE, `eval`/`source` code execution, and GNU vs BusyBox utility divergence (`awk`, `sed`, `flock`, `tar`, `sort -V`).
 2. **External interpreter sprawl:** Secure implementations in Bash must shell out to `python3`, `openssl`, `jq`, `awk`, `tar`, and `curl` — any missing tool on a minimal Alpine/Rocky/container image forces error-prone fallback code paths.
@@ -54,7 +54,7 @@ We select **Go (`go 1.24+`, `CGO_ENABLED=0`)** for `adam-core`.
   - `core/internal/backup`: C1/C2 hardened tar validator & extractor + OpenSSL-interoperable AES-256-CBC PBKDF2-HMAC-SHA256 encrypt/decrypt.
   - `core/internal/service`: multi-distro/init (`systemd`/`openrc`/`none`) capability detection, minimal sandbox unit generation, and atomic binary upgrade with automatic rollback.
   - `core/internal/ports`: unified TCP/UDP port registry, conflict checker, UFW & `firewalld` command sync with SSH lockout protection, and `ip_local_reserved_ports` writer.
-  - `core/internal/apply`: declarative headless `adam apply <profile.env|--env> [--dry-run]` compatible with Bash v9.0 profiles and `/etc/nowhere`, `/etc/snell`, `/etc/adam` paths.
+  - `core/internal/apply`: declarative headless `adam apply <profile.env|--env> [--dry-run]` compatible with Bash v8.8 profiles and `/etc/nowhere`, `/etc/snell`, `/etc/adam` paths.
   - `core/internal/doctor`: structured diagnostics emitting the same JSON schema as Bash `adam doctor --json`.
 - **Thin bootstrapper (`adam-bootstrap.sh`):**
   - Verifies HTTPS download + SHA-256 + ELF architecture header, installs `/usr/local/bin/adam-core` and shortcuts (`/usr/local/bin/{adam,zt,pz,cxpz,cq}`), supports `--from-local` and `--build-from-source`, and falls back safely to `nowhere-install.sh` when a prebuilt release binary is not yet published for the target architecture.

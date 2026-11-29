@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# v9.0 Phase 2 E2E test suite: Unified Cert Registry, Unified Service Lifecycle,
+# v8.8 Phase 2 E2E test suite: Unified Cert Registry, Unified Service Lifecycle,
 # Unified Port Registry, Multi-Distro/OpenRC/firewalld/EPEL, and Declarative adam apply
 set -euo pipefail
 
@@ -20,7 +20,7 @@ FAIL=0
 ok()   { PASS=$((PASS + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1" >&2; }
 
-echo "=== v9.0 Shared Subsystems, Multi-Distro & adam apply E2E Suite ==="
+echo "=== v8.8 Shared Subsystems, Multi-Distro & adam apply E2E Suite ==="
 
 # ── T1: Unified Cert Registry (Port-80 coordinator, atomic sync, deploy hook, mock-ACME) ──
 if bash -c '
@@ -311,7 +311,7 @@ EOF
 
     # 6) Non-root CLI check for --version and caps in en & zh
     ver_out="$(bash "'"$SCRIPT"'" --version)"
-    [ "$ver_out" = "nowhere-install.sh 9.0" ]
+    [ "$ver_out" = "nowhere-install.sh 8.8" ]
     caps_en="$(bash "'"$SCRIPT"'" --lang en caps)"
     grep -q "^distro=" <<< "$caps_en"
     grep -q "^init=" <<< "$caps_en"
@@ -423,5 +423,5 @@ PY
 '; then ok "T5: E2E mock-ACME migrate-tls2 (rollback + upgrade) and encrypted backup/restore validation"; else fail "T5"; fi
 
 echo ""
-echo "=== v9.0 Summary: PASS=${PASS}, FAIL=${FAIL} ==="
+echo "=== v8.8 Summary: PASS=${PASS}, FAIL=${FAIL} ==="
 [ "$FAIL" -eq 0 ]

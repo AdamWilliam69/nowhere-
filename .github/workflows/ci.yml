@@ -43,7 +43,7 @@ jobs:
       - name: Run v8.8 security, TLS & reliability hardening suite
         run: bash ./tests/test_v88_hardening.sh
 
-      - name: Run v9.0 shared subsystems, multi-distro & adam apply E2E suite
+      - name: Run v8.8 shared subsystems, multi-distro & adam apply E2E suite
         run: bash ./tests/test_v90_subsystems.sh
 
       - name: Run Nowhere v3.5.0 Morph grade/cipher & upgrade notes suite

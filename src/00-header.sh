@@ -379,7 +379,7 @@ DEFAULT_MORPH_GRADE="full"
 DEFAULT_MORPH_CIPHER="chacha"
 DEFAULT_VECTOR_SOCKS="127.0.0.1:1080"
 DEFAULT_DIAL="auto"
-SCRIPT_VERSION="9.0"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
+SCRIPT_VERSION="8.8"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
 TARGET_NW_VERSION="v3.5.0"   # 本脚本文案与向导所对照的 Nowhere 版本
 MORPH_GRADE="full"        # Morph grade（v3.5.0 新增）：full(默认) / core，URL 参数 grade=，仅 morph=1 时生效，两端必须一致
 MORPH_CIPHER="chacha"     # Morph cipher（v3.4.0 新增）：chacha(默认) / aes，URL 参数 cipher=，仅 morph=1 时生效，两端必须一致

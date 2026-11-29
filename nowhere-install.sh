@@ -379,7 +379,7 @@ DEFAULT_MORPH_GRADE="full"
 DEFAULT_MORPH_CIPHER="chacha"
 DEFAULT_VECTOR_SOCKS="127.0.0.1:1080"
 DEFAULT_DIAL="auto"
-SCRIPT_VERSION="9.0"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
+SCRIPT_VERSION="8.8"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
 TARGET_NW_VERSION="v3.5.0"   # 本脚本文案与向导所对照的 Nowhere 版本
 MORPH_GRADE="full"        # Morph grade（v3.5.0 新增）：full(默认) / core，URL 参数 grade=，仅 morph=1 时生效，两端必须一致
 MORPH_CIPHER="chacha"     # Morph cipher（v3.4.0 新增）：chacha(默认) / aes，URL 参数 cipher=，仅 morph=1 时生效，两端必须一致
@@ -7134,7 +7134,7 @@ maint_menu() {
 }
 
 # ══════════════════════════════════════════════════════════════
-#   v9.0 统一证书注册中心（Unified Cert Registry）
+#   v8.8 统一证书注册中心（Unified Cert Registry）
 #   单一 ACME 与 80 端口协调器、原子证书同步、$RENEWED_LINEAGE 作用域 deploy hook
 # ══════════════════════════════════════════════════════════════
 
@@ -7482,7 +7482,7 @@ cert_reg_cli() {
     esac
 }
 # ══════════════════════════════════════════════════════════════
-#   v9.0 统一服务生命周期管理器与多发行版能力检测（Unified Service Lifecycle）
+#   v8.8 统一服务生命周期管理器与多发行版能力检测（Unified Service Lifecycle）
 #   systemd / OpenRC / 非 init 容器统一抽象、最小沙箱模板、原子升级与回滚、EPEL 引导
 # ══════════════════════════════════════════════════════════════
 
@@ -7859,7 +7859,7 @@ svc_caps_cli() {
     svc_detect_capabilities
 }
 # ══════════════════════════════════════════════════════════════
-#   v9.0 统一端口注册表（Unified Port Registry）
+#   v8.8 统一端口注册表（Unified Port Registry）
 #   TCP/UDP 端口保留单一真相源、冲突检测、UFW / firewalld 同步与内核保留端口联动
 # ══════════════════════════════════════════════════════════════
 
@@ -8120,7 +8120,7 @@ port_reg_cli() {
     esac
 }
 # ══════════════════════════════════════════════════════════════
-#   v9.0 声明式 / 无头自动化部署引擎（adam apply）
+#   v8.8 声明式 / 无头自动化部署引擎（adam apply）
 #   非 source 安全解析 answer-file / 环境变量配置档、预检冲突、支持 --dry-run
 # ══════════════════════════════════════════════════════════════
 
