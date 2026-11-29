@@ -19,7 +19,8 @@ _apply_parse_profile() {
             APPLY_NOWHERE_CERT_METHOD|APPLY_NOWHERE_DOMAIN|APPLY_NOWHERE_EMAIL|\
             APPLY_NOWHERE_PUBLIC_HOST|APPLY_NOWHERE_PORT|APPLY_NOWHERE_NET|\
             APPLY_NOWHERE_KEY|APPLY_NOWHERE_CRT|APPLY_NOWHERE_KEY_PEM|\
-            APPLY_NOWHERE_MORPH|APPLY_NOWHERE_OUT_TYPE|\
+            APPLY_NOWHERE_MORPH|APPLY_NOWHERE_MORPH_GRADE|APPLY_NOWHERE_MORPH_CIPHER|\
+            APPLY_NOWHERE_OUT_TYPE|\
             APPLY_SNELL_ENABLE|APPLY_SNELL_PORT|APPLY_SNELL_PSK|\
             APPLY_SNELL_MODE|APPLY_SNELL_DNS_PREF|\
             APPLY_MAINT_WATCHDOG|APPLY_MAINT_SCRIPT_AUTO|APPLY_MAINT_DAILY_RESTART|\
@@ -49,10 +50,14 @@ _apply_validate_plan() {
     if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ]; then
         local role="${APPLY_NOWHERE_ROLE:-portal}" tls="${APPLY_NOWHERE_TLS_MODE:-1}"
         local port="${APPLY_NOWHERE_PORT:-443}" net="${APPLY_NOWHERE_NET:-mix}"
+        local morph="${APPLY_NOWHERE_MORPH:-1}" mgrade="${APPLY_NOWHERE_MORPH_GRADE:-full}" mcipher="${APPLY_NOWHERE_MORPH_CIPHER:-chacha}"
         local dom="${APPLY_NOWHERE_DOMAIN:-}" pub="${APPLY_NOWHERE_PUBLIC_HOST:-}" key="${APPLY_NOWHERE_KEY:-}"
         case "$role" in portal|egress) ;; *) warn "$(L '非法 APPLY_NOWHERE_ROLE:') ${role}"; return 1 ;; esac
         case "$tls" in 1|2) ;; *) warn "$(L '非法 APPLY_NOWHERE_TLS_MODE:') ${tls}"; return 1 ;; esac
         case "$net" in mix|tcp|udp) ;; *) warn "$(L '非法 APPLY_NOWHERE_NET:') ${net}"; return 1 ;; esac
+        case "$morph" in 0|1) ;; *) warn "$(L '非法 APPLY_NOWHERE_MORPH（仅支持 0/1）:') ${morph}"; return 1 ;; esac
+        case "$mgrade" in full|core) ;; *) warn "$(L '非法 APPLY_NOWHERE_MORPH_GRADE（仅支持 full/core）:') ${mgrade}"; return 1 ;; esac
+        case "$mcipher" in chacha|aes) ;; *) warn "$(L '非法 APPLY_NOWHERE_MORPH_CIPHER（仅支持 chacha/aes）:') ${mcipher}"; return 1 ;; esac
         validate_port "$port" || { warn "$(L '非法 Nowhere 端口:') ${port}"; return 1; }
         if [ -n "$key" ] && ! is_valid_key "$key"; then
             warn "$(L 'APPLY_NOWHERE_KEY 必须为 32 位小写十六进制')"
@@ -162,6 +167,8 @@ do_apply() {
         CRT_RUNTIME=""
         KEY_PEM_RUNTIME=""
         MORPH="${APPLY_NOWHERE_MORPH:-1}"
+        MORPH_GRADE="${APPLY_NOWHERE_MORPH_GRADE:-$DEFAULT_MORPH_GRADE}"
+        MORPH_CIPHER="${APPLY_NOWHERE_MORPH_CIPHER:-$DEFAULT_MORPH_CIPHER}"
         MORPH_TCP_PRELUDE="fade"
         MORPH_UDP_PRELUDE="fade"
         HANDSHAKE_TIMEOUT="auto"

@@ -136,4 +136,43 @@ func TestCLI_VersionLangDoctorApplyCertsPorts(t *testing.T) {
 	if err != nil || len(cmds) < 4 || !strings.Contains(strings.Join(cmds[0], " "), "22/tcp") {
 		t.Fatalf("unexpected firewalld sync commands: %v (%v)", cmds, err)
 	}
+
+	// Verify Nowhere v3.5.0 Morph grade/cipher in Go apply
+	v35Dir := t.TempDir()
+	t.Setenv("ADAM_ROOT_PREFIX", v35Dir)
+	t.Setenv("ADAM_NOWHERE_DIR", filepath.Join(v35Dir, "etc/nowhere"))
+	badGradeProf := filepath.Join(v35Dir, "bad_grade.env")
+	_ = os.WriteFile(badGradeProf, []byte("APPLY_NOWHERE_ENABLE=\"1\"\nAPPLY_NOWHERE_MORPH_GRADE=\"turbo\"\n"), 0o600)
+	out.Reset()
+	errBuf.Reset()
+	if rc := run([]string{"apply", badGradeProf, "--dry-run"}, &out, &errBuf); rc == 0 {
+		t.Fatalf("expected invalid APPLY_NOWHERE_MORPH_GRADE to fail")
+	}
+	v35Prof := filepath.Join(v35Dir, "v35.env")
+	_ = os.WriteFile(v35Prof, []byte(
+		"APPLY_NOWHERE_ENABLE=\"1\"\n"+
+			"APPLY_NOWHERE_ROLE=\"portal\"\n"+
+			"APPLY_NOWHERE_TLS_MODE=\"1\"\n"+
+			"APPLY_NOWHERE_PORT=\"8443\"\n"+
+			"APPLY_NOWHERE_NET=\"mix\"\n"+
+			"APPLY_NOWHERE_MORPH=\"1\"\n"+
+			"APPLY_NOWHERE_MORPH_GRADE=\"core\"\n"+
+			"APPLY_NOWHERE_MORPH_CIPHER=\"aes\"\n",
+	), 0o600)
+	out.Reset()
+	errBuf.Reset()
+	if rc := run([]string{"apply", v35Prof}, &out, &errBuf); rc != 0 {
+		t.Fatalf("apply v35 profile failed: rc=%d err=%s", rc, errBuf.String())
+	}
+	envBytes, err := os.ReadFile(filepath.Join(v35Dir, "etc/nowhere/nowhere.env"))
+	if err != nil {
+		t.Fatalf("read nowhere.env: %v", err)
+	}
+	envStr := string(envBytes)
+	if !strings.Contains(envStr, "morph=1&grade=core&cipher=aes") ||
+		!strings.Contains(envStr, `MORPH_GRADE_VALUE="core"`) ||
+		!strings.Contains(envStr, `MORPH_CIPHER_VALUE="aes"`) {
+		t.Fatalf("expected grade=core & cipher=aes in nowhere.env, got:\n%s", envStr)
+	}
 }
+

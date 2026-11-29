@@ -2456,3 +2456,42 @@ tls=2 模式必须提供合法 APPLY_NOWHERE_DOMAIN	tls=2 mode requires a valid 
 非法 Nowhere 端口:	Invalid Nowhere port:
 非法 Snell 端口:	Invalid Snell port:
 预演校验通过（--dry-run 未做任何修改）	Dry-run validation passed (no changes made)
+Morph cipher 不合法（仅支持 chacha / aes），已重置为 chacha	Invalid Morph cipher (only chacha / aes supported); reset to chacha
+Morph cipher=aes 需要 Nowhere	Morph cipher=aes requires Nowhere
+Morph grade 不合法（仅支持 full / core），已重置为 full	Invalid Morph grade (only full / core supported); reset to full
+Morph grade=core 需要 Nowhere	Morph grade=core requires Nowhere
+Morph 开关不合法（仅支持 0 / 1），已重置为 1	Invalid Morph switch (only 0 / 1 supported); reset to 1
+Morph 掩码算法 cipher=	Morph mask cipher (cipher=)
+Morph 档位 grade=	Morph grade (grade=)
+Morph 档位 grade=（须与 Portal 一致，无协商/回退）：1) full（默认）  2) core（需 ≥ v3.5.0）	Morph grade= (must match Portal; no negotiation/fallback): 1) full (default)  2) core (requires ≥ v3.5.0)
+Morph 档位/算法:	Morph grade/cipher:
+Morph 算法 cipher=（须与 Portal 一致，无协商/回退）：1) chacha（默认）  2) aes（需 ≥ v3.4.0）	Morph cipher= (must match Portal; no negotiation/fallback): 1) chacha (default)  2) aes (requires ≥ v3.4.0)
+aes    - AES-128-CTR（支持 AES-NI / ARMv8 硬件加速，两端均须	aes    - AES-128-CTR (AES-NI / ARMv8 hardware acceleration; both ends must be
+chacha - ChaCha20-IETF（默认，兼容 v3.3.0 及以上）	chacha - ChaCha20-IETF (default, compatible with v3.3.0 and later)
+core - Core Morph 核心乱形（降低高负载开销，两端均须	core - Core Morph selective shaping (lower overhead under heavy load; both ends must be
+full - 全量乱形（默认，兼容 v3.3.0 / v3.4.0）	full - Full Morph shaping (default, compatible with v3.3.0 / v3.4.0)
+v3.4.0 QUIC 流控变更：单流接收窗口调至 4 MiB，连接接收窗口 16/16/32 MiB（memory/balanced/throughput），发送窗口 8/16/32 MiB；高 RTT 链路下单流吞吐可能下降	v3.4.0 QUIC flow-control change: per-stream receive window is 4 MiB, connection receive 16/16/32 MiB (memory/balanced/throughput), send window 8/16/32 MiB; single-stream throughput on high-RTT links may drop
+v3.4.0 且使用相同 cipher，没有协商也没有回退	v3.4.0 and use the exact same cipher (no negotiation, no fallback)
+v3.4.0 互通提醒：若启用 cipher=aes，两端（含分享链接与 nowhere fingerprint）必须均	v3.4.0 interop notice: if cipher=aes is enabled, both ends (including share links and nowhere fingerprint) must be
+v3.4.0 修复 Linux GNU（x86_64-unknown-linux-gnu）在无 AVX 处理器上的 SIGILL 崩溃；仍运行 v3.3.0 GNU 构建的机器建议升级到 v3.4.0+	v3.4.0 fixes the Linux GNU (x86_64-unknown-linux-gnu) SIGILL crash on CPUs without AVX; machines on the v3.3.0 GNU build should upgrade to v3.4.0+
+v3.4.0 新增 cipher=aes、v3.5.0 新增 grade=core：启用非默认值时两端必须均满足对应最低版本	v3.4.0 added cipher=aes and v3.5.0 added grade=core: when using non-defaults, both ends must meet the minimum version
+v3.4.0 新增：Morph 掩码算法 cipher=aes（AES-128-CTR，默认仍为 cipher=chacha）；默认配置下现有 URL / 密钥 / 证书无需改动、对端可独立升级	v3.4.0 adds Morph cipher=aes (AES-128-CTR; default remains cipher=chacha); with defaults, existing URLs/keys/certs remain valid and peers can upgrade independently
+v3.4.0 新增；两端必须一致，没有协商/回退；选 aes 时两端均须	added in v3.4.0; both ends must match, no negotiation/fallback; aes requires both ends
+v3.4.0，本机现有二进制为	v3.4.0, local binary is
+v3.5.0 且使用完全相同的 grade 与 cipher，没有协商也没有回退	v3.5.0 and use the exact same grade and cipher (no negotiation, no fallback)
+v3.5.0 互通提醒：若启用 grade=core，两端（Portal / Vector / Egress / 分享链接 / nowhere fingerprint）必须均	v3.5.0 interop notice: if grade=core is enabled, both ends (Portal / Vector / Egress / share links / nowhere fingerprint) must be
+v3.5.0 新增：Morph 档位 grade=core（Core Morph 核心乱形，默认仍为 grade=full；两档均支持 chacha 与 aes）；默认 full + chacha 与 v3.4.0 / v3.3.0 互通，现有 URL / 密钥 / 证书不变	v3.5.0 adds Morph grade=core (Core Morph selective shaping; default remains grade=full; both grades support chacha and aes); default full + chacha interoperates with v3.4.0 / v3.3.0 with unchanged URLs/keys/certs
+v3.5.0 新增；两端必须一致，没有协商/回退；选 core 时两端均须	added in v3.5.0; both ends must match, no negotiation/fallback; core requires both ends
+v3.5.0，本机现有二进制为	v3.5.0, local binary is
+且配置完全相同的 morph / grade / cipher（没有协商也没有回退）；默认 full + chacha 与 v3.3.0 / v3.4.0 互通。	and configure the exact same morph / grade / cipher (no negotiation, no fallback); default full + chacha interoperates with v3.3.0 / v3.4.0.
+探测未成功（Result 非 OK）。常见原因：Portal 出口不可达、没有可用的 Egress（会等到 Flow 建立超时）、对端 Morph/grade/cipher/pin/密钥不一致、目标本身不可达	Probe failed (Result not OK). Common causes: Portal outbound unreachable, no available Egress (waits until Flow setup timeout), Morph/grade/cipher/pin/key mismatch, or target unreachable
+连接串里的 cipher 不合法（仅支持 chacha / aes），已重置为 chacha	Invalid cipher in URL (only chacha / aes supported); reset to chacha
+连接串里的 grade 不合法（仅支持 full / core），已重置为 full	Invalid grade in URL (only full / core supported); reset to full
+非法 APPLY_NOWHERE_MORPH_CIPHER（仅支持 chacha/aes）:	Invalid APPLY_NOWHERE_MORPH_CIPHER (expected chacha or aes):
+非法 APPLY_NOWHERE_MORPH_GRADE（仅支持 full/core）:	Invalid APPLY_NOWHERE_MORPH_GRADE (expected full or core):
+非法 APPLY_NOWHERE_MORPH（仅支持 0/1）:	Invalid APPLY_NOWHERE_MORPH (expected 0 or 1):
+（两端必须一致，没有协商/回退）	 (both ends must match; no negotiation/fallback)
+（两端必须完全一致，没有协商/回退）	 (both ends must match exactly; no negotiation/fallback)
+（当前 morph=0 未生效）	 (inactive while morph=0)
+，cipher=	, cipher=
+，grade=	, grade=

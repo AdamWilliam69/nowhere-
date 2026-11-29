@@ -30,8 +30,10 @@ var allowedProfileKeys = map[string]bool{
 	"APPLY_NOWHERE_KEY":         true,
 	"APPLY_NOWHERE_CRT":         true,
 	"APPLY_NOWHERE_KEY_PEM":     true,
-	"APPLY_NOWHERE_MORPH":       true,
-	"APPLY_NOWHERE_OUT_TYPE":    true,
+	"APPLY_NOWHERE_MORPH":        true,
+	"APPLY_NOWHERE_MORPH_GRADE":  true,
+	"APPLY_NOWHERE_MORPH_CIPHER": true,
+	"APPLY_NOWHERE_OUT_TYPE":     true,
 	"APPLY_SNELL_ENABLE":        true,
 	"APPLY_SNELL_PORT":          true,
 	"APPLY_SNELL_PSK":           true,
@@ -113,6 +115,18 @@ func Validate(kv map[string]string, p TargetPaths) error {
 		netMode := def(kv["APPLY_NOWHERE_NET"], "mix")
 		if netMode != "mix" && netMode != "tcp" && netMode != "udp" {
 			return fmt.Errorf("invalid APPLY_NOWHERE_NET %q", netMode)
+		}
+		morphVal := def(kv["APPLY_NOWHERE_MORPH"], "1")
+		if morphVal != "0" && morphVal != "1" {
+			return fmt.Errorf("invalid APPLY_NOWHERE_MORPH %q", morphVal)
+		}
+		morphGrade := def(kv["APPLY_NOWHERE_MORPH_GRADE"], "full")
+		if morphGrade != "full" && morphGrade != "core" {
+			return fmt.Errorf("invalid APPLY_NOWHERE_MORPH_GRADE %q", morphGrade)
+		}
+		morphCipher := def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "chacha")
+		if morphCipher != "chacha" && morphCipher != "aes" {
+			return fmt.Errorf("invalid APPLY_NOWHERE_MORPH_CIPHER %q", morphCipher)
 		}
 		var err error
 		nwPort, err = parsePort(def(kv["APPLY_NOWHERE_PORT"], "443"))
@@ -217,6 +231,8 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 		port := def(kv["APPLY_NOWHERE_PORT"], "443")
 		netMode := def(kv["APPLY_NOWHERE_NET"], "mix")
 		morph := def(kv["APPLY_NOWHERE_MORPH"], "1")
+		morphGrade := def(kv["APPLY_NOWHERE_MORPH_GRADE"], "full")
+		morphCipher := def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "chacha")
 		outType := def(kv["APPLY_NOWHERE_OUT_TYPE"], "direct")
 		dom := kv["APPLY_NOWHERE_DOMAIN"]
 		pub := def(kv["APPLY_NOWHERE_PUBLIC_HOST"], def(dom, "127.0.0.1"))
@@ -244,9 +260,18 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 				keyVal = filepath.Join("/etc/letsencrypt/live", dom, "privkey.pem")
 			}
 		}
-		portalURL := fmt.Sprintf("portal://%s@*:%s?tls=%s&morph=%s", key, port, tlsMode, morph)
+		morphQuery := "morph=" + morph
+		if morph == "1" {
+			if morphGrade == "core" {
+				morphQuery += "&grade=core"
+			}
+			if morphCipher == "aes" {
+				morphQuery += "&cipher=aes"
+			}
+		}
+		portalURL := fmt.Sprintf("portal://%s@*:%s?tls=%s&%s", key, port, tlsMode, morphQuery)
 		if tlsMode == "2" {
-			portalURL = fmt.Sprintf("portal://%s@*:%s?tls=2&crt=%s&key=%s&morph=%s", key, port, crtRT, keyRT, morph)
+			portalURL = fmt.Sprintf("portal://%s@*:%s?tls=2&crt=%s&key=%s&%s", key, port, crtRT, keyRT, morphQuery)
 		}
 		if err := os.MkdirAll(filepath.Join(p.NowhereDir, "certs"), 0o750); err != nil {
 			return actions, err
@@ -280,6 +305,8 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 			"RATE_VALUE":              "0",
 			"ETAR_VALUE":              "0",
 			"MORPH_VALUE":             morph,
+			"MORPH_GRADE_VALUE":       morphGrade,
+			"MORPH_CIPHER_VALUE":      morphCipher,
 			"HANDSHAKE_TIMEOUT_VALUE": "auto",
 		}
 		if err := config.WriteSafeEnvAtomic(filepath.Join(p.NowhereDir, "nowhere.env"), envMap, 0o750, 0o600); err != nil {

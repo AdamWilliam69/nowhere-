@@ -231,9 +231,9 @@ if bash -c '
     }
     # Wizard inputs:
     # lang=1(zh), cert=1(tls=1), public_host=""(detected), port_mode=1(same), port=443, net=1(mix), fam=n, listen=""
-    # key=""(auto), morph=y, prelude=1, handshake=""(auto), out=1(direct), dial=""(auto), dial46=n, rate=0, etar=0
+    # key=""(auto), morph=y, grade=1(full), cipher=1(chacha), prelude=1, handshake=""(auto), out=1(direct), dial=""(auto), dial46=n, rate=0, etar=0
     # gen_vector=y, vcarrier=1, vsocks=""(default), confirm=y
-    do_install < <(printf "1\n1\n\n1\n443\n1\nn\n\n\ny\n1\n\n1\n\nn\n0\n0\ny\n1\n\ny\n") >/dev/null 2>&1
+    do_install < <(printf "1\n1\n\n1\n443\n1\nn\n\n\ny\n1\n1\n1\n\n1\n\nn\n0\n0\ny\n1\n\ny\n") >/dev/null 2>&1
 
     # Verify results!
     [ -x "$BIN_PATH" ] || { echo "ERR: nowhere bin missing"; exit 1; }
@@ -242,6 +242,11 @@ if bash -c '
         echo "ERR: NOW_HANDSHAKE_TIMEOUT leaked into unit when auto!"; exit 1
     fi
     grep -q "^HANDSHAKE_TIMEOUT_VALUE=\"auto\"" "$CONFIG_FILE" || { echo "ERR: HANDSHAKE_TIMEOUT_VALUE not auto"; exit 1; }
+    grep -q "^MORPH_GRADE_VALUE=\"full\"" "$CONFIG_FILE" || { echo "ERR: MORPH_GRADE_VALUE not full"; exit 1; }
+    grep -q "^MORPH_CIPHER_VALUE=\"chacha\"" "$CONFIG_FILE" || { echo "ERR: MORPH_CIPHER_VALUE not chacha"; exit 1; }
+    if grep -qE "grade=|cipher=" "$CONFIG_FILE"; then
+        echo "ERR: default grade/cipher leaked into default Portal URL!"; exit 1
+    fi
     if grep -q "NOW_HANDSHAKE_TIMEOUT=" "$CONFIG_DIR/config.txt"; then
         echo "ERR: NOW_HANDSHAKE_TIMEOUT leaked into config.txt launch cmds!"; exit 1
     fi
@@ -265,7 +270,7 @@ fi
 if bash -c '
     source "'"$TMP/prelude.sh"'"
     rm -rf "$ROOT/etc/nowhere" "$SERVICE_FILE" "$BIN_PATH"
-    get_latest_tag() { echo "v3.3.0"; }
+    get_latest_tag() { echo "v3.5.0"; }
     github_asset_sha256() { echo "'"$SHA_NW"'"; }
     secure_curl() {
         local out="" url=""
@@ -276,6 +281,8 @@ if bash -c '
     do_install_egress_service < <(printf "y\negress://0123456789abcdef0123456789abcdef@203.0.113.10/udp:443?morph=1\n\n1\ny\n") >/dev/null 2>&1
     [ -f "$EGRESS_CONFIG_FILE" ] || { echo "ERR: egress.env missing"; exit 1; }
     grep -q "^EGRESS_HANDSHAKE_TIMEOUT=\"auto\"" "$EGRESS_CONFIG_FILE" || { echo "ERR: EGRESS_HANDSHAKE_TIMEOUT missing"; exit 1; }
+    grep -q "^EGRESS_MORPH_GRADE=\"full\"" "$EGRESS_CONFIG_FILE" || { echo "ERR: EGRESS_MORPH_GRADE not full"; exit 1; }
+    grep -q "^EGRESS_MORPH_CIPHER=\"chacha\"" "$EGRESS_CONFIG_FILE" || { echo "ERR: EGRESS_MORPH_CIPHER not chacha"; exit 1; }
     if grep -q "NOW_HANDSHAKE_TIMEOUT" "$EGRESS_CONFIG_FILE"; then
         echo "ERR: NOW_HANDSHAKE_TIMEOUT leaked into egress.env when auto!"; exit 1
     fi

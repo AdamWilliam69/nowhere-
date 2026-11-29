@@ -3,7 +3,7 @@ set -e
 set -o pipefail
 
 # ══════════════════════════════════════════════════════════════
-#   Adam Nowhere Portal 一键管理脚本（适配 Nowhere v3.3.0 / NW3 · 集成 Snell v6 / 防火墙 / Fail2ban）
+#   Adam Nowhere Portal 一键管理脚本（适配 Nowhere v3.5.0 / NW3 · 集成 Snell v6 / 防火墙 / Fail2ban）
 #   已按 v3.1.0 官方文档 + 真实二进制实测重写（协议线仍为 NW3，配置与 v3.0.x 兼容），v1.5.x 旧配置不兼容：
 #     - 协议已换 NW3（ALPN 固定 nw3），v1/v2 的 Portal/Vector 无法
 #       与 v3 互通，升级必须 Portal、Vector、Anywhere 等对端一起升级
@@ -375,10 +375,14 @@ ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
 MANAGER_PATH="/usr/local/bin/adam-nowhere-manager.sh"
 
 DEFAULT_MORPH="1"
+DEFAULT_MORPH_GRADE="full"
+DEFAULT_MORPH_CIPHER="chacha"
 DEFAULT_VECTOR_SOCKS="127.0.0.1:1080"
 DEFAULT_DIAL="auto"
 SCRIPT_VERSION="9.0"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
-TARGET_NW_VERSION="v3.3.0"   # 本脚本文案与向导所对照的 Nowhere 版本
+TARGET_NW_VERSION="v3.5.0"   # 本脚本文案与向导所对照的 Nowhere 版本
+MORPH_GRADE="full"        # Morph grade（v3.5.0 新增）：full(默认) / core，URL 参数 grade=，仅 morph=1 时生效，两端必须一致
+MORPH_CIPHER="chacha"     # Morph cipher（v3.4.0 新增）：chacha(默认) / aes，URL 参数 cipher=，仅 morph=1 时生效，两端必须一致
 MORPH_TCP_PRELUDE="fade"  # NOW_MORPH_TCP_PRELUDE：fade(v3.0.1起默认，v3.1.0不变)/full8/low7，仅影响本机发起的 Morph TCP 连接
 TCP_FAMILY=""             # 监听地址族限制：""/4/6 -> tcp/tcp4/tcp6
 UDP_FAMILY=""             # 同上 -> udp/udp4/udp6

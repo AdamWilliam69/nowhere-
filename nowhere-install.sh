@@ -3,7 +3,7 @@ set -e
 set -o pipefail
 
 # ══════════════════════════════════════════════════════════════
-#   Adam Nowhere Portal 一键管理脚本（适配 Nowhere v3.3.0 / NW3 · 集成 Snell v6 / 防火墙 / Fail2ban）
+#   Adam Nowhere Portal 一键管理脚本（适配 Nowhere v3.5.0 / NW3 · 集成 Snell v6 / 防火墙 / Fail2ban）
 #   已按 v3.1.0 官方文档 + 真实二进制实测重写（协议线仍为 NW3，配置与 v3.0.x 兼容），v1.5.x 旧配置不兼容：
 #     - 协议已换 NW3（ALPN 固定 nw3），v1/v2 的 Portal/Vector 无法
 #       与 v3 互通，升级必须 Portal、Vector、Anywhere 等对端一起升级
@@ -375,10 +375,14 @@ ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
 MANAGER_PATH="/usr/local/bin/adam-nowhere-manager.sh"
 
 DEFAULT_MORPH="1"
+DEFAULT_MORPH_GRADE="full"
+DEFAULT_MORPH_CIPHER="chacha"
 DEFAULT_VECTOR_SOCKS="127.0.0.1:1080"
 DEFAULT_DIAL="auto"
 SCRIPT_VERSION="9.0"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
-TARGET_NW_VERSION="v3.3.0"   # 本脚本文案与向导所对照的 Nowhere 版本
+TARGET_NW_VERSION="v3.5.0"   # 本脚本文案与向导所对照的 Nowhere 版本
+MORPH_GRADE="full"        # Morph grade（v3.5.0 新增）：full(默认) / core，URL 参数 grade=，仅 morph=1 时生效，两端必须一致
+MORPH_CIPHER="chacha"     # Morph cipher（v3.4.0 新增）：chacha(默认) / aes，URL 参数 cipher=，仅 morph=1 时生效，两端必须一致
 MORPH_TCP_PRELUDE="fade"  # NOW_MORPH_TCP_PRELUDE：fade(v3.0.1起默认，v3.1.0不变)/full8/low7，仅影响本机发起的 Morph TCP 连接
 TCP_FAMILY=""             # 监听地址族限制：""/4/6 -> tcp/tcp4/tcp6
 UDP_FAMILY=""             # 同上 -> udp/udp4/udp6
@@ -2985,6 +2989,45 @@ init_i18n_en() {
         ['非法 Nowhere 端口:']='Invalid Nowhere port:'
         ['非法 Snell 端口:']='Invalid Snell port:'
         ['预演校验通过（--dry-run 未做任何修改）']='Dry-run validation passed (no changes made)'
+        ['Morph cipher 不合法（仅支持 chacha / aes），已重置为 chacha']='Invalid Morph cipher (only chacha / aes supported); reset to chacha'
+        ['Morph cipher=aes 需要 Nowhere']='Morph cipher=aes requires Nowhere'
+        ['Morph grade 不合法（仅支持 full / core），已重置为 full']='Invalid Morph grade (only full / core supported); reset to full'
+        ['Morph grade=core 需要 Nowhere']='Morph grade=core requires Nowhere'
+        ['Morph 开关不合法（仅支持 0 / 1），已重置为 1']='Invalid Morph switch (only 0 / 1 supported); reset to 1'
+        ['Morph 掩码算法 cipher=']='Morph mask cipher (cipher=)'
+        ['Morph 档位 grade=']='Morph grade (grade=)'
+        ['Morph 档位 grade=（须与 Portal 一致，无协商/回退）：1) full（默认）  2) core（需 ≥ v3.5.0）']='Morph grade= (must match Portal; no negotiation/fallback): 1) full (default)  2) core (requires ≥ v3.5.0)'
+        ['Morph 档位/算法:']='Morph grade/cipher:'
+        ['Morph 算法 cipher=（须与 Portal 一致，无协商/回退）：1) chacha（默认）  2) aes（需 ≥ v3.4.0）']='Morph cipher= (must match Portal; no negotiation/fallback): 1) chacha (default)  2) aes (requires ≥ v3.4.0)'
+        ['aes    - AES-128-CTR（支持 AES-NI / ARMv8 硬件加速，两端均须']='aes    - AES-128-CTR (AES-NI / ARMv8 hardware acceleration; both ends must be'
+        ['chacha - ChaCha20-IETF（默认，兼容 v3.3.0 及以上）']='chacha - ChaCha20-IETF (default, compatible with v3.3.0 and later)'
+        ['core - Core Morph 核心乱形（降低高负载开销，两端均须']='core - Core Morph selective shaping (lower overhead under heavy load; both ends must be'
+        ['full - 全量乱形（默认，兼容 v3.3.0 / v3.4.0）']='full - Full Morph shaping (default, compatible with v3.3.0 / v3.4.0)'
+        ['v3.4.0 QUIC 流控变更：单流接收窗口调至 4 MiB，连接接收窗口 16/16/32 MiB（memory/balanced/throughput），发送窗口 8/16/32 MiB；高 RTT 链路下单流吞吐可能下降']='v3.4.0 QUIC flow-control change: per-stream receive window is 4 MiB, connection receive 16/16/32 MiB (memory/balanced/throughput), send window 8/16/32 MiB; single-stream throughput on high-RTT links may drop'
+        ['v3.4.0 且使用相同 cipher，没有协商也没有回退']='v3.4.0 and use the exact same cipher (no negotiation, no fallback)'
+        ['v3.4.0 互通提醒：若启用 cipher=aes，两端（含分享链接与 nowhere fingerprint）必须均']='v3.4.0 interop notice: if cipher=aes is enabled, both ends (including share links and nowhere fingerprint) must be'
+        ['v3.4.0 修复 Linux GNU（x86_64-unknown-linux-gnu）在无 AVX 处理器上的 SIGILL 崩溃；仍运行 v3.3.0 GNU 构建的机器建议升级到 v3.4.0+']='v3.4.0 fixes the Linux GNU (x86_64-unknown-linux-gnu) SIGILL crash on CPUs without AVX; machines on the v3.3.0 GNU build should upgrade to v3.4.0+'
+        ['v3.4.0 新增 cipher=aes、v3.5.0 新增 grade=core：启用非默认值时两端必须均满足对应最低版本']='v3.4.0 added cipher=aes and v3.5.0 added grade=core: when using non-defaults, both ends must meet the minimum version'
+        ['v3.4.0 新增：Morph 掩码算法 cipher=aes（AES-128-CTR，默认仍为 cipher=chacha）；默认配置下现有 URL / 密钥 / 证书无需改动、对端可独立升级']='v3.4.0 adds Morph cipher=aes (AES-128-CTR; default remains cipher=chacha); with defaults, existing URLs/keys/certs remain valid and peers can upgrade independently'
+        ['v3.4.0 新增；两端必须一致，没有协商/回退；选 aes 时两端均须']='added in v3.4.0; both ends must match, no negotiation/fallback; aes requires both ends'
+        ['v3.4.0，本机现有二进制为']='v3.4.0, local binary is'
+        ['v3.5.0 且使用完全相同的 grade 与 cipher，没有协商也没有回退']='v3.5.0 and use the exact same grade and cipher (no negotiation, no fallback)'
+        ['v3.5.0 互通提醒：若启用 grade=core，两端（Portal / Vector / Egress / 分享链接 / nowhere fingerprint）必须均']='v3.5.0 interop notice: if grade=core is enabled, both ends (Portal / Vector / Egress / share links / nowhere fingerprint) must be'
+        ['v3.5.0 新增：Morph 档位 grade=core（Core Morph 核心乱形，默认仍为 grade=full；两档均支持 chacha 与 aes）；默认 full + chacha 与 v3.4.0 / v3.3.0 互通，现有 URL / 密钥 / 证书不变']='v3.5.0 adds Morph grade=core (Core Morph selective shaping; default remains grade=full; both grades support chacha and aes); default full + chacha interoperates with v3.4.0 / v3.3.0 with unchanged URLs/keys/certs'
+        ['v3.5.0 新增；两端必须一致，没有协商/回退；选 core 时两端均须']='added in v3.5.0; both ends must match, no negotiation/fallback; core requires both ends'
+        ['v3.5.0，本机现有二进制为']='v3.5.0, local binary is'
+        ['且配置完全相同的 morph / grade / cipher（没有协商也没有回退）；默认 full + chacha 与 v3.3.0 / v3.4.0 互通。']='and configure the exact same morph / grade / cipher (no negotiation, no fallback); default full + chacha interoperates with v3.3.0 / v3.4.0.'
+        ['探测未成功（Result 非 OK）。常见原因：Portal 出口不可达、没有可用的 Egress（会等到 Flow 建立超时）、对端 Morph/grade/cipher/pin/密钥不一致、目标本身不可达']='Probe failed (Result not OK). Common causes: Portal outbound unreachable, no available Egress (waits until Flow setup timeout), Morph/grade/cipher/pin/key mismatch, or target unreachable'
+        ['连接串里的 cipher 不合法（仅支持 chacha / aes），已重置为 chacha']='Invalid cipher in URL (only chacha / aes supported); reset to chacha'
+        ['连接串里的 grade 不合法（仅支持 full / core），已重置为 full']='Invalid grade in URL (only full / core supported); reset to full'
+        ['非法 APPLY_NOWHERE_MORPH_CIPHER（仅支持 chacha/aes）:']='Invalid APPLY_NOWHERE_MORPH_CIPHER (expected chacha or aes):'
+        ['非法 APPLY_NOWHERE_MORPH_GRADE（仅支持 full/core）:']='Invalid APPLY_NOWHERE_MORPH_GRADE (expected full or core):'
+        ['非法 APPLY_NOWHERE_MORPH（仅支持 0/1）:']='Invalid APPLY_NOWHERE_MORPH (expected 0 or 1):'
+        ['（两端必须一致，没有协商/回退）']=' (both ends must match; no negotiation/fallback)'
+        ['（两端必须完全一致，没有协商/回退）']=' (both ends must match exactly; no negotiation/fallback)'
+        ['（当前 morph=0 未生效）']=' (inactive while morph=0)'
+        ['，cipher=']=', cipher='
+        ['，grade=']=', grade='
     )
     _I18N_INIT=1
 }
@@ -3652,7 +3695,7 @@ env_file_safe() {
 
 # nowhere_env_safe FILE：source 前校验 nowhere.env / egress.env / .install-draft.env 安全
 nowhere_env_safe() {
-    _env_file_safe_re "$1" '^((NOWHERE|EGRESS)_[A-Z0-9_]+|[A-Z][A-Z0-9_]*_VALUE|TLS_MODE|CERT_METHOD|DOMAIN|PUBLIC_HOST|EMAIL|DNS_API|PORT_MODE|PORT|TCP_PORT|UDP_PORT|NET|TCP_FAMILY|UDP_FAMILY|LISTEN_HOST|SHARED_KEY|MORPH|MORPH_TCP_PRELUDE|MORPH_UDP_PRELUDE|HANDSHAKE_TIMEOUT|OUT_TYPE|SOCKS|DIAL_MODE|DIAL|DIAL4|DIAL6|RATE|ETAR|GENERATE_VECTOR|VECTOR_CARRIER|VECTOR_SOCKS|GENERATE_EGRESS|EGRESS_CARRIER|EGRESS_DIAL_MODE|EGRESS_DIAL|EGRESS_DIAL4|EGRESS_DIAL6)$'
+    _env_file_safe_re "$1" '^((NOWHERE|EGRESS)_[A-Z0-9_]+|[A-Z][A-Z0-9_]*_VALUE|TLS_MODE|CERT_METHOD|DOMAIN|PUBLIC_HOST|EMAIL|DNS_API|PORT_MODE|PORT|TCP_PORT|UDP_PORT|NET|TCP_FAMILY|UDP_FAMILY|LISTEN_HOST|SHARED_KEY|MORPH|MORPH_GRADE|MORPH_CIPHER|MORPH_TCP_PRELUDE|MORPH_UDP_PRELUDE|HANDSHAKE_TIMEOUT|OUT_TYPE|SOCKS|DIAL_MODE|DIAL|DIAL4|DIAL6|RATE|ETAR|GENERATE_VECTOR|VECTOR_CARRIER|VECTOR_SOCKS|GENERATE_EGRESS|EGRESS_CARRIER|EGRESS_DIAL_MODE|EGRESS_DIAL|EGRESS_DIAL4|EGRESS_DIAL6)$'
 }
 
 # _json_escape STR：将字符串转义为合法 JSON 字符串内容（不含首尾双引号）
@@ -8097,7 +8140,8 @@ _apply_parse_profile() {
             APPLY_NOWHERE_CERT_METHOD|APPLY_NOWHERE_DOMAIN|APPLY_NOWHERE_EMAIL|\
             APPLY_NOWHERE_PUBLIC_HOST|APPLY_NOWHERE_PORT|APPLY_NOWHERE_NET|\
             APPLY_NOWHERE_KEY|APPLY_NOWHERE_CRT|APPLY_NOWHERE_KEY_PEM|\
-            APPLY_NOWHERE_MORPH|APPLY_NOWHERE_OUT_TYPE|\
+            APPLY_NOWHERE_MORPH|APPLY_NOWHERE_MORPH_GRADE|APPLY_NOWHERE_MORPH_CIPHER|\
+            APPLY_NOWHERE_OUT_TYPE|\
             APPLY_SNELL_ENABLE|APPLY_SNELL_PORT|APPLY_SNELL_PSK|\
             APPLY_SNELL_MODE|APPLY_SNELL_DNS_PREF|\
             APPLY_MAINT_WATCHDOG|APPLY_MAINT_SCRIPT_AUTO|APPLY_MAINT_DAILY_RESTART|\
@@ -8127,10 +8171,14 @@ _apply_validate_plan() {
     if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ]; then
         local role="${APPLY_NOWHERE_ROLE:-portal}" tls="${APPLY_NOWHERE_TLS_MODE:-1}"
         local port="${APPLY_NOWHERE_PORT:-443}" net="${APPLY_NOWHERE_NET:-mix}"
+        local morph="${APPLY_NOWHERE_MORPH:-1}" mgrade="${APPLY_NOWHERE_MORPH_GRADE:-full}" mcipher="${APPLY_NOWHERE_MORPH_CIPHER:-chacha}"
         local dom="${APPLY_NOWHERE_DOMAIN:-}" pub="${APPLY_NOWHERE_PUBLIC_HOST:-}" key="${APPLY_NOWHERE_KEY:-}"
         case "$role" in portal|egress) ;; *) warn "$(L '非法 APPLY_NOWHERE_ROLE:') ${role}"; return 1 ;; esac
         case "$tls" in 1|2) ;; *) warn "$(L '非法 APPLY_NOWHERE_TLS_MODE:') ${tls}"; return 1 ;; esac
         case "$net" in mix|tcp|udp) ;; *) warn "$(L '非法 APPLY_NOWHERE_NET:') ${net}"; return 1 ;; esac
+        case "$morph" in 0|1) ;; *) warn "$(L '非法 APPLY_NOWHERE_MORPH（仅支持 0/1）:') ${morph}"; return 1 ;; esac
+        case "$mgrade" in full|core) ;; *) warn "$(L '非法 APPLY_NOWHERE_MORPH_GRADE（仅支持 full/core）:') ${mgrade}"; return 1 ;; esac
+        case "$mcipher" in chacha|aes) ;; *) warn "$(L '非法 APPLY_NOWHERE_MORPH_CIPHER（仅支持 chacha/aes）:') ${mcipher}"; return 1 ;; esac
         validate_port "$port" || { warn "$(L '非法 Nowhere 端口:') ${port}"; return 1; }
         if [ -n "$key" ] && ! is_valid_key "$key"; then
             warn "$(L 'APPLY_NOWHERE_KEY 必须为 32 位小写十六进制')"
@@ -8240,6 +8288,8 @@ do_apply() {
         CRT_RUNTIME=""
         KEY_PEM_RUNTIME=""
         MORPH="${APPLY_NOWHERE_MORPH:-1}"
+        MORPH_GRADE="${APPLY_NOWHERE_MORPH_GRADE:-$DEFAULT_MORPH_GRADE}"
+        MORPH_CIPHER="${APPLY_NOWHERE_MORPH_CIPHER:-$DEFAULT_MORPH_CIPHER}"
         MORPH_TCP_PRELUDE="fade"
         MORPH_UDP_PRELUDE="fade"
         HANDSHAKE_TIMEOUT="auto"
@@ -8419,7 +8469,7 @@ fetch_nowhere_release() {
     return 0
 }
 
-# 升级跨过关键版本时的互通提醒（依据官方 v3.2.0 / v3.3.0 文档）
+# 升级跨过关键版本时的互通提醒（依据官方 v3.2.0 / v3.3.0 / v3.4.0 / v3.5.0 文档）
 print_upgrade_notes() {
     local from="$1" to="$2"
     if version_ge "$to" "v3.2.0" && ! version_ge "$from" "v3.2.0"; then
@@ -8429,6 +8479,16 @@ print_upgrade_notes() {
     if version_ge "$to" "v3.3.0" && ! version_ge "$from" "v3.3.0"; then
         info "$(L 'v3.3.0 新增：Egress 可走 TLS/TCP（egress://KEY')@$(L 'HOST/tcp:PORT）、多台 Egress 可同时注册、NOW_MORPH_UDP_PRELUDE、握手超时默认按共享密钥派生（3–30s）')"
         info "$(L '现有 URL / 密钥 / 证书无需迁移；要用 TLS 载体的 Egress，出口机也需') ≥ v3.3.0"
+    fi
+    if version_ge "$to" "v3.4.0" && ! version_ge "$from" "v3.4.0"; then
+        info "$(L 'v3.4.0 新增：Morph 掩码算法 cipher=aes（AES-128-CTR，默认仍为 cipher=chacha）；默认配置下现有 URL / 密钥 / 证书无需改动、对端可独立升级')"
+        warn "$(L 'v3.4.0 互通提醒：若启用 cipher=aes，两端（含分享链接与 nowhere fingerprint）必须均') ≥ $(L 'v3.4.0 且使用相同 cipher，没有协商也没有回退')"
+        warn "$(L 'v3.4.0 QUIC 流控变更：单流接收窗口调至 4 MiB，连接接收窗口 16/16/32 MiB（memory/balanced/throughput），发送窗口 8/16/32 MiB；高 RTT 链路下单流吞吐可能下降')"
+        warn "$(L 'v3.4.0 修复 Linux GNU（x86_64-unknown-linux-gnu）在无 AVX 处理器上的 SIGILL 崩溃；仍运行 v3.3.0 GNU 构建的机器建议升级到 v3.4.0+')"
+    fi
+    if version_ge "$to" "v3.5.0" && ! version_ge "$from" "v3.5.0"; then
+        info "$(L 'v3.5.0 新增：Morph 档位 grade=core（Core Morph 核心乱形，默认仍为 grade=full；两档均支持 chacha 与 aes）；默认 full + chacha 与 v3.4.0 / v3.3.0 互通，现有 URL / 密钥 / 证书不变')"
+        warn "$(L 'v3.5.0 互通提醒：若启用 grade=core，两端（Portal / Vector / Egress / 分享链接 / nowhere fingerprint）必须均') ≥ $(L 'v3.5.0 且使用完全相同的 grade 与 cipher，没有协商也没有回退')"
     fi
     return 0
 }
@@ -8949,7 +9009,26 @@ if fam == "6" and (ip.version != 6 or ip.ipv4_mapped is not None): sys.exit(1)
 sys.exit(0)' "$v" "$fam" 2>/dev/null
 }
 
-# sanitize_nowhere_params：端口/时长/限速/分端口冲突一次校验并修正（向导、加载、重配、Egress 解析共用，M17）
+validate_morph_grade() {
+    case "${1:-}" in full|core) return 0 ;; *) return 1 ;; esac
+}
+
+validate_morph_cipher() {
+    case "${1:-}" in chacha|aes) return 0 ;; *) return 1 ;; esac
+}
+
+# 生成 morph=0|1[&grade=core][&cipher=aes] 查询片段（默认 full / chacha 省略，保持默认 URL 与旧版完全一致）
+build_morph_query() {
+    local m="${1:-${MORPH:-$DEFAULT_MORPH}}" g="${2:-${MORPH_GRADE:-$DEFAULT_MORPH_GRADE}}" c="${3:-${MORPH_CIPHER:-$DEFAULT_MORPH_CIPHER}}"
+    local q="morph=${m}"
+    if [ "$m" = "1" ]; then
+        [ "$g" = "core" ] && q="${q}&grade=core"
+        [ "$c" = "aes" ] && q="${q}&cipher=aes"
+    fi
+    printf '%s' "$q"
+}
+
+# sanitize_nowhere_params：端口/时长/限速/分端口冲突/Morph 参数一次校验并修正（向导、加载、重配、Egress 解析共用，M17）
 # 读全局与调用方 locals（bash 动态作用域）；只修正内存里的值，不写文件；恒返回 0
 sanitize_nowhere_params() {
     if [ -n "${PORT:-}" ]; then
@@ -8973,10 +9052,15 @@ sanitize_nowhere_params() {
     if [ -n "${DIAL:-}" ]; then validate_ip_or_auto "$DIAL" || { warn "$(L '出站源 IP 不合法，已重置为 auto')"; DIAL="auto"; }; fi
     if [ -n "${DIAL4:-}" ]; then validate_ip_or_auto "$DIAL4" 4 || { warn "$(L '出站源 IP 不合法，已重置为 auto')"; DIAL4="auto"; }; fi
     if [ -n "${DIAL6:-}" ]; then validate_ip_or_auto "$DIAL6" 6 || { warn "$(L '出站源 IP 不合法，已重置为 auto')"; DIAL6="auto"; }; fi
+    case "${MORPH:-}" in ""|0|1) : ;; *) warn "$(L 'Morph 开关不合法（仅支持 0 / 1），已重置为 1')"; MORPH="$DEFAULT_MORPH" ;; esac
+    case "${MORPH_GRADE:-}" in ""|full|core) : ;; *) warn "$(L 'Morph grade 不合法（仅支持 full / core），已重置为 full')"; MORPH_GRADE="$DEFAULT_MORPH_GRADE" ;; esac
+    case "${MORPH_CIPHER:-}" in ""|chacha|aes) : ;; *) warn "$(L 'Morph cipher 不合法（仅支持 chacha / aes），已重置为 chacha')"; MORPH_CIPHER="$DEFAULT_MORPH_CIPHER" ;; esac
     case "${MORPH_TCP_PRELUDE:-}" in ""|fade|full8|low7) : ;; *) MORPH_TCP_PRELUDE="fade" ;; esac
     case "${MORPH_UDP_PRELUDE:-}" in ""|fade|full8|low7) : ;; *) MORPH_UDP_PRELUDE="fade" ;; esac
     if [ -n "${eg_port:-}" ]; then validate_port "$eg_port" || { warn "$(L '端口不合法，重置为 443')"; eg_port=443; }; fi
     if [ -n "${eg_handshake:-}" ]; then validate_handshake_timeout "$eg_handshake" || { warn "$(L '格式不合法（须为 auto 或正数+单位，如 10s），已重置为 auto')"; eg_handshake="auto"; }; fi
+    if [ -n "${eg_grade:-}" ]; then validate_morph_grade "$eg_grade" || { warn "$(L 'Morph grade 不合法（仅支持 full / core），已重置为 full')"; eg_grade="$DEFAULT_MORPH_GRADE"; }; fi
+    if [ -n "${eg_cipher:-}" ]; then validate_morph_cipher "$eg_cipher" || { warn "$(L 'Morph cipher 不合法（仅支持 chacha / aes），已重置为 chacha')"; eg_cipher="$DEFAULT_MORPH_CIPHER"; }; fi
     return 0
 }
 
@@ -9080,7 +9164,7 @@ build_portal_url() {
         local _url_crt="${CRT_RUNTIME:-$CRT}" _url_key="${KEY_PEM_RUNTIME:-$KEY_PEM}"
         query="${query}&crt=$(encode_path "$_url_crt")&key=$(encode_path "$_url_key")"
     fi
-    query="${query}&morph=${MORPH}"
+    query="${query}&$(build_morph_query)"
     case "$OUT_TYPE" in
         egress)
             query="${query}&out=egress"
@@ -9104,7 +9188,7 @@ build_portal_url() {
 }
 
 build_client_links() {
-    local host host_part encoded_name base query port
+    local host host_part encoded_name base query port morph_q
     UDP_LINK=""; TCP_LINK=""; IMPORT_UDP=""; IMPORT_TCP=""
     host="${PUBLIC_HOST:-}"
     [[ -z "$host" ]] && host="$(detect_public_host)"
@@ -9115,22 +9199,19 @@ build_client_links() {
     host_part="$(format_host_for_url "$host")"
     encoded_name="$(urlencode "Nowhere-${DOMAIN}")"
     base="nowhere://${SHARED_KEY}@${host_part}"
+    morph_q="$(build_morph_query)"
 
-    # Anywhere 分享链接（v3 文档格式）：nowhere://KEY@HOST:PORT?net=tcp|udp&morph=0|1#名称
-    # net 默认 tcp；morph 默认 1。注意：需 Anywhere 已支持 NW3 才能真正连通（见文末说明）
+    # Anywhere 分享链接（v3 文档格式）：nowhere://KEY@HOST:PORT?net=tcp|udp&morph=0|1[&grade=core][&cipher=aes]#名称
+    # net 默认 tcp；morph 默认 1；grade 默认 full；cipher 默认 chacha。注意：需 Anywhere 已支持 NW3 才能真正连通（见文末说明）
     if has_udp; then
         port="$(udp_port)"
-        query="net=udp&morph=${MORPH}"
+        query="net=udp&${morph_q}"
         UDP_LINK="${base}:${port}?${query}#${encoded_name}"
         IMPORT_UDP="anywhere://add-proxy?link=$(urlencode "$UDP_LINK")"
     fi
     if has_tcp; then
         port="$(tcp_port)"
-        if [[ "$MORPH" == "1" ]]; then
-            query="morph=1"
-        else
-            query="morph=0"
-        fi
+        query="${morph_q}"
         TCP_LINK="${base}:${port}?${query}#${encoded_name}"
         IMPORT_TCP="anywhere://add-proxy?link=$(urlencode "$TCP_LINK")"
     fi
@@ -9164,7 +9245,7 @@ build_vector_info() {
         carrier="udp${UDP_FAMILY:-}"
     fi
 
-    query="in=$(encode_socks "$VECTOR_SOCKS")&morph=${MORPH}"
+    query="in=$(encode_socks "$VECTOR_SOCKS")&$(build_morph_query)"
     [[ -n "$RATE" && "$RATE" != "0" ]] && query="${query}&rate=${RATE}"
     [[ -n "$ETAR" && "$ETAR" != "0" ]] && query="${query}&etar=${ETAR}"
     local trust_query
@@ -9199,7 +9280,7 @@ build_egress_info() {
         port="$(tcp_port)"; carrier="tcp${TCP_FAMILY:-}"
     fi
 
-    query="morph=${MORPH}"
+    query="$(build_morph_query)"
     # dial 与 dial4/dial6 互斥（官方配置表）：dual 时只出 dial4/dial6，single 时只出 dial
     if [[ "${EGRESS_DIAL_MODE:-single}" == "dual" ]]; then
         [[ -n "${EGRESS_DIAL4:-}" && "$EGRESS_DIAL4" != "auto" ]] && query="${query}&dial4=$(urlencode "$EGRESS_DIAL4")"
@@ -9254,7 +9335,7 @@ build_probe_vector_url() {
         fi
     fi
     host_part="$(format_host_for_url "$host")"
-    query="morph=${MORPH}"
+    query="$(build_morph_query)"
     local trust_query
     if trust_query="$(append_trust_params "$query" "$local_mode")"; then
         query="$trust_query"
@@ -9290,7 +9371,7 @@ get_fingerprint_from_journal() {
 }
 
 # 纯获取指纹（64 位小写 hex，无冒号），不打印不警告，供 pin= 拼接用
-# v8.7 / v8.8（H7）：优先按当前运行 MainPID/InvocationID 读启动日志 -> 官方 nowhere fingerprint（支持 IPv6 回环回退）
+# v8.7 / v8.8（H7）：优先按当前运行 MainPID/InvocationID 读启动日志 -> 官方 nowhere fingerprint（支持 IPv6 回环回退、携带 grade/cipher 与 NOW_MORPH_TCP_PRELUDE）
 # -> openssl s_client（仅 morph=0，带 -alpn nw3 且剥离 IPv6 方括号 SNI）
 get_tls_fingerprint() {
     [[ "$TLS_MODE" != "1" ]] && return 1
@@ -9319,9 +9400,14 @@ get_tls_fingerprint() {
         probe_hosts+=("127.0.0.1" "[::1]")
     fi
     if [ -x "$BIN_PATH" ]; then
-        local out fp
+        local out fp fp_q
+        fp_q="$(build_morph_query)"
         for ph in "${probe_hosts[@]}"; do
-            out="$(timeout 8 "$BIN_PATH" fingerprint "nowhere://${SHARED_KEY}@${ph}:${port}?morph=${MORPH}" 2>/dev/null || true)"
+            if [ "${MORPH:-1}" = "1" ]; then
+                out="$(NOW_MORPH_TCP_PRELUDE="${MORPH_TCP_PRELUDE:-fade}" timeout 8 "$BIN_PATH" fingerprint "nowhere://${SHARED_KEY}@${ph}:${port}?${fp_q}" 2>/dev/null || true)"
+            else
+                out="$(timeout 8 "$BIN_PATH" fingerprint "nowhere://${SHARED_KEY}@${ph}:${port}?${fp_q}" 2>/dev/null || true)"
+            fi
             fp="$(echo "$out" | grep -oE '[0-9a-f]{64}' | head -1 || true)"
             if [ -n "$fp" ]; then
                 _CACHED_TLS_FP="$fp"
@@ -9800,6 +9886,8 @@ DIAL6_VALUE="$(dq_escape "${DIAL6:-}")"
 RATE_VALUE="$(dq_escape "${RATE:-}")"
 ETAR_VALUE="$(dq_escape "${ETAR:-}")"
 MORPH_VALUE="$(dq_escape "${MORPH:-}")"
+MORPH_GRADE_VALUE="$(dq_escape "${MORPH_GRADE:-$DEFAULT_MORPH_GRADE}")"
+MORPH_CIPHER_VALUE="$(dq_escape "${MORPH_CIPHER:-$DEFAULT_MORPH_CIPHER}")"
 MORPH_TCP_PRELUDE_VALUE="$(dq_escape "${MORPH_TCP_PRELUDE:-}")"
 HANDSHAKE_TIMEOUT_VALUE="$(dq_escape "${HANDSHAKE_TIMEOUT:-}")"
 TCP_FAMILY_VALUE="$(dq_escape "${TCP_FAMILY:-}")"
@@ -10744,6 +10832,8 @@ UDP_FAMILY="${UDP_FAMILY:-}"
 LISTEN_HOST="$(dq_escape "${LISTEN_HOST:-}")"
 SHARED_KEY="${SHARED_KEY:-}"
 MORPH="${MORPH:-1}"
+MORPH_GRADE="${MORPH_GRADE:-$DEFAULT_MORPH_GRADE}"
+MORPH_CIPHER="${MORPH_CIPHER:-$DEFAULT_MORPH_CIPHER}"
 MORPH_TCP_PRELUDE="${MORPH_TCP_PRELUDE:-fade}"
 MORPH_UDP_PRELUDE="${MORPH_UDP_PRELUDE:-fade}"
 HANDSHAKE_TIMEOUT="${HANDSHAKE_TIMEOUT:-auto}"
@@ -10773,6 +10863,8 @@ DRAFTEOF
 load_install_draft() {
     [ -f "$INSTALL_DRAFT_FILE" ] && [ ! -L "$INSTALL_DRAFT_FILE" ] || return 1
     nowhere_env_safe "$INSTALL_DRAFT_FILE" || { warn "$(L '安装草稿文件安全校验未通过，已忽略')"; return 1; }
+    MORPH_GRADE="$DEFAULT_MORPH_GRADE"
+    MORPH_CIPHER="$DEFAULT_MORPH_CIPHER"
     # shellcheck disable=SC1090
     source "$INSTALL_DRAFT_FILE" 2>/dev/null || return 1
     sanitize_nowhere_params
@@ -10993,8 +11085,30 @@ _nw_prompt_security() {
     read -rp "$(L '是否开启') [Y/n]: " MORPH_CHOICE || { [ -n "$MORPH_CHOICE" ] || return 1; }
     if [[ "$MORPH_CHOICE" =~ ^[Nn]$ ]]; then MORPH="0"; else MORPH="$DEFAULT_MORPH"; fi
 
+    MORPH_GRADE="$DEFAULT_MORPH_GRADE"
+    MORPH_CIPHER="$DEFAULT_MORPH_CIPHER"
     MORPH_TCP_PRELUDE="fade"; MORPH_UDP_PRELUDE="fade"
     if [ "$MORPH" = "1" ]; then
+        echo ""
+        echo -e "${BOLD}$(L 'Morph 档位 grade=')${NC}$(L '（')${YELLOW}$(L 'v3.5.0 新增；两端必须一致，没有协商/回退；选 core 时两端均须') ≥ v3.5.0${NC}$(L '）：')"
+        echo "  1) $(L 'full - 全量乱形（默认，兼容 v3.3.0 / v3.4.0）')"
+        echo "  2) $(L 'core - Core Morph 核心乱形（降低高负载开销，两端均须') ≥ v3.5.0$(L '）')"
+        read -rp "$(L '选择') [$(L '1/2，默认1')]: " GRADE_CHOICE || { [ -n "$GRADE_CHOICE" ] || return 1; }
+        case ${GRADE_CHOICE:-1} in
+            2) MORPH_GRADE="core" ;;
+            *) MORPH_GRADE="full" ;;
+        esac
+
+        echo ""
+        echo -e "${BOLD}$(L 'Morph 掩码算法 cipher=')${NC}$(L '（')${YELLOW}$(L 'v3.4.0 新增；两端必须一致，没有协商/回退；选 aes 时两端均须') ≥ v3.4.0${NC}$(L '）：')"
+        echo "  1) $(L 'chacha - ChaCha20-IETF（默认，兼容 v3.3.0 及以上）')"
+        echo "  2) $(L 'aes    - AES-128-CTR（支持 AES-NI / ARMv8 硬件加速，两端均须') ≥ v3.4.0$(L '）')"
+        read -rp "$(L '选择') [$(L '1/2，默认1')]: " CIPHER_CHOICE || { [ -n "$CIPHER_CHOICE" ] || return 1; }
+        case ${CIPHER_CHOICE:-1} in
+            2) MORPH_CIPHER="aes" ;;
+            *) MORPH_CIPHER="chacha" ;;
+        esac
+
         echo ""
         echo -e "${BOLD}$(L 'Morph Prelude 策略')${NC}$(L '（')${YELLOW}$(L 'NOW_MORPH_TCP_PRELUDE / NOW_MORPH_UDP_PRELUDE，后者为 v3.3.0 新增。只对发起端（Vector / Egress）生效，Portal 自身不使用；这里的选择会写进下方生成的 Vector / Egress 启动命令。接收端三种通吃、两端无需一致、不进分享链接')${NC}$(L '）：')"
         echo "  1) fade  - ASCII→$(L '低7位')→$(L '全8位渐变（默认，推荐）')"
@@ -11160,7 +11274,10 @@ _nw_print_install_summary() {
     echo -e "  $(L 'Portal 端点   :') ${GREEN}$(build_portal_endpoint)${NC}"
     echo -e "  $(L '共享密钥      :') ${GREEN}$(mask_secret "$SHARED_KEY")$(L '（32 位十六进制）')${NC}"
     echo -e "  $(L 'Morph 乱形    :') ${GREEN}$([ "$MORPH" = "1" ] && L '开启 morph=1（默认）' || L '关闭 morph=0')${NC}"
-    [ "$MORPH" = "1" ] && echo -e "  $(L 'Prelude 策略  :') ${GREEN}${MORPH_TCP_PRELUDE}$(L '（写入生成的 Vector / Egress 启动命令，Portal 自身不使用）')${NC}"
+    if [ "$MORPH" = "1" ]; then
+        echo -e "  $(L 'Morph 档位/算法:') ${GREEN}grade=${MORPH_GRADE:-full} / cipher=${MORPH_CIPHER:-chacha}$(L '（两端必须一致，没有协商/回退）')${NC}"
+        echo -e "  $(L 'Prelude 策略  :') ${GREEN}${MORPH_TCP_PRELUDE}$(L '（写入生成的 Vector / Egress 启动命令，Portal 自身不使用）')${NC}"
+    fi
     echo -e "  $(L '握手超时      :') ${GREEN}$([ "${HANDSHAKE_TIMEOUT:-auto}" = "auto" ] && echo "auto ($(L '按密钥派生 3–30s'))" || echo "${HANDSHAKE_TIMEOUT}")${NC}"
     echo -e "  $(L 'Portal 出口   :') ${GREEN}${OUT_TYPE}$([ "$OUT_TYPE" = "socks" ] && echo " ($(display_socks "$SOCKS"))")${NC}"
     if [ "$OUT_TYPE" != "egress" ]; then
@@ -11609,6 +11726,7 @@ $(L '【客户端连接参数】')
   $(L '共享密钥      :') ${SHARED_KEY}$(L '（32 位小写十六进制，两端必须完全一致）')
   $(L '传输模式      :') ${NET}$(L '（端口模式') ${PORT_MODE}$(L '）')
   $(L 'Morph 乱形    :') $([ "$MORPH" = "1" ] && L '开启 morph=1（v3 默认，客户端必须同步开启）' || L '关闭 morph=0（客户端必须同步关闭）')
+  $(L 'Morph 档位/算法:') grade=${MORPH_GRADE:-full} / cipher=${MORPH_CIPHER:-chacha}$([ "$MORPH" = "1" ] && L '（两端必须完全一致，没有协商/回退）' || L '（当前 morph=0 未生效）')
   $(L 'Prelude 策略  :') ${MORPH_TCP_PRELUDE}$(L '（NOW_MORPH_TCP_PRELUDE / NOW_MORPH_UDP_PRELUDE，只在发起端 Vector / Egress 上设置，Portal 不使用；接收端通吃、两端无需一致）')
   $(L '握手超时      :') ${hs_disp}$(L '（NOW_HANDSHAKE_TIMEOUT；v3.3.0 起未设置时从 Shared Key 派生 3s–30s，显式设置可固定）')
   TLS           : $([ "$TLS_MODE" = "1" ] && L '自签证书(tls=1，靠 pin= 指纹锁定)' || L '真实证书(tls=2，系统 CA + 主机名校验)')
@@ -11621,6 +11739,7 @@ $(L '【Anywhere 手动填写】')
   $(L 'TLS    : 开启')
   $(L 'ALPN   : nw3（v3 固定，不可改，App 内无需/无法填写 alpn 时忽略此项）')
   Morph  : ${MORPH}$(L '（务必和服务端保持一致）')
+$([ "$MORPH" = "1" ] && printf '  Grade  : %s%s\n  Cipher : %s%s\n' "${MORPH_GRADE:-full}" "$(L '（务必和服务端保持一致）')" "${MORPH_CIPHER:-chacha}" "$(L '（务必和服务端保持一致）')")
 
 $(L '【防火墙提醒】')
 $(if has_tcp && has_udp; then echo "  $(L '需放行:') TCP $(tcp_port) / UDP $(udp_port)"; elif has_tcp; then echo "  $(L '需放行:') TCP $(tcp_port)"; else echo "  $(L '需放行:') UDP $(udp_port)"; fi)
@@ -11634,6 +11753,8 @@ $(L '【版本兼容提醒】')
   $(L 'Anywhere/第三方客户端无法与本服务端互通，升级需整条链路一起升。')
   $(L 'v3.2.0 起 Portal 强制 Authenticated Prelude：morph=1 且走 TLS/TCP 的对端')
   $(L '（Vector / Egress / Anywhere）必须') ≥ $(L 'v3.1.0，更旧的版本会被静默拒绝。')
+  $(L 'v3.4.0 新增 cipher=aes、v3.5.0 新增 grade=core：启用非默认值时两端必须均满足对应最低版本')
+  $(L '且配置完全相同的 morph / grade / cipher（没有协商也没有回退）；默认 full + chacha 与 v3.3.0 / v3.4.0 互通。')
   $(L '分享链接与 anywhere:// 深链格式已按 v3 文档更新，但能否导入成功')
   $(L '取决于你手机上的 Anywhere 版本是否已支持 NW3，请以实测为准。')
 ════════════════════════════════════════════════════════════════
@@ -11733,6 +11854,10 @@ load_saved_config() {
     RATE="${RATE_VALUE:-0}"
     ETAR="${ETAR_VALUE:-0}"
     MORPH="${MORPH_VALUE:-$DEFAULT_MORPH}"
+    MORPH_GRADE="${MORPH_GRADE_VALUE:-$DEFAULT_MORPH_GRADE}"
+    validate_morph_grade "$MORPH_GRADE" || MORPH_GRADE="$DEFAULT_MORPH_GRADE"
+    MORPH_CIPHER="${MORPH_CIPHER_VALUE:-$DEFAULT_MORPH_CIPHER}"
+    validate_morph_cipher "$MORPH_CIPHER" || MORPH_CIPHER="$DEFAULT_MORPH_CIPHER"
     MORPH_TCP_PRELUDE="${MORPH_TCP_PRELUDE_VALUE:-fade}"
     case "$MORPH_TCP_PRELUDE" in fade|full8|low7) : ;; *) MORPH_TCP_PRELUDE="fade" ;; esac
     HANDSHAKE_TIMEOUT="${HANDSHAKE_TIMEOUT_VALUE:-auto}"
@@ -11789,7 +11914,7 @@ install_nowhere_binary_only() {
 }
 
 # 解析 egress:// 连接串（Portal 端 Nowhere 菜单 4 / pz 生成的那一串）。
-# 结果写入 PE_KEY / PE_HOST / PE_PORT / PE_CARRIER / PE_FAMILY / PE_MORPH。
+# 结果写入 PE_KEY / PE_HOST / PE_PORT / PE_CARRIER / PE_FAMILY / PE_MORPH / PE_MORPH_GRADE / PE_MORPH_CIPHER。
 # 同时限制字符集：这串内容会原样写进 systemd 的 EnvironmentFile。
 # 从 egress:// 查询串取单个参数的值（值须为 URL 安全字符，直接取原值）
 egress_query_param() {
@@ -11805,6 +11930,7 @@ parse_egress_url() {
     local re_path='^(.+)/(tcp|udp)([46]?):([0-9]+)$' re_compact='^(\[[^]]+\]|[^:]+):([0-9]+)$'
     local re_host='^[][A-Za-z0-9.:_-]+$' re_query='^[A-Za-z0-9=&%._:~-]+$'
     PE_KEY=""; PE_HOST=""; PE_PORT=""; PE_CARRIER=""; PE_FAMILY=""; PE_MORPH="1"
+    PE_MORPH_GRADE="full"; PE_MORPH_CIPHER="chacha"
     PE_SNI=""; PE_PIN=""; PE_DIAL="auto"; PE_DIAL4="auto"; PE_DIAL6="auto"; PE_RATE="0"; PE_ETAR="0"
     [[ "$u" == egress://*@* ]] || return 1
     rest="${u#egress://}"
@@ -11828,6 +11954,8 @@ parse_egress_url() {
         [[ "$query" =~ $re_query ]] || return 1
         if [[ "&${query}&" == *"&morph=0&"* ]]; then PE_MORPH="0"; fi
         local _v
+        _v="$(egress_query_param "$query" grade || true)"; [ -n "$_v" ] && PE_MORPH_GRADE="$_v"
+        _v="$(egress_query_param "$query" cipher || true)"; [ -n "$_v" ] && PE_MORPH_CIPHER="$_v"
         _v="$(egress_query_param "$query" sni || true)"; [ -n "$_v" ] && PE_SNI="$_v"
         _v="$(egress_query_param "$query" pin || true)"; [ -n "$_v" ] && PE_PIN="$_v"
         _v="$(egress_query_param "$query" dial || true)"; [ -n "$_v" ] && PE_DIAL="$_v"
@@ -11859,7 +11987,7 @@ do_install_egress_service() {
     ensure_prereqs
     preflight_install_check "Nowhere Egress" "$BIN_PATH" "$CONFIG_DIR" || return 1
 
-    local eg_host="" eg_port="" eg_key="" eg_morph="1" eg_sni="" eg_pin="" eg_carrier="udp" eg_family="" eg_handshake="auto"
+    local eg_host="" eg_port="" eg_key="" eg_morph="1" eg_grade="full" eg_cipher="chacha" eg_sni="" eg_pin="" eg_carrier="udp" eg_family="" eg_handshake="auto"
     local eg_dial_mode eg_dial eg_dial4 eg_dial6 eg_rate eg_etar eg_prelude="fade"
     local eg_url="" eg_query eg_host_part eg_paste=""
 
@@ -11871,9 +11999,12 @@ do_install_egress_service() {
         if parse_egress_url "$eg_paste"; then
             eg_url="$eg_paste"; eg_key="$PE_KEY"; eg_host="$PE_HOST"; eg_port="$PE_PORT"
             eg_carrier="$PE_CARRIER"; eg_family="$PE_FAMILY"; eg_morph="$PE_MORPH"
+            eg_grade="$PE_MORPH_GRADE"; eg_cipher="$PE_MORPH_CIPHER"
             eg_sni="$PE_SNI"; eg_pin="$PE_PIN"; eg_dial="$PE_DIAL"; eg_dial4="$PE_DIAL4"; eg_dial6="$PE_DIAL6"
             eg_rate="$PE_RATE"; eg_etar="$PE_ETAR"
             if [ "$PE_DIAL4" != "auto" ] || [ "$PE_DIAL6" != "auto" ]; then eg_dial_mode="dual"; else eg_dial_mode="single"; fi
+            validate_morph_grade "$eg_grade" || { warn "$(L '连接串里的 grade 不合法（仅支持 full / core），已重置为 full')"; eg_grade="full"; }
+            validate_morph_cipher "$eg_cipher" || { warn "$(L '连接串里的 cipher 不合法（仅支持 chacha / aes），已重置为 chacha')"; eg_cipher="chacha"; }
             if [ -n "$eg_sni" ] && ! is_safe_host "$eg_sni"; then warn "$(L '连接串里的 SNI 格式不合法，已忽略')"; eg_sni=""; fi
             if [ -n "$eg_pin" ] && [[ ! "$eg_pin" =~ ^[0-9a-f]{64}$ ]]; then warn "$(L '连接串里的 pin 不是 64 位小写十六进制，已忽略')"; eg_pin=""; fi
             validate_ip_or_auto "$eg_dial" any || { warn "$(L '连接串里的 dial 不是合法 IP，已重置为 auto')"; eg_dial="auto"; }
@@ -11883,7 +12014,7 @@ do_install_egress_service() {
             validate_rate "$eg_etar" || { warn "$(L '连接串里的下行限速不合法，已重置为 0')"; eg_etar="0"; }
             # 按清洗后的字段重建 eg_url，确保非法参数被彻底剔除、IPv6 dial/dial6 正确编码
             eg_host_part="$(format_host_for_url "$eg_host")"
-            eg_query="morph=${eg_morph}"
+            eg_query="$(build_morph_query "$eg_morph" "$eg_grade" "$eg_cipher")"
             if [ "$eg_dial_mode" = "dual" ]; then
                 [[ "$eg_dial4" != "auto" ]] && eg_query="${eg_query}&dial4=$(urlencode "$eg_dial4")"
                 [[ "$eg_dial6" != "auto" ]] && eg_query="${eg_query}&dial6=$(urlencode "$eg_dial6")"
@@ -11899,7 +12030,7 @@ do_install_egress_service() {
             read -rp "$(L '握手超时 NOW_HANDSHAKE_TIMEOUT（回车默认 auto=按 Shared Key 派生 3s–30s；或自定义如 10s/500ms/1m/1h）:') " eg_handshake || { [ -n "$eg_handshake" ] || return 1; }
             eg_handshake=${eg_handshake:-auto}
             validate_handshake_timeout "$eg_handshake" || { warn "$(L '格式不合法（须为 auto 或正数+单位，如 10s），已重置为 auto')"; eg_handshake="auto"; }
-            success "$(L '连接串解析通过：')${eg_host} ${eg_carrier}${eg_family}:${eg_port}$(L '，morph=')${eg_morph}"
+            success "$(L '连接串解析通过：')${eg_host} ${eg_carrier}${eg_family}:${eg_port}$(L '，morph=')${eg_morph}$([ "$eg_morph" = "1" ] && printf ' (grade=%s, cipher=%s)' "$eg_grade" "$eg_cipher")"
         else
             warn "$(L '连接串格式不合法（应为 egress://32位hex密钥')@$(L '主机/udp')|$(L 'tcp:端口')?$(L '参数），改为逐项填写')"
         fi
@@ -11932,6 +12063,15 @@ do_install_egress_service() {
         done
         read -rp "$(L 'Morph 是否开启（须与 Portal 一致）')[Y/n]: " eg_morph || { [ -n "$eg_morph" ] || return 1; }
         if [[ "$eg_morph" =~ ^[Nn]$ ]]; then eg_morph="0"; else eg_morph="1"; fi
+        eg_grade="full"; eg_cipher="chacha"
+        if [ "$eg_morph" = "1" ]; then
+            echo "  $(L 'Morph 档位 grade=（须与 Portal 一致，无协商/回退）：1) full（默认）  2) core（需 ≥ v3.5.0）')"
+            read -rp "  $(L '选择') [$(L '1/2，默认1')]: " EG_GRADE_CHOICE || { [ -n "$EG_GRADE_CHOICE" ] || return 1; }
+            case ${EG_GRADE_CHOICE:-1} in 2) eg_grade="core" ;; *) eg_grade="full" ;; esac
+            echo "  $(L 'Morph 算法 cipher=（须与 Portal 一致，无协商/回退）：1) chacha（默认）  2) aes（需 ≥ v3.4.0）')"
+            read -rp "  $(L '选择') [$(L '1/2，默认1')]: " EG_CIPHER_CHOICE || { [ -n "$EG_CIPHER_CHOICE" ] || return 1; }
+            case ${EG_CIPHER_CHOICE:-1} in 2) eg_cipher="aes" ;; *) eg_cipher="chacha" ;; esac
+        fi
         echo ""
         echo "$(L 'Portal 证书信任方式：')"
         echo "  1) $(L 'tls=2 真实证书：走系统 CA + 主机名校验（默认）')"
@@ -11986,7 +12126,7 @@ do_install_egress_service() {
         eg_handshake=${eg_handshake:-auto}
         validate_handshake_timeout "$eg_handshake" || { warn "$(L '格式不合法（须为 auto 或正数+单位，如 10s），已重置为 auto')"; eg_handshake="auto"; }
         eg_host_part="$(format_host_for_url "$eg_host")"
-        eg_query="morph=${eg_morph}"
+        eg_query="$(build_morph_query "$eg_morph" "$eg_grade" "$eg_cipher")"
         if [ "$eg_dial_mode" = "dual" ]; then
             [[ "$eg_dial4" != "auto" ]] && eg_query="${eg_query}&dial4=$(urlencode "$eg_dial4")"
             [[ "$eg_dial6" != "auto" ]] && eg_query="${eg_query}&dial6=$(urlencode "$eg_dial6")"
@@ -12012,7 +12152,7 @@ do_install_egress_service() {
     divider
     echo -e "  $(L 'Portal 地址 :') ${GREEN}${eg_host}:${eg_port} (${eg_carrier}${eg_family})${NC}"
     echo -e "  $(L '共享密钥    :') ${GREEN}$(mask_secret "$eg_key")${NC}"
-    echo -e "  Morph       : ${GREEN}${eg_morph}$([ "$eg_morph" = "1" ] && echo "（Prelude ${eg_prelude}）")${NC}"
+    echo -e "  Morph       : ${GREEN}${eg_morph}$([ "$eg_morph" = "1" ] && echo "（grade=${eg_grade}, cipher=${eg_cipher}, Prelude ${eg_prelude}）")${NC}"
     echo -e "  Egress URL  : ${GREEN}${eg_url/$eg_key/$(mask_secret "$eg_key")}${NC}"
     divider
     read -rp "$(L '确认安装为 Egress 服务') [y/N]: " EG_CONFIRM2 || { [ -n "$EG_CONFIRM2" ] || return 1; }
@@ -12027,6 +12167,10 @@ do_install_egress_service() {
         have_major="$(version_major "$have_ver")"
         if [ -z "$have_major" ] || [ "$have_major" -lt 3 ]; then
             warn "$(L '本机现有二进制版本过低或无法识别（需要 Nowhere v3 及以上），将下载最新版')"
+        elif [ "$eg_morph" = "1" ] && [ "$eg_grade" = "core" ] && ! version_ge "${have_ver:-0}" "3.5.0"; then
+            warn "$(L 'Morph grade=core 需要 Nowhere') ≥ $(L 'v3.5.0，本机现有二进制为') ${have_ver:-$(L '未知')}$(L '，将下载最新版')"
+        elif [ "$eg_morph" = "1" ] && [ "$eg_cipher" = "aes" ] && ! version_ge "${have_ver:-0}" "3.4.0"; then
+            warn "$(L 'Morph cipher=aes 需要 Nowhere') ≥ $(L 'v3.4.0，本机现有二进制为') ${have_ver:-$(L '未知')}$(L '，将下载最新版')"
         elif [ "$eg_carrier" = "tcp" ] && ! version_ge "${have_ver:-0}" "3.3.0"; then
             warn "$(L 'TLS 载体的 Egress 需要 Nowhere') ≥ $(L 'v3.3.0，本机现有二进制为') ${have_ver:-$(L '未知')}$(L '，将下载最新版')"
         else
@@ -12061,6 +12205,8 @@ do_install_egress_service() {
         printf 'EGRESS_PORTAL_PORT="%s"\n' "$(dq_escape "$eg_port")"
         printf 'EGRESS_CARRIER="%s"\n' "$(dq_escape "$eg_carrier")"
         printf 'EGRESS_MORPH="%s"\n' "$(dq_escape "$eg_morph")"
+        printf 'EGRESS_MORPH_GRADE="%s"\n' "$(dq_escape "$eg_grade")"
+        printf 'EGRESS_MORPH_CIPHER="%s"\n' "$(dq_escape "$eg_cipher")"
         printf 'EGRESS_PRELUDE="%s"\n' "$(dq_escape "$eg_prelude")"
         printf 'EGRESS_HANDSHAKE_TIMEOUT="%s"\n' "$(dq_escape "$eg_handshake")"
         if [ "$eg_handshake" != "auto" ]; then
@@ -12098,7 +12244,7 @@ ${eg_url}
 
 $(L '【说明】')
   $(L 'Portal 地址 :') ${eg_host}:${eg_port} (${eg_carrier}${eg_family})
-  Morph       : ${eg_morph}$(L '（须与 Portal 一致）')$([ "$eg_morph" = "1" ] && printf '%s' "$(L '，Prelude 策略') ${eg_prelude}")
+  Morph       : ${eg_morph}$(L '（须与 Portal 一致）')$([ "$eg_morph" = "1" ] && printf '%s' "$(L '，grade=')${eg_grade}$(L '，cipher=')${eg_cipher}$(L '，Prelude 策略') ${eg_prelude}")
   $(L '握手超时    :') ${eg_handshake}$(L '（NOW_HANDSHAKE_TIMEOUT，v3.3.0 起未设置时从 Shared Key 派生 3s–30s）')
   $(L '本机角色    : Egress（主动回连 Portal，无需本机开放入站端口）')
   $(L 'v3.3.0 起同一 Portal 可同时接受多台 Egress（TLS / QUIC 可混用，Portal 按先进先出轮转，不保证均衡）。')
@@ -12654,7 +12800,7 @@ do_probe() {
             fi
         fi
     fi
-    warn "$(L '探测未成功（Result 非 OK）。常见原因：Portal 出口不可达、没有可用的 Egress（会等到 Flow 建立超时）、对端 Morph/pin/密钥不一致、目标本身不可达')"
+    warn "$(L '探测未成功（Result 非 OK）。常见原因：Portal 出口不可达、没有可用的 Egress（会等到 Flow 建立超时）、对端 Morph/grade/cipher/pin/密钥不一致、目标本身不可达')"
     return 1
 }
 

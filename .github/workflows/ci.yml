@@ -46,6 +46,9 @@ jobs:
       - name: Run v9.0 shared subsystems, multi-distro & adam apply E2E suite
         run: bash ./tests/test_v90_subsystems.sh
 
+      - name: Run Nowhere v3.5.0 Morph grade/cipher & upgrade notes suite
+        run: bash ./tests/test_nowhere_v350.sh
+
       - name: Lint thin bootstrap installer (adam-bootstrap.sh)
         run: |
           bash -n ./adam-bootstrap.sh
