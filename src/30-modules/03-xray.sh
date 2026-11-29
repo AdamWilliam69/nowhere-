@@ -83,15 +83,18 @@ xray_query_latest() {
         [[ "$tag" =~ $re ]] || continue
         XRAY_SOURCE_OK=1
         if [ -z "$XRAY_LATEST_ANY" ] || xray_ver_gt "$tag" "$XRAY_LATEST_ANY"; then XRAY_LATEST_ANY="$tag"; fi
-        # flag="?" 来自 atom 兜底（GitHub API 被限流时取不到预发布标记）：stable 通道只跳过
-        # 已知预发布（flag=1），未知标记的按最新发布继续并在下面警告，免得限流时 stable 全灭
-        if [ "$channel" = "stable" ] && [ "$flag" = "1" ]; then continue; fi
+        if [ "$channel" = "stable" ] && [ "$flag" != "0" ]; then continue; fi
         if [ -z "$XRAY_LATEST" ] || xray_ver_gt "$tag" "$XRAY_LATEST"; then
             XRAY_LATEST="$tag"; XRAY_LATEST_IS_PRE="$flag"
         fi
     done < <(xray_list_releases)
-    if [ "$channel" = "stable" ] && [ -n "$XRAY_LATEST" ] && [ "$XRAY_LATEST_IS_PRE" = "?" ]; then
-        warn "$(L 'GitHub API 被限流，取不到预发布标记；stable 通道暂按最新发布继续，请稍后确认是否为正式版')"
+    # GitHub API 限流时 atom 不带 prerelease 标记：改走 /releases/latest 302 重定向（GitHub 只会指向正式版；H17）
+    if [ "$channel" = "stable" ] && [ -z "$XRAY_LATEST" ]; then
+        tag="$(github_latest_tag "$XRAY_REPO" 2>/dev/null || true)"
+        if [[ "$tag" =~ $re ]]; then
+            XRAY_LATEST="$tag"; XRAY_LATEST_IS_PRE="0"; XRAY_SOURCE_OK=1
+            if [ -z "$XRAY_LATEST_ANY" ] || xray_ver_gt "$tag" "$XRAY_LATEST_ANY"; then XRAY_LATEST_ANY="$tag"; fi
+        fi
     fi
     return 0
 }
@@ -186,7 +189,10 @@ xray_apply_binary() {
     install -m 755 "$XRAY_DL_DIR/xray" "$XRAY_BIN"
     local f
     for f in geoip.dat geosite.dat; do
-        if [ -f "$XRAY_DL_DIR/$f" ]; then install -m 644 "$XRAY_DL_DIR/$f" "$XRAY_DIR/$f"; fi
+        if [ -f "$XRAY_DL_DIR/$f" ]; then
+            [ -f "$XRAY_DIR/$f" ] && cp -f "$XRAY_DIR/$f" "$XRAY_DIR/${f}.previous" 2>/dev/null || true
+            install -m 644 "$XRAY_DL_DIR/$f" "$XRAY_DIR/$f"
+        fi
     done
     return 0
 }
@@ -246,8 +252,9 @@ xray_ensure_geo_data() {
 # 大陆流量拦截开关（geoip:cn / geosite:cn → block）：xray cnblock [on|off]，不带参数=切换
 xray_cnblock() {
     xray_require || return 1
-    local want="${1:-}"
+    local want="${1:-}" prev_cn=""
     xray_load_state
+    prev_cn="${XRAY_CN_BLOCK:-1}"
     case "$want" in
         on) XRAY_CN_BLOCK="1" ;;
         off) XRAY_CN_BLOCK="0" ;;
@@ -268,7 +275,11 @@ xray_cnblock() {
     if xray_reload; then
         success "$(L '大陆流量拦截（geoip:cn / geosite:cn → 拦截）：')$([ "$XRAY_CN_BLOCK" = "1" ] && echo "$(L '开')" || echo "$(L '关')")"
     else
-        warn "$(L '配置重载失败，拦截状态未生效，请查看日志')"
+        warn "$(L '配置重载失败，正在回滚拦截状态...')"
+        XRAY_CN_BLOCK="$prev_cn"
+        xray_save_state
+        xray_write_base
+        xray_reload >/dev/null 2>&1 || true
         return 1
     fi
     return 0
@@ -276,7 +287,7 @@ xray_cnblock() {
 
 xray_write_base() {
     install -d -m 750 "$XRAY_CONF_D"
-    local fwd_rule="" fwd_tags="" f fid fen cn_rules="" priv_ips='"geoip:private"'
+    local fwd_rule="" fwd_tags="" f fid fen cn_rules="" priv_ips='"geoip:private", "100.64.0.0/10", "::ffff:0:0/96"' tmpf
     while IFS= read -r f; do
         env_file_safe "$f" || continue
         fen="$(xray_fwd_env_get "$f" FWD_ENABLED)"
@@ -291,14 +302,15 @@ xray_write_base() {
 "
     fi
     if [ ! -s "${XRAY_DIR}/geoip.dat" ]; then
-        priv_ips='"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"'
+        priv_ips='"127.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10", "::ffff:0:0/96"'
     fi
     if [ "${XRAY_CN_BLOCK:-1}" = "1" ] && [ -s "${XRAY_DIR}/geoip.dat" ] && [ -s "${XRAY_DIR}/geosite.dat" ]; then
         cn_rules=",
       { \"type\": \"field\", \"ip\": [\"geoip:cn\"], \"outboundTag\": \"block\" },
       { \"type\": \"field\", \"domain\": [\"geosite:cn\"], \"outboundTag\": \"block\" }"
     fi
-    cat > "${XRAY_CONF_D}/00-base.json" << XRBASE
+    tmpf="$(mktemp "${XRAY_CONF_D}/.00-base.XXXXXX")" || return 1
+    cat > "$tmpf" << XRBASE || { rm -f "$tmpf"; return 1; }
 {
   "log": { "loglevel": "warning" },
   "outbounds": [
@@ -306,13 +318,15 @@ xray_write_base() {
     { "tag": "block", "protocol": "blackhole" }
   ],
   "routing": {
-    "domainStrategy": "AsIs",
+    "domainStrategy": "IPIfNonMatch",
     "rules": [
 ${fwd_rule}      { "type": "field", "ip": [${priv_ips}], "outboundTag": "block" }${cn_rules}
     ]
   }
 }
 XRBASE
+    chmod 640 "$tmpf"
+    mv -f "$tmpf" "${XRAY_CONF_D}/00-base.json" || { rm -f "$tmpf"; return 1; }
 }
 
 xray_write_service() {
@@ -392,10 +406,10 @@ xray_healthy() {
 
 # 校验配置并（重）启动；没有节点且无转发规则时停止服务
 xray_reload() {
-    local out
+    local out i
     xray_fix_perms
     if [ "$(xray_node_count)" -eq 0 ] && [ "$(xray_fwd_enabled_count)" -eq 0 ]; then
-        systemctl disable --now adam-xray >/dev/null 2>&1 || true
+        if _systemd_available; then systemctl disable --now adam-xray >/dev/null 2>&1 || true; fi
         info "$(L '当前没有节点与转发规则，Xray 服务已停止')"
         return 0
     fi
@@ -404,11 +418,19 @@ xray_reload() {
         printf '%s\n' "$out" | tail -n 8
         return 1
     fi
+    if ! _systemd_available; then
+        warn "$(L '未检测到 systemd 运行环境，已通过配置校验但跳过启动服务')"
+        return 0
+    fi
+    [ -f "$XRAY_SERVICE" ] || xray_write_service
     systemctl daemon-reload
+    systemctl reset-failed adam-xray >/dev/null 2>&1 || true
     systemctl enable adam-xray >/dev/null 2>&1 || true
     systemctl restart adam-xray 2>/dev/null || true
-    sleep 2
-    if xray_healthy; then return 0; fi
+    for i in 1 2 3 4 5 6 7 8; do
+        if xray_healthy; then return 0; fi
+        sleep 1
+    done
     warn "$(L 'Xray 未能正常启动，最近日志：')"
     journalctl -u adam-xray -n 15 --no-pager 2>/dev/null || true
     return 1
@@ -900,19 +922,31 @@ N_NAME=\"${name}\"" || return 1
 }
 
 # 把证书复制到节点目录（Xray 以非 root 运行，读不了 /etc/letsencrypt 下 root 专属的私钥）
+# 原子写入 + 证书/私钥匹配校验（H2/H17）
 xray_install_cert() {
     local tag="$1" crt="$2" key="$3" dir="${XRAY_CERT_DIR}/$1"
+    [ -s "$crt" ] && [ -s "$key" ] || return 1
+    cert_key_matches "$crt" "$key" || { warn "$(L '证书与私钥不匹配，已拒绝部署')"; return 1; }
     install -d -m 750 "$dir"
-    install -m 640 "$crt" "$dir/fullchain.pem" || return 1
-    install -m 640 "$key" "$dir/privkey.pem" || return 1
+    local tmp_c tmp_k
+    tmp_c="$(mktemp "${dir}/.fullchain.XXXXXX")" || return 1
+    tmp_k="$(mktemp "${dir}/.privkey.XXXXXX")" || { rm -f "$tmp_c"; return 1; }
+    if ! install -m 640 "$crt" "$tmp_c" || ! install -m 640 "$key" "$tmp_k"; then
+        rm -f "$tmp_c" "$tmp_k"
+        return 1
+    fi
+    if ! mv -f "$tmp_c" "$dir/fullchain.pem" || ! mv -f "$tmp_k" "$dir/privkey.pem"; then
+        rm -f "$tmp_c" "$tmp_k"
+        return 1
+    fi
     return 0
 }
 
-# 每日维护时调用：外部证书续期后把新文件同步进来并重启
+# 每日维护及 certbot deploy hook 调用：外部证书续期后校验并同步进来并重启（带失败回滚；H2/H17）
 # v8.6：CDN TLS 回源自签证书（有效期 365–730 天随机）缺失或剩余 < 30 天时自动轮换
 xray_sync_certs() {
-    local tag changed=0
-    local -a _ntags=()
+    local tag changed=0 _sync_bak=""
+    local -a _ntags=() _changed_tags=()
     while IFS= read -r tag; do [ -n "$tag" ] && _ntags+=("$tag"); done < <(xray_node_tags)
     for tag in "${_ntags[@]}"; do
         (
@@ -926,22 +960,56 @@ xray_sync_certs() {
                 maint_log "[Xray] $(L '自签回源证书已轮换'): $tag"
                 exit 0
             fi
-            [ -f "$N_CERT_SRC" ] && [ -f "$N_KEY_SRC" ] || exit 1
+            [ -s "$N_CERT_SRC" ] && [ -s "$N_KEY_SRC" ] || exit 1
             cmp -s "$N_CERT_SRC" "${XRAY_CERT_DIR}/${tag}/fullchain.pem" && cmp -s "$N_KEY_SRC" "${XRAY_CERT_DIR}/${tag}/privkey.pem" && exit 1
+            if ! cert_key_matches "$N_CERT_SRC" "$N_KEY_SRC"; then
+                warn "[Xray] $(L '外部证书与私钥不匹配，跳过同步'): $tag"
+                exit 1
+            fi
+            local _ndays=""
+            _ndays="$(cert_expiry_days "$N_CERT_SRC" 2>/dev/null || true)"
+            if [[ "$_ndays" =~ ^-?[0-9]+$ ]] && [ "$_ndays" -le 0 ]; then
+                warn "[Xray] $(L '外部证书已过期，跳过同步'): $tag"
+                exit 1
+            fi
             xray_install_cert "$tag" "$N_CERT_SRC" "$N_KEY_SRC" || { warn "[Xray] $(L '证书同步失败'): $tag"; exit 1; }
-        ) && changed=1
+        ) && { changed=1; _changed_tags+=("$tag"); }
     done
     if [ "$changed" = "1" ]; then
         xray_fix_perms
-        systemctl restart adam-xray >/dev/null 2>&1 || true
-        maint_log "[Xray] $(L '检测到证书已续期，已同步并重启')"
+        if _systemd_available && [ -f "$XRAY_SERVICE" ]; then
+            if ! xray_reload >/dev/null 2>&1; then
+                warn "[Xray] $(L '证书同步后重启失败，请检查日志：journalctl -u adam-xray -n 20')"
+                return 1
+            fi
+        fi
+        maint_log "[Xray] $(L '检测到证书已续期，已同步并重启') (${_changed_tags[*]})"
     fi
     return 0
 }
 
-# certbot 自动续期只负责“续签”，新证书的同步与重启由每日维护的 xray_sync_certs 负责
+# 安装 Xray 的 certbot deploy hook + 启用续期定时器与每日维护定时器（H2/H17）
 xray_ensure_certbot_timer() {
-    if systemctl list-unit-files certbot.timer 2>/dev/null | awk '/^certbot\.timer/{f=1} END{exit !f}'; then
+    local hook_dir="/etc/letsencrypt/renewal-hooks/deploy"
+    local hook="${hook_dir}/sync-adam-xray.sh"
+    if [ -d /etc/letsencrypt ]; then
+        install -d -m 755 "$hook_dir" 2>/dev/null || true
+        local htmp=""
+        htmp="$(mktemp "${hook_dir}/.sync-xray.XXXXXX" 2>/dev/null || true)"
+        if [ -n "$htmp" ]; then
+            cat > "$htmp" << XHOOKEOF
+#!/usr/bin/env bash
+set -euo pipefail
+[ -x "${XRAY_BIN}" ] || exit 0
+[ -x "${MANAGER_PATH}" ] || exit 0
+"${MANAGER_PATH}" xray repair >/dev/null 2>&1 || true
+XHOOKEOF
+            chmod 755 "$htmp"
+            mv -f "$htmp" "$hook" 2>/dev/null || rm -f "$htmp"
+        fi
+    fi
+    maint_install_timers >/dev/null 2>&1 || true
+    if _systemd_available && systemctl list-unit-files certbot.timer 2>/dev/null | awk '/^certbot\.timer/{f=1} END{exit !f}'; then
         systemctl enable --now certbot.timer 2>/dev/null || warn "$(L 'certbot.timer 启用失败，自动续期可能不工作')"
         return 0
     fi
@@ -955,7 +1023,7 @@ xray_obtain_cert() {
     local domain="$1" tag="$2" email="$3"
     local le_crt="/etc/letsencrypt/live/${domain}/fullchain.pem"
     local le_key="/etc/letsencrypt/live/${domain}/privkey.pem"
-    local ans src_crt="" src_key="" occ80=""
+    local ans src_crt="" src_key="" occ80="" opened_80=0
     if cert_is_valid "$domain" "$le_crt" "$le_key"; then
         info "$(L '检测到该域名已有有效证书，直接复用')"
         xray_install_cert "$tag" "$le_crt" "$le_key" || { warn "$(L '证书复制失败')"; return 1; }
@@ -963,6 +1031,7 @@ xray_obtain_cert() {
         xray_ensure_certbot_timer
         return 0
     fi
+    _ADAM_AUTO_RETRY_COUNT=0
     while true; do
         echo "$(L '证书申请方式：')"
         echo "  1) $(L 'HTTP-01（域名解析到本机 + 开放 80 端口，自动续期）')"
@@ -978,11 +1047,15 @@ xray_obtain_cert() {
                 read -rp "$(L '私钥文件路径（privkey.pem）:') " src_key || return 1
                 if [ ! -f "$src_crt" ] || [ ! -f "$src_key" ]; then
                     warn "$(L '证书或私钥文件不存在')"
-                    confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1
+                    confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1
+                fi
+                if ! cert_key_matches "$src_crt" "$src_key"; then
+                    warn "$(L '证书与私钥不匹配')"
+                    confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1
                 fi
                 if ! cert_covers_domain "$src_crt" "$domain"; then
                     warn "$(L '该证书的域名列表里没有') ${domain}"
-                    confirm "$(L '仍要使用？')" n || { confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1; }
+                    confirm "$(L '仍要使用？')" n dangerous || { confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1; }
                 fi
                 xray_install_cert "$tag" "$src_crt" "$src_key" || { warn "$(L '证书复制失败')"; return 1; }
                 XRAY_OBT_CRT="$src_crt"; XRAY_OBT_KEY="$src_key"
@@ -995,12 +1068,12 @@ xray_obtain_cert() {
                 if [ -s /etc/cloudflare/credentials.ini ] && confirm "$(L '检测到已有 Cloudflare 凭证文件（/etc/cloudflare/credentials.ini），是否直接复用？')" y; then
                     :
                 else
-                    prompt_cloudflare_creds || { confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1; }
+                    prompt_cloudflare_creds || { confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1; }
                     write_cloudflare_creds
                 fi
                 info "$(L '证书申请中（Cloudflare DNS-01，约需 30-60 秒）...')"
                 if certbot certonly --dns-cloudflare --dns-cloudflare-credentials /etc/cloudflare/credentials.ini \
-                    --non-interactive --agree-tos --email "$email" -d "$domain" \
+                    --non-interactive --agree-tos --email "$email" --cert-name "$domain" -d "$domain" \
                     --dns-cloudflare-propagation-seconds 30 \
                     && verify_issued_cert "$domain" "$le_crt" "$le_key"; then
                     success "$(L '证书申请成功')"
@@ -1010,7 +1083,7 @@ xray_obtain_cert() {
                     return 0
                 fi
                 warn "$(L '证书申请失败：检查 CF 凭证与域名归属')"
-                confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1
+                confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1
                 ;;
             *)
                 if ! check_domain_dns "$domain"; then
@@ -1023,11 +1096,14 @@ xray_obtain_cert() {
                     confirm "$(L '仍要继续？')" n || continue
                 fi
                 apt_install certbot || { warn "$(L 'certbot 安装失败')"; return 1; }
-                info "$(L '证书申请中（HTTP-01，需 80 端口）...')"
-                ufw allow 80/tcp 2>/dev/null || true
+                info "$(L '证书申请中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...')"
+                opened_80=0
+                if ufw_active && ! fw_is_allowed 80 tcp; then
+                    ufw allow 80/tcp >/dev/null 2>&1 && opened_80=1 || true
+                fi
                 if certbot certonly --standalone --preferred-challenges http --non-interactive \
-                    --agree-tos --email "$email" -d "$domain" \
-                    --http-01-port 80 --http-01-address 0.0.0.0 \
+                    --agree-tos --email "$email" --cert-name "$domain" -d "$domain" \
+                    --http-01-port 80 \
                     && verify_issued_cert "$domain" "$le_crt" "$le_key"; then
                     success "$(L '证书申请成功')"
                     xray_ensure_certbot_timer
@@ -1035,8 +1111,11 @@ xray_obtain_cert() {
                     XRAY_OBT_CRT="$le_crt"; XRAY_OBT_KEY="$le_key"
                     return 0
                 fi
+                if [ "$opened_80" = "1" ] && ! port_used_by_other_services "80/tcp" xray; then
+                    ufw delete allow 80/tcp >/dev/null 2>&1 || true
+                fi
                 warn "$(L '证书申请失败：检查域名解析与 80 端口')"
-                confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y && continue || return 1
+                confirm "$(L '证书获取失败，是否重试或更换证书方式？')" y retry && continue || return 1
                 ;;
         esac
     done
@@ -1044,20 +1123,20 @@ xray_obtain_cert() {
 
 # VLESS + XHTTP + TLS（直连域名证书）：TLS 只验证 SNI=域名，server 地址用域名或本机 IP 均可
 xray_add_xhttp_tls() {
-    local port uuid tag listen name path xpad domain email re='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
+    local port uuid tag listen name path xpad domain email
     echo "$(L '直连域名证书节点：客户端连域名或本机 IP 均可（SNI 始终为域名，证书只验证域名）')"
     while true; do
         read -rp "$(L '域名（须已解析到本机，证书将签发给它）:') " domain || { [ -n "$domain" ] || return 1; }
         domain="$(printf '%s' "$domain" | tr -d ' \r\n')"
         domain="${domain,,}"
-        if [[ "$domain" == *.* && "$domain" =~ $re ]] && is_safe_host "$domain"; then break; fi
+        if is_valid_domain "$domain"; then break; fi
         warn "$(L '域名格式不正确')"
     done
     while true; do
         read -rp "$(L 'ACME 邮箱（证书账户用）:') " email || { [ -n "$email" ] || return 1; }
         email="$(printf '%s' "$email" | tr -d ' \r\n')"
-        [ -n "$email" ] && break
-        warn "$(L '邮箱不能为空')"
+        if [[ "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then break; fi
+        warn "$(L '邮箱格式不正确（例: admin@example.com）')"
     done
     xray_new_node_begin 443 xhttp-tls VLESS-XHTTP-TLS || return 1
     port="$XN_PORT"; uuid="$XN_UUID"; listen="$XN_LISTEN"; path="$XN_PATH"; xpad="$XN_XPAD"; tag="$XN_TAG"; name="$XN_NAME"
@@ -1109,22 +1188,16 @@ xray_host_domain() {
     return 1
 }
 
-# REALITY serverNames：伪装站点 + 当前域名地址（若是域名；域名作 server 地址时客户端握手用的 SNI 就是它）
+# REALITY serverNames：仅含伪装目标域名，绝不把 VPS 自有域名写入 serverNames 防止关联泄露（H17）
 xray_reality_snis_json() {
-    local sni="$1" dom
-    dom="$(xray_host_domain || true)"
-    if [ -n "$dom" ] && [ "$dom" != "$sni" ]; then
-        printf '["%s", "%s"]' "$sni" "$dom"
-    else
-        printf '["%s"]' "$sni"
-    fi
+    local sni="$1"
+    printf '["%s"]' "$sni"
 }
 
-# 把全部 REALITY 节点的 serverNames 同步为 [伪装站点, 当前域名地址?]；原子写 + 失败自动回滚
+# 把全部 REALITY 节点的 serverNames 同步为 [伪装站点]；备份放 0700 目录防私钥泄露到 /tmp（H17）
 xray_sync_reality_snis() {
-    local tag conf rc changed=0 dom bak_dir=""
+    local tag conf rc changed=0 bak_dir=""
     xray_load_state
-    dom="$(xray_host_domain || true)"
     command -v python3 >/dev/null 2>&1 || { warn "$(L '未找到 python3，无法同步 REALITY 域名')"; return 1; }
     local -a _ntags=() _baks=()
     while IFS= read -r tag; do [ -n "$tag" ] && _ntags+=("$tag"); done < <(xray_node_tags)
@@ -1134,13 +1207,14 @@ xray_sync_reality_snis() {
         conf="${XRAY_CONF_D}/10-in-${tag}.json"
         [ -f "$conf" ] || continue
         if [ -z "$bak_dir" ]; then
-            bak_dir="$(mktemp -d /tmp/adam-xray-sni.XXXXXX 2>/dev/null || true)"
+            bak_dir="$(umask 077; mktemp -d "${XRAY_CONF_DIR}/.sni-bak.XXXXXX" 2>/dev/null || mktemp -d /tmp/adam-xray-sni.XXXXXX 2>/dev/null || true)"
+            [ -n "$bak_dir" ] && chmod 700 "$bak_dir" 2>/dev/null || true
         fi
-        [ -n "$bak_dir" ] && cp -a "$conf" "${bak_dir}/$(basename "$conf")" 2>/dev/null && _baks+=("$conf")
+        [ -n "$bak_dir" ] && ( umask 077; cp -f "$conf" "${bak_dir}/$(basename "$conf")" ) 2>/dev/null && _baks+=("$conf")
         rc=0
-        python3 - "$conf" "$N_SNI" "$dom" <<'PYEOF' || rc=$?
+        python3 - "$conf" "$N_SNI" <<'PYEOF' || rc=$?
 import json, os, sys, tempfile
-conf, sni, dom = sys.argv[1], sys.argv[2], sys.argv[3]
+conf, sni = sys.argv[1], sys.argv[2]
 try:
     with open(conf, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -1148,8 +1222,6 @@ except Exception as e:
     print("json load failed: %s" % e, file=sys.stderr)
     sys.exit(1)
 snis = [sni]
-if dom and dom != sni:
-    snis.append(dom)
 changed = False
 for ib in data.get("inbounds", []):
     rs = ib.get("streamSettings", {}).get("realitySettings")
@@ -1186,7 +1258,7 @@ PYEOF
         if ! xray_reload; then
             if [ -n "$bak_dir" ]; then
                 for conf in "${_baks[@]}"; do
-                    [ -f "${bak_dir}/$(basename "$conf")" ] && cp -a "${bak_dir}/$(basename "$conf")" "$conf" 2>/dev/null || true
+                    [ -f "${bak_dir}/$(basename "$conf")" ] && cp -f "${bak_dir}/$(basename "$conf")" "$conf" 2>/dev/null || true
                 done
                 xray_fix_perms
                 xray_reload >/dev/null 2>&1 || true
@@ -1194,7 +1266,7 @@ PYEOF
             fi
             return 1
         fi
-        info "$(L '已同步 REALITY serverNames（域名地址可用）')"
+        info "$(L '已同步 REALITY serverNames')"
     fi
     [ -n "$bak_dir" ] && rm -rf "$bak_dir"
     return 0
@@ -1224,13 +1296,13 @@ xray_gen_self_signed_cert() {
 
 xray_add_xhttp_cdn() {
     local port uuid tag listen name path xpad domain ans origin="tls" crt="" key="" src_crt="" src_key="" cport="443" tls_block="" fp="chrome"
-    local re='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' dir
+    local dir
     echo "$(L '本节点用于套 CDN（如 Cloudflare）：客户端连 CDN 的域名，CDN 再回源到本机。')"
     while true; do
         read -rp "$(L '已接入 CDN 的域名（如 cdn.example.com）:') " domain || { [ -n "$domain" ] || return 1; }
         domain="$(printf '%s' "$domain" | tr -d ' \r\n')"
         domain="${domain,,}"
-        if [[ "$domain" == *.* && "$domain" =~ $re ]]; then break; fi
+        if is_valid_domain "$domain"; then break; fi
         warn "$(L '域名格式不正确')"
     done
     echo "$(L 'CDN 回源方式：')"
@@ -1243,9 +1315,10 @@ xray_add_xhttp_cdn() {
             read -rp "$(L '证书文件路径（fullchain.pem）:') " src_crt || { [ -n "$src_crt" ] || return 1; }
             read -rp "$(L '私钥文件路径（privkey.pem）:') " src_key || { [ -n "$src_key" ] || return 1; }
             if [ ! -f "$src_crt" ] || [ ! -f "$src_key" ]; then warn "$(L '证书或私钥文件不存在')"; return 1; fi
+            if ! cert_key_matches "$src_crt" "$src_key"; then warn "$(L '证书与私钥不匹配')"; return 1; fi
             if ! cert_covers_domain "$src_crt" "$domain"; then
                 warn "$(L '该证书的域名列表里没有') ${domain}"
-                confirm "$(L '仍要使用？')" n || return 1
+                confirm "$(L '仍要使用？')" n dangerous || return 1
             fi
             ;;
         3) origin="plain" ;;
@@ -1424,12 +1497,12 @@ xray_node_link() {
 
 xray_type_label() {
     case "$1" in
-        vision)        printf 'VLESS + REALITY + Vision' ;;
-        xhttp-reality) printf 'VLESS + XHTTP + REALITY' ;;
-        xhttp-cdn)     printf 'VLESS + XHTTP（CDN）' ;;
-        xhttp-tls)     printf 'VLESS + XHTTP + TLS（直连域名证书）' ;;
-        venc)          printf 'VLESS Encryption + XHTTP' ;;
-        ss2022)        printf 'Shadowsocks 2022' ;;
+        vision)        printf '%s' 'VLESS + REALITY + Vision' ;;
+        xhttp-reality) printf '%s' 'VLESS + XHTTP + REALITY' ;;
+        xhttp-cdn)     printf '%s' "VLESS + XHTTP$(L '（CDN）')" ;;
+        xhttp-tls)     printf '%s' "VLESS + XHTTP + TLS$(L '（直连域名证书）')" ;;
+        venc)          printf '%s' 'VLESS Encryption + XHTTP' ;;
+        ss2022)        printf '%s' 'Shadowsocks 2022' ;;
         *)             printf '%s' "$1" ;;
     esac
 }
@@ -1597,17 +1670,21 @@ xray_add_node() {
 
 xray_delete_node() {
     xray_require || return 1
-    local tag specs
+    local tag specs had_80=0
     xray_pick_node || return 0
     tag="$XRAY_PICK"
-    confirm "$(L '确认删除节点') ${tag}$(L '？')" n || { info "$(L '已取消')"; return 0; }
+    confirm "$(L '确认删除节点') ${tag}$(L '？')" n dangerous || { info "$(L '已取消')"; return 0; }
     specs="$( (xray_node_load "$tag" && { echo "${N_PORT}/tcp"; [ "$N_TYPE" = "ss2022" ] && echo "${N_PORT}/udp"; }) || true)"
+    xray_needs_port80 2>/dev/null && had_80=1
     case "$tag" in ''|*[!A-Za-z0-9._-]*) warn "$(L '节点 tag 不合法，已中止删除')"; return 1 ;; esac
     rm -f "${XRAY_CONF_D}/10-in-${tag}.json" "${XRAY_NODE_DIR}/${tag}.env"
     rm -rf "${XRAY_CERT_DIR:?}/${tag}"
     xray_reload || true
     # shellcheck disable=SC2086
     if [ -n "$specs" ]; then fw_prune_old_specs "$(echo $specs)"; fi
+    if [ "$had_80" = "1" ] && ! xray_needs_port80 2>/dev/null && ufw_installed && ! port_used_by_other_services "80/tcp" xray; then
+        ufw delete allow 80/tcp >/dev/null 2>&1 || true
+    fi
     reserved_ports_sync || true
     success "$(L '节点') ${tag} $(L '已删除')"
     return 0
@@ -1662,14 +1739,16 @@ xray_resolve_target() {
 xray_install() {
     step "$(L '安装 Xray（SS / VLESS）')"
     divider
-    local host ans out hostre='^[][A-Za-z0-9.:_-]+$'
+    maint_lock_manual || return 1
+    local host ans out
     xray_asset_name >/dev/null || return 1
     preflight_install_check "Xray-core" "$XRAY_BIN" "$XRAY_CONF_DIR" || return 1
     apt_install curl unzip openssl ca-certificates iproute2 python3 || { warn "$(L '依赖安装失败，请检查 apt 源/网络')"; return 1; }
-    if systemctl is-active --quiet xray 2>/dev/null || systemctl is-active --quiet x-ui 2>/dev/null; then
+    if _systemd_available && { systemctl is-active --quiet xray 2>/dev/null || systemctl is-active --quiet x-ui 2>/dev/null; }; then
         info "$(L '检测到本机还有其他 Xray（官方脚本安装的 xray.service 或 3x-ui）：本模块完全独立，互不影响，只需注意端口不要重复')"
     fi
     xray_load_state
+    local _prev_ch="$XRAY_CHANNEL" _prev_pin="$XRAY_PIN_VERSION" _prev_host="$XRAY_PUBLIC_HOST" _prev_auto="$XRAY_AUTO_UPDATE" _prev_cn="$XRAY_CN_BLOCK"
     if [ -x "$XRAY_BIN" ]; then
         info "$(L '已安装') $(xray_installed_version)$(L '，将按所选通道重装 / 切换版本（节点配置保留）')"
     fi
@@ -1686,8 +1765,9 @@ xray_install() {
         fi
     fi
     info "$(L '将安装:') ${XRAY_TARGET}$(L '（')$(xray_asset_name)$(L '）')"
+    _ADAM_AUTO_RETRY_COUNT=0
     while ! xray_fetch "$XRAY_TARGET"; do
-        confirm "$(L '下载失败，是否立即重试？')" y || return 1
+        confirm "$(L '下载失败，是否立即重试？')" y retry || return 1
     done
     # 有现成节点或转发规则时先用新内核校验现有配置（与 xray_upgrade_to 一致），不通过不替换
     if [ -x "$XRAY_BIN" ] && { [ "$(xray_node_count)" -gt 0 ] || [ "$(xray_fwd_enabled_count)" -gt 0 ]; }; then
@@ -1708,7 +1788,7 @@ xray_install() {
     xray_write_base
     xray_write_service
     xray_fix_perms
-    systemctl daemon-reload
+    if _systemd_available; then systemctl daemon-reload; fi
 
     host="${XRAY_PUBLIC_HOST:-$(detect_public_host)}"
     while true; do
@@ -1716,8 +1796,8 @@ xray_install() {
         ans="${ans:-$host}"
         ans="$(printf '%s' "$ans" | tr -d ' \r\n')"
         ans="${ans,,}"
-        if [[ -z "$ans" || ! "$ans" =~ $hostre ]]; then
-            warn "$(L '地址不能为空，且只能包含字母、数字和 . : - _') [ ]"
+        if [ -z "$ans" ] || ! is_safe_host "$ans"; then
+            warn "$(L '地址格式不合法，请输入有效的域名或 IP')"
             continue
         fi
         if check_public_host "$ans"; then host="$ans"; break; fi
@@ -1739,27 +1819,41 @@ xray_install() {
     if [ "$(xray_node_count)" -gt 0 ] || [ "$(xray_fwd_enabled_count)" -gt 0 ]; then
         xray_sync_reality_snis || true
         if xray_reload; then
+            local _xs
+            if ufw_active; then
+                while IFS= read -r _xs; do [ -n "$_xs" ] && ufw allow "$_xs" >/dev/null 2>&1 || true; done < <(xray_ports)
+            fi
+            reserved_ports_sync || true
             success "$(L '现有节点已随新内核重启')"
+            return 0
         elif [ -f "${XRAY_BIN}.previous" ]; then
             warn "$(L '现有节点在该版本下未能启动，正在回滚到旧内核')"
-            if install -m 755 "${XRAY_BIN}.previous" "$XRAY_BIN" && xray_reload; then
+            install -m 755 "${XRAY_BIN}.previous" "$XRAY_BIN" || true
+            local _gf
+            for _gf in geoip.dat geosite.dat; do
+                [ -f "${XRAY_DIR}/${_gf}.previous" ] && cp -f "${XRAY_DIR}/${_gf}.previous" "${XRAY_DIR}/${_gf}" 2>/dev/null || true
+            done
+            XRAY_CHANNEL="$_prev_ch"; XRAY_PIN_VERSION="$_prev_pin"; XRAY_PUBLIC_HOST="$_prev_host"; XRAY_AUTO_UPDATE="$_prev_auto"; XRAY_CN_BLOCK="$_prev_cn"
+            xray_save_state
+            if xray_reload; then
                 success "$(L '已回滚到旧内核并重启')"
             else
                 warn "$(L '回滚后仍未启动，请查看日志：journalctl -u adam-xray -n 50')"
             fi
+            return 1
         else
             warn "$(L '现有节点在该版本下未能启动，请查看日志或换一个版本')"
+            return 1
         fi
-        return 0
     fi
     echo ""
     if confirm "$(L '现在添加第一个节点？')" y; then xray_add_node; fi
     return 0
 }
 
-# 升级到指定版本（不提问）：新内核先校验现有配置，再替换；启动失败回滚
+# 升级到指定版本（不提问）：新内核先校验现有配置，再替换；启动失败回滚（含 geo 数据；H17）
 xray_upgrade_to() {
-    local ver="$1" prev out
+    local ver="$1" prev out gf i
     prev="$(xray_installed_version)"
     xray_fetch "$ver" || return 1
     if [ "$(xray_node_count)" -gt 0 ] || [ "$(xray_fwd_enabled_count)" -gt 0 ]; then
@@ -1774,13 +1868,25 @@ xray_upgrade_to() {
         maint_log "[Xray] $(L '已更新:') ${prev:-$(L '未知')} -> ${ver}"
         return 0
     fi
-    if svc_restart_wait adam-xray 2 10 && xray_healthy; then
+    if ! _systemd_available || [ ! -f "$XRAY_SERVICE" ]; then
         maint_log "[Xray] $(L '已更新:') ${prev:-$(L '未知')} -> ${ver}"
         return 0
+    fi
+    if svc_restart_wait adam-xray 2 10; then
+        for i in 1 2 3 4 5 6; do
+            if xray_healthy; then
+                maint_log "[Xray] $(L '已更新:') ${prev:-$(L '未知')} -> ${ver}"
+                return 0
+            fi
+            sleep 1
+        done
     fi
     maint_log "[Xray] ${ver} $(L '启动失败，回滚到') ${prev:-$(L '旧版本')}"
     if [ -f "${XRAY_BIN}.previous" ]; then
         install -m 755 "${XRAY_BIN}.previous" "$XRAY_BIN"
+        for gf in geoip.dat geosite.dat; do
+            [ -f "${XRAY_DIR}/${gf}.previous" ] && cp -f "${XRAY_DIR}/${gf}.previous" "${XRAY_DIR}/${gf}" 2>/dev/null || true
+        done
         if svc_restart_wait adam-xray 2 10 && xray_healthy; then
             maint_log "[Xray] $(L '已回滚，服务恢复运行')"
             notify_send "Xray Auto-Rollback" "Upgrade to ${ver} failed; rolled back to ${prev:-previous} and recovered." || true
@@ -2007,8 +2113,10 @@ _xray_repair_core() {
     xray_write_base
     xray_write_service
     xray_fix_perms
-    systemctl daemon-reload
-    systemctl reset-failed adam-xray >/dev/null 2>&1 || true
+    if _systemd_available; then
+        systemctl daemon-reload
+        systemctl reset-failed adam-xray >/dev/null 2>&1 || true
+    fi
     reserved_ports_sync || true
     if ufw_active; then
         while IFS= read -r spec; do
@@ -2016,6 +2124,9 @@ _xray_repair_core() {
                 ufw allow "$spec" >/dev/null 2>&1 || true
             fi
         done < <(xray_ports)
+        if xray_needs_port80 2>/dev/null; then
+            ufw allow 80/tcp >/dev/null 2>&1 || true
+        fi
     fi
     xray_sync_reality_snis >/dev/null 2>&1 || true
     if [ "$quiet" = "quiet" ]; then
@@ -2050,10 +2161,14 @@ xray_node_save() {
 # xray_edit_node [tag]：原地热轮换/编辑 Xray 节点（换 SNI / 轮换 shortIds+spiderX / 换 uTLS fp / 换端口 / 轮换 XHTTP 路径与填充），原子更新并失败自动回滚
 xray_edit_node() {
     xray_require || return 1
-    local tag="${1:-}" conf envf bak_conf bak_env choice old_port new_port need_reload=0 dom=""
+    local tag="${1:-}" conf envf bak_conf bak_env choice old_port new_port need_reload=0
     if [ -z "$tag" ]; then
         xray_pick_node || return 0
         tag="$XRAY_PICK"
+    fi
+    if [[ ! "$tag" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        warn "$(L '节点 tag 不合法：')${tag}"
+        return 1
     fi
     conf="${XRAY_CONF_D}/10-in-${tag}.json"
     envf="${XRAY_NODE_DIR}/${tag}.env"
@@ -2081,10 +2196,10 @@ xray_edit_node() {
     read -rp "$(L '请选择') [0-6]: " choice || return 0
 
     make_workdir || return 1
+    chmod 700 "$WORKDIR" 2>/dev/null || true
     bak_conf="${WORKDIR}/in.json.bak"
     bak_env="${WORKDIR}/node.env.bak"
-    cp -a "$conf" "$bak_conf"
-    cp -a "$envf" "$bak_env"
+    ( umask 077; cp -f "$conf" "$bak_conf"; cp -f "$envf" "$bak_env" )
     old_port="$N_PORT"
     new_port="$N_PORT"
 
@@ -2093,22 +2208,26 @@ xray_edit_node() {
         1)
             case "$N_TYPE" in vision|xhttp-reality) ;; *) warn "$(L '仅 REALITY 节点支持更换 SNI')"; return 1 ;; esac
             xray_ask_sni || return 1
-            dom="$(xray_host_domain || true)"
-            python3 - "$conf" "$XR_SNI" "$dom" << 'PY' || { warn "$(L '更新节点 JSON 失败')"; return 1; }
+            python3 - "$conf" "$XR_SNI" << 'PY' || { warn "$(L '更新节点 JSON 失败')"; return 1; }
 import json, os, sys, tempfile
-conf, sni, dom = sys.argv[1], sys.argv[2], sys.argv[3]
+conf, sni = sys.argv[1], sys.argv[2]
 with open(conf, "r", encoding="utf-8") as f:
     data = json.load(f)
-snis = [sni] + ([dom] if dom and dom != sni else [])
+snis = [sni]
 for ib in data.get("inbounds", []):
     rs = ib.get("streamSettings", {}).get("realitySettings")
     if rs is not None:
         rs["target"] = f"{sni}:443"
         rs["serverNames"] = snis
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_SNI="$XR_SNI"
             need_reload=1
@@ -2138,9 +2257,14 @@ for ib in data.get("inbounds", []):
     if rs is not None:
         rs["shortIds"] = sids
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_SID="${sids_str%%,*}"
             N_SIDS="$sids_str"
@@ -2174,9 +2298,14 @@ with open(conf, "r", encoding="utf-8") as f:
 for ib in data.get("inbounds", []):
     ib["port"] = port
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_PORT="$new_port"
             need_reload=1
@@ -2202,9 +2331,14 @@ for ib in data.get("inbounds", []):
         ex["xPaddingBytes"] = xpad
         xs["extra"] = ex
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_PATH="$new_path"
             N_XPAD="$new_xpad"
@@ -2223,9 +2357,14 @@ for ib in data.get("inbounds", []):
     if rs is not None:
         rs["mldsa65Seed"] = seed
 fd, tmp = tempfile.mkstemp(prefix=".edit-", dir=os.path.dirname(conf) or ".")
-with os.fdopen(fd, "w", encoding="utf-8") as tf:
-    json.dump(data, tf, indent=2); tf.write("\n")
-os.chmod(tmp, 0o640); os.replace(tmp, conf)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        json.dump(data, tf, indent=2); tf.write("\n")
+    os.chmod(tmp, 0o640); os.replace(tmp, conf)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
             N_PQV="$XM_VERIFY"
             need_reload=1
@@ -2233,7 +2372,7 @@ PY
         *) warn "$(L '无效选择')"; return 1 ;;
     esac
 
-    xray_node_save "$tag" || { cp -a "$bak_conf" "$conf"; cp -a "$bak_env" "$envf"; return 1; }
+    xray_node_save "$tag" || { cp -f "$bak_conf" "$conf"; cp -f "$bak_env" "$envf"; xray_fix_perms; return 1; }
     if [ "$need_reload" = "1" ]; then
         if [ "$new_port" != "$old_port" ] && ufw_installed; then
             local -a _new_specs=("${new_port}/tcp")
@@ -2242,8 +2381,8 @@ PY
         fi
         if ! xray_reload; then
             warn "$(L '重载失败，正在自动回滚节点配置...')"
-            cp -a "$bak_conf" "$conf"
-            cp -a "$bak_env" "$envf"
+            cp -f "$bak_conf" "$conf"
+            cp -f "$bak_env" "$envf"
             xray_fix_perms
             xray_reload >/dev/null 2>&1 || true
             if [ "$new_port" != "$old_port" ] && ufw_installed; then
@@ -2269,7 +2408,7 @@ PY
 
 xray_status() {
     xray_require || return 1
-    systemctl status adam-xray --no-pager 2>/dev/null | head -n 12 || true
+    if _systemd_available; then systemctl status adam-xray --no-pager 2>/dev/null | head -n 12 || true; fi
     divider
     xray_load_state
     echo "  $(L '内核版本 :') $(xray_installed_version)"
@@ -2293,12 +2432,12 @@ xray_restart() {
 
 xray_set_host() {
     xray_require || return 1
-    local ans hostre='^[][A-Za-z0-9.:_-]+$'
+    local ans
     xray_load_state
     read -rp "$(L '分享链接用的公网地址（当前') ${XRAY_PUBLIC_HOST:-$(L '未设置')}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
     ans="$(printf '%s' "$ans" | tr -d ' \r\n')"
     ans="${ans,,}"
-    if [[ -z "$ans" || ! "$ans" =~ $hostre ]]; then
+    if [ -z "$ans" ] || ! is_safe_host "$ans"; then
         warn "$(L '未修改（为空或格式不合法）')"
         return 0
     fi
@@ -2314,25 +2453,25 @@ xray_set_host() {
 xray_uninstall() {
     if [ ! -x "$XRAY_BIN" ] && [ ! -f "$XRAY_SERVICE" ]; then info "$(L '未检测到本模块安装的 Xray')"; return 0; fi
     local specs _xray_had_80=0 _rm_fw=0
-    confirm "$(L '确认卸载 Xray（本模块安装的 adam-xray）？')" n || { info "$(L '已取消')"; return 0; }
+    confirm "$(L '确认卸载 Xray（本模块安装的 adam-xray）？')" n dangerous || { info "$(L '已取消')"; return 0; }
     specs="$(xray_ports | tr '\n' ' ')"
     xray_needs_port80 2>/dev/null && _xray_had_80=1
-    systemctl disable --now adam-xray >/dev/null 2>&1 || true
-    rm -f "$XRAY_SERVICE"
+    if _systemd_available; then systemctl disable --now adam-xray >/dev/null 2>&1 || true; fi
+    rm -f "$XRAY_SERVICE" /etc/letsencrypt/renewal-hooks/deploy/sync-adam-xray.sh
     rm -rf "$XRAY_DIR"
-    systemctl daemon-reload
+    if _systemd_available; then systemctl daemon-reload; fi
     if [ -n "${specs// /}" ] && ufw_installed; then
         if confirm "$(L '同时删除防火墙里这些节点端口的放行规则（')${specs}$(L '）？')" y; then
             _rm_fw=1
             fw_prune_old_specs "$specs"
         fi
     fi
-    if confirm "$(L '同时删除全部节点配置') ${XRAY_CONF_DIR}$(L '（含密钥）？')" n; then
+    if confirm "$(L '同时删除全部节点配置') ${XRAY_CONF_DIR}$(L '（含密钥）？')" n dangerous; then
         rm -rf "$XRAY_CONF_DIR"
         userdel adam-xray >/dev/null 2>&1 || true
-        # 节点已全删：域名证书流程留下的凭证与续期任务一并清理（保留配置时不动，节点重装后仍需续期）
+        # 节点已全删：仅当 Nowhere 实际在位（二进制或服务单元存在）且依赖 CF 凭证时保留（H16/H17）
         if [ -f /etc/cloudflare/credentials.ini ]; then
-            if [ -f "$CONFIG_FILE" ] && grep -q 'CERT_METHOD_VALUE="cloudflare-dns"' "$CONFIG_FILE" 2>/dev/null; then
+            if { [ -x "$BIN_PATH" ] || [ -f "$SERVICE_FILE" ]; } && [ -f "$CONFIG_FILE" ] && grep -q 'CERT_METHOD_VALUE="cloudflare-dns"' "$CONFIG_FILE" 2>/dev/null; then
                 warn "$(L 'Cloudflare 凭证仍被 Nowhere 使用（域名证书续期），未删除')"
             elif confirm "$(L '删除保存的 Cloudflare API 凭证（/etc/cloudflare/credentials.ini）？')" n; then
                 rm -f /etc/cloudflare/credentials.ini

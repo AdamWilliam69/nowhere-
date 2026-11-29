@@ -157,11 +157,11 @@ caddy_fetch_binary() {
         success "$(L 'SHA512 校验通过（')${asset}$(L '）')"
     else
         warn "$(L '未取到官方校验摘要（')${asset}$(L '）')"
-        if [ ! -t 0 ] || ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n; then
+        if ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n dangerous; then
             return 1
         fi
     fi
-    tar -xzf "${wd}/${asset}" --no-same-owner -C "$wd" || { warn "$(L '解压失败')"; return 1; }
+    tar -xzf "${wd}/${asset}" --no-same-owner --no-same-permissions -C "$wd" || { warn "$(L '解压失败')"; return 1; }
     bin="$(find "$wd" -maxdepth 2 -type f -name caddy ! -type l 2>/dev/null | head -1 || true)"
     [ -n "$bin" ] || { warn "$(L '解压失败')"; return 1; }
     verify_elf_binary "$bin" || { warn "$(L '下载到的二进制不是本机架构的 ELF 可执行文件，已中止')"; return 1; }
@@ -191,7 +191,7 @@ caddy_valid_upstream() {
     return 1
 }
 
-# 检查 domain+mode+port 是否与已有站点冲突（可选 $4 排除自身 SITE_ID）
+# 检查 domain+mode+port 是否与已有站点冲突（含 HTTP:80/443 与 HTTPS 同域冲突；可选 $4 排除自身 SITE_ID；H17）
 caddy_site_conflict() {
     local domain="$1" mode="$2" port="$3" skip_id="${4:-}" _sf
     while IFS= read -r _sf; do
@@ -204,6 +204,10 @@ caddy_site_conflict() {
             if [ "$mode" = "http" ] && [ "${SITE_MODE:-https}" = "http" ]; then
                 [ "${SITE_PORT:-80}" = "$port" ] && exit 0
             elif [ "$mode" != "http" ] && [ "${SITE_MODE:-https}" != "http" ]; then
+                exit 0
+            elif [ "$mode" = "http" ] && { [ "$port" = "80" ] || [ "$port" = "443" ]; }; then
+                exit 0
+            elif [ "${SITE_MODE:-https}" = "http" ] && { [ "${SITE_PORT:-80}" = "80" ] || [ "${SITE_PORT:-80}" = "443" ]; }; then
                 exit 0
             fi
             exit 1
@@ -258,18 +262,26 @@ caddy_fix_perms() {
 }
 
 caddy_write_main_config() {
+    local tmpf
     install -d -m 750 "$CADDY_DIR" "$CADDY_SITES_DIR"
     [ -d "$CADDY_DATA_DIR" ] || install -d -m 700 "$CADDY_DATA_DIR"
     chmod 700 "$CADDY_DATA_DIR" 2>/dev/null || true
     caddy_load_state
+    # 写 Caddyfile 前复检邮箱格式，防止 state 文件注入任意全局指令（H15/H17）
+    if [ -n "${CADDY_EMAIL:-}" ] && [[ ! "$CADDY_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+        warn "$(L '忽略非法 CADDY_EMAIL 值')"
+        CADDY_EMAIL=""
+    fi
+    tmpf="$(mktemp "${CADDY_DIR}/.Caddyfile.XXXXXX")" || return 1
     {
         printf '{\n'
         printf '\tadmin off\n'
         [ -n "${CADDY_EMAIL:-}" ] && printf '\temail %s\n' "$CADDY_EMAIL"
         printf '}\n\n'
         printf 'import %s/*.caddy\n' "$CADDY_SITES_DIR"
-    } > "$CADDY_FILE"
-    chmod 640 "$CADDY_FILE"
+    } > "$tmpf" || { rm -f "$tmpf"; return 1; }
+    chmod 640 "$tmpf"
+    mv -f "$tmpf" "$CADDY_FILE" || { rm -f "$tmpf"; return 1; }
 }
 
 caddy_write_service() {
@@ -291,7 +303,7 @@ Environment=XDG_CONFIG_HOME=${CADDY_DATA_DIR}
 ProtectSystem=full
 ProtectHome=read-only
 ReadWritePaths=${CADDY_DATA_DIR}" "StartLimitBurst=10"
-    systemctl daemon-reload || true
+    if _systemd_available; then systemctl daemon-reload || true; fi
 }
 
 caddy_render_site() {
@@ -308,10 +320,9 @@ caddy_render_site() {
             exit 0
         fi
         # 渲染前纵深校验，防止被篡改或导入的 .env 向 Caddyfile 注入任意指令
-        local re_dom='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
-        [[ "${SITE_DOMAIN:-}" == *.* && "${SITE_DOMAIN:-}" =~ $re_dom ]] || exit 1
+        is_valid_domain "${SITE_DOMAIN:-}" || exit 1
         caddy_valid_upstream "${SITE_UPSTREAM:-}" || exit 1
-        case "${SITE_REMARK:-}" in *$'\n'*|*$'\r'*) exit 1 ;; esac
+        case "${SITE_REMARK:-}" in *$'\n'*|*$'\r'*|*[[:cntrl:]]*) exit 1 ;; esac
         local addr="" up="${SITE_UPSTREAM}"
         case "${SITE_MODE:-https}" in
             http)
@@ -382,7 +393,7 @@ caddy_rebuild_all() {
 caddy_reload_service() {
     caddy_rebuild_all || return 1
     if [ "$(caddy_enabled_count)" -eq 0 ]; then
-        systemctl disable --now adam-caddy 2>/dev/null || true
+        if _systemd_available; then systemctl disable --now adam-caddy 2>/dev/null || true; fi
         return 0
     fi
     caddy_installed || return 0
@@ -395,8 +406,13 @@ caddy_reload_service() {
         return 1
     fi
     [ "$vtmp" != "/tmp" ] && rm -rf "$vtmp"
+    if ! _systemd_available; then
+        warn "$(L '未检测到 systemd 运行环境，已通过 Caddy 配置校验但跳过启动服务')"
+        return 0
+    fi
     [ -f "$CADDY_SERVICE" ] || caddy_write_service
     caddy_fix_perms
+    systemctl reset-failed adam-caddy 2>/dev/null || true
     systemctl enable adam-caddy >/dev/null 2>&1 || true
     if svc_restart_wait adam-caddy 2 15 && caddy_wait_healthy; then
         return 0
@@ -406,6 +422,7 @@ caddy_reload_service() {
         cp -p "$CADDY_SERVICE" "$_svc_bak" 2>/dev/null || true
         sed -i '/^User=/d; /^Group=/d' "$CADDY_SERVICE" || { [ -f "$_svc_bak" ] && mv -f "$_svc_bak" "$CADDY_SERVICE"; return 1; }
         systemctl daemon-reload || true
+        systemctl reset-failed adam-caddy 2>/dev/null || true
         # 重试前先切 root 标记并调整 CADDY_DATA_DIR 归属，否则 CapabilityBoundingSet 限制下 UID 0 仍会 EACCES
         touch "${CADDY_DIR}/run-as-root" 2>/dev/null || true
         caddy_fix_perms
@@ -434,7 +451,7 @@ _caddy_repair_core() {
         done < <(caddy_ports)
     fi
     reserved_ports_sync || true
-    systemctl reset-failed adam-caddy 2>/dev/null || true
+    if _systemd_available; then systemctl reset-failed adam-caddy 2>/dev/null || true; fi
     if [ "$(caddy_enabled_count)" -gt 0 ]; then
         caddy_reload_service || return 1
     else
@@ -463,6 +480,7 @@ caddy_repair() {
 caddy_install() {
     step "$(L '安装 / 更新 Caddy（官方仓库）')"
     divider
+    maint_lock_manual || return 1
     preflight_install_check "Caddy" "$CADDY_BIN" "$CADDY_DIR" || return 1
     apt_install curl tar ca-certificates iproute2 || true
     info "$(L '正在查询 Caddy 官方最新版本...')"
@@ -475,13 +493,14 @@ caddy_install() {
     if [ -n "$cur" ] && [ "${cur#v}" = "${tag#v}" ]; then
         confirm "$(L '已是最新版本，仍要重新安装？')" n || return 0
     fi
+    _ADAM_AUTO_RETRY_COUNT=0
     while ! caddy_fetch_binary "$tag"; do
-        confirm "$(L '下载失败，是否立即重试？')" y || error "$(L '下载或校验失败，已中止')"
+        confirm "$(L '下载失败，是否立即重试？')" y retry || error "$(L '下载或校验失败，已中止')"
     done
     install -d -m 750 "$CADDY_DIR" "$CADDY_SITES_DIR"
     [ -d "$CADDY_DATA_DIR" ] || install -d -m 700 "$CADDY_DATA_DIR"
     if [ -f "$CADDY_BIN" ]; then cp -f "$CADDY_BIN" "$CADDY_BIN_BACKUP" 2>/dev/null || true; fi
-    install -m 755 "$CADDY_DL_BIN" "$CADDY_BIN"
+    install -m 755 "$CADDY_DL_BIN" "$CADDY_BIN" || error "$(L '安装 Caddy 二进制失败')"
     caddy_load_state
     if [ -z "${CADDY_EMAIL:-}" ] && [ -t 0 ]; then
         local em=""
@@ -526,7 +545,10 @@ caddy_autoupdate() {
         return 1
     fi
     cp -f "$CADDY_BIN" "$CADDY_BIN_BACKUP" 2>/dev/null || true
-    install -m 755 "$CADDY_DL_BIN" "$CADDY_BIN"
+    if ! install -m 755 "$CADDY_DL_BIN" "$CADDY_BIN"; then
+        maint_log "[Caddy] $(L '自动更新到') ${latest} $(L '失败，当前仍为') ${cur:-$(L '未知')}"
+        return 1
+    fi
     if [ "$(caddy_enabled_count)" -gt 0 ] && ! caddy_reload_service; then
         [ -f "$CADDY_BIN_BACKUP" ] && install -m 755 "$CADDY_BIN_BACKUP" "$CADDY_BIN"
         caddy_reload_service >/dev/null 2>&1 || true
@@ -553,13 +575,12 @@ caddy_add_site() {
     divider
 
     local id domain upstream mode="https" port="443" insecure=0 remark="" ans
-    local re_dom='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
 
     while true; do
         read -rp "$(L '请输入域名（如: nhk.example.com）:') " domain || { [ -n "$domain" ] || return 1; }
         domain="$(printf '%s' "$domain" | tr -d ' \r\n')"
         domain="${domain,,}"
-        if [[ "$domain" == *.* && "$domain" =~ $re_dom ]]; then break; fi
+        if is_valid_domain "$domain"; then break; fi
         warn "$(L '域名格式不正确')"
     done
 
@@ -624,6 +645,7 @@ caddy_add_site() {
     fi
 
     read -rp "$(L '规则备注（可选）: ')" remark || { [ -n "$remark" ] || return 1; }
+    remark="$(printf '%s' "$remark" | tr -d '\r\n')"
     remark="${remark//\"/}"
 
     id="$(caddy_next_id)"
@@ -684,7 +706,7 @@ caddy_pick_site() {
     caddy_list_sites
     echo ""
     read -rp "$(L '输入站点序号（回车取消）: ')" choice || { [ -n "$choice" ] || return 1; }
-    [[ -n "$choice" && "$choice" =~ ^[0-9]+$ ]] || return 1
+    [[ -n "$choice" && "$choice" =~ ^[0-9]+$ ]] && [ "${#choice}" -le 5 ] || return 1
     choice=$((10#$choice))
     [ "$choice" -ge 1 ] && [ "$choice" -le "${#files[@]}" ] || { warn "$(L '序号无效')"; return 1; }
     PICKED_SITE_FILE="${files[$((choice - 1))]}"
@@ -721,7 +743,7 @@ caddy_toggle_site() {
 
 caddy_edit_site() {
     caddy_pick_site || return 0
-    local f="$PICKED_SITE_FILE" bak ans re_dom='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
+    local f="$PICKED_SITE_FILE" bak ans
     env_file_safe "$f" || { warn "$(L '站点配置文件格式异常')"; return 1; }
     # shellcheck disable=SC1090
     source "$f" || return 1
@@ -731,7 +753,7 @@ caddy_edit_site() {
     if [ -n "$ans" ]; then
         ans="$(printf '%s' "$ans" | tr -d ' \r\n')"
         ans="${ans,,}"
-        if [[ "$ans" == *.* && "$ans" =~ $re_dom ]]; then domain="$ans"; else warn "$(L '域名格式不正确')"; return 1; fi
+        if is_valid_domain "$ans"; then domain="$ans"; else warn "$(L '域名格式不正确')"; return 1; fi
     fi
     if [ "$mode" = "http" ]; then
         read -rp "$(L '本机监听端口 (1-65535): ') [${port}] ($(L '回车保持')): " ans || { [ -n "$ans" ] || return 1; }
@@ -765,7 +787,10 @@ caddy_edit_site() {
         insecure=0
     fi
     read -rp "$(L '规则备注（可选）: ') [${remark}] ($(L '回车保持')): " ans || { [ -n "$ans" ] || return 1; }
-    [ -n "$ans" ] && remark="${ans//\"/}"
+    if [ -n "$ans" ]; then
+        ans="$(printf '%s' "$ans" | tr -d '\r\n')"
+        remark="${ans//\"/}"
+    fi
     bak="${f}.bak"
     cp -f "$f" "$bak"
     ( umask 077; cat > "$f" ) << SITEEOF
@@ -804,7 +829,7 @@ caddy_delete_site() {
     source "$f" || return 1
     old_mode="${SITE_MODE:-https}"
     old_port="${SITE_PORT:-443}"
-    confirm "$(L '确认删除反代站点 ')${SITE_DOMAIN}$(L '？')" n || return 0
+    confirm "$(L '确认删除反代站点 ')${SITE_DOMAIN}$(L '？')" n dangerous || return 0
     mv -f "$f" "$bak" || return 1
     rm -f "${CADDY_SITES_DIR}/${SITE_ID}.caddy"
     if ! caddy_reload_service; then
@@ -843,10 +868,10 @@ caddy_uninstall_do() {
     if ! caddy_installed && [ ! -d "$CADDY_DIR" ] && [ ! -f "$CADDY_SERVICE" ]; then return 0; fi
     local old_specs
     old_specs="$(caddy_ports 2>/dev/null | tr '\n' ' ' || true)"
-    systemctl disable --now adam-caddy 2>/dev/null || true
+    if _systemd_available; then systemctl disable --now adam-caddy 2>/dev/null || true; fi
     rm -f "$CADDY_SERVICE" "$CADDY_BIN" "$CADDY_BIN_BACKUP"
-    systemctl daemon-reload || true
-    if confirm "$(L '同时删除配置目录') ${CADDY_DIR}$(L '？')" n; then
+    if _systemd_available; then systemctl daemon-reload || true; fi
+    if confirm "$(L '同时删除配置目录') ${CADDY_DIR}$(L '？')" n dangerous; then
         rm -rf "$CADDY_DIR" "$CADDY_DATA_DIR"
         userdel adam-caddy >/dev/null 2>&1 || true
     fi
@@ -866,7 +891,7 @@ caddy_uninstall_do() {
 caddy_uninstall() {
     step "$(L '卸载 Caddy')"
     divider
-    confirm "$(L '确认卸载 Caddy（含服务与二进制）？')" n || return 0
+    confirm "$(L '确认卸载 Caddy（含服务与二进制）？')" n dangerous || return 0
     caddy_uninstall_do
 }
 
@@ -897,7 +922,7 @@ cf_tunnel_write_service() {
         "EnvironmentFile=${CF_TUNNEL_ENV}
 ProtectSystem=full
 ProtectHome=read-only" "StartLimitBurst=10"
-    systemctl daemon-reload || true
+    if _systemd_available; then systemctl daemon-reload || true; fi
 }
 
 cf_tunnel_fetch_binary() {
@@ -921,8 +946,19 @@ cf_tunnel_fetch_binary() {
     digest="$(github_asset_sha256 "$CF_TUNNEL_REPO" "$tag" "$asset" || true)"
     if [ -z "$digest" ]; then
         api_json="$(secure_curl -fsS --max-time 20 "https://api.github.com/repos/${CF_TUNNEL_REPO}/releases/tags/${tag}" 2>/dev/null || true)"
-        if [ -n "$api_json" ]; then
-            digest="$(printf '%s\n' "$api_json" | grep -oE "(^|[^A-Za-z0-9._-])${asset}[[:space:]:\`|]+([0-9a-fA-F]{64})" | grep -oE '[0-9a-fA-F]{64}' | head -1 | tr 'A-F' 'a-f' || true)"
+        if [ -n "$api_json" ] && command -v python3 >/dev/null 2>&1; then
+            digest="$(printf '%s' "$api_json" | python3 -c 'import json,re,sys
+asset = sys.argv[1]
+try: body = json.load(sys.stdin).get("body") or ""
+except Exception: sys.exit(0)
+pat = re.compile(r"(?:^|[^A-Za-z0-9._-])" + re.escape(asset) + r"(?![A-Za-z0-9._-])[\s:`|]+([0-9a-fA-F]{64})(?![0-9a-fA-F])")
+for line in body.splitlines():
+    m = pat.search(line)
+    if m:
+        print(m.group(1).lower())
+        break' "$asset" 2>/dev/null || true)"
+        elif [ -n "$api_json" ]; then
+            digest="$(printf '%s\n' "$api_json" | grep -oE "(^|[^A-Za-z0-9._-])${asset}[[:space:]:\`|]+([0-9a-fA-F]{64})([^0-9a-fA-F]|$)" | grep -oE '[0-9a-fA-F]{64}' | awk 'NR==1{print tolower($0); exit}' || true)"
         fi
     fi
     if [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
@@ -933,7 +969,7 @@ cf_tunnel_fetch_binary() {
         success "$(L 'SHA256 校验通过（')${asset}$(L '）')"
     else
         warn "$(L '未取到官方 SHA256 摘要（')${asset}$(L '）')"
-        if [ ! -t 0 ] || ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n; then
+        if ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n dangerous; then
             return 1
         fi
     fi
@@ -951,6 +987,7 @@ cf_tunnel_fetch_binary() {
 cf_tunnel_install() {
     step "$(L '安装 / 更新 cloudflared（官方仓库）')"
     divider
+    maint_lock_manual || return 1
     preflight_install_check "Cloudflare Tunnel (cloudflared)" "$CF_TUNNEL_BIN" "$CF_TUNNEL_DIR" || return 1
     apt_install curl ca-certificates || true
     info "$(L '正在查询 cloudflared 官方最新版本...')"
@@ -958,20 +995,21 @@ cf_tunnel_install() {
     tag="$(cf_tunnel_latest_tag)"
     [ -n "$tag" ] || error "$(L '无法获取 cloudflared 最新版本号，请检查网络')"
     if cf_tunnel_installed; then
-        cur="$("$CF_TUNNEL_BIN" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+        cur="$("$CF_TUNNEL_BIN" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1{print; exit}' || true)"
     fi
     info "$(L '最新版本:') ${tag}"
     [ -n "$cur" ] && info "$(L '当前版本:') ${cur}"
     if [ -n "$cur" ] && [ "${cur#v}" = "${tag#v}" ]; then
         confirm "$(L '已是最新版本，仍要重新安装？')" n || return 0
     fi
+    _ADAM_AUTO_RETRY_COUNT=0
     while ! cf_tunnel_fetch_binary "$tag"; do
-        confirm "$(L '下载失败，是否立即重试？')" y || error "$(L '下载或校验失败，已中止')"
+        confirm "$(L '下载失败，是否立即重试？')" y retry || error "$(L '下载或校验失败，已中止')"
     done
     [ -f "$CF_TUNNEL_BIN" ] && cp -f "$CF_TUNNEL_BIN" "$CF_TUNNEL_BIN_BACKUP" 2>/dev/null || true
-    install -m 755 "$CF_TUNNEL_DL_BIN" "$CF_TUNNEL_BIN"
+    install -m 755 "$CF_TUNNEL_DL_BIN" "$CF_TUNNEL_BIN" || error "$(L '安装 cloudflared 二进制失败')"
     cf_tunnel_fix_perms
-    if [ -f "$CF_TUNNEL_SERVICE" ] && systemctl is-enabled --quiet adam-cloudflared 2>/dev/null; then
+    if _systemd_available && [ -f "$CF_TUNNEL_SERVICE" ] && systemctl is-enabled --quiet adam-cloudflared 2>/dev/null; then
         if ! svc_restart_wait adam-cloudflared 3 15; then
             if [ -f "$CF_TUNNEL_BIN_BACKUP" ]; then
                 install -m 755 "$CF_TUNNEL_BIN_BACKUP" "$CF_TUNNEL_BIN"
@@ -988,7 +1026,7 @@ cf_tunnel_install() {
 cf_tunnel_autoupdate() {
     cf_tunnel_installed || return 0
     local cur latest
-    cur="$("$CF_TUNNEL_BIN" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+    cur="$("$CF_TUNNEL_BIN" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1{print; exit}' || true)"
     latest="$(cf_tunnel_latest_tag)"
     if [ -z "$latest" ]; then
         echo "[CF-Tunnel] $(L '未能获取官方版本信息，本次跳过；当前') ${cur:-$(L '未知')}"
@@ -1003,9 +1041,12 @@ cf_tunnel_autoupdate() {
         return 1
     fi
     cp -f "$CF_TUNNEL_BIN" "$CF_TUNNEL_BIN_BACKUP" 2>/dev/null || true
-    install -m 755 "$CF_TUNNEL_DL_BIN" "$CF_TUNNEL_BIN"
+    if ! install -m 755 "$CF_TUNNEL_DL_BIN" "$CF_TUNNEL_BIN"; then
+        maint_log "[CF-Tunnel] $(L '自动更新到') ${latest} $(L '失败，当前仍为') ${cur:-$(L '未知')}"
+        return 1
+    fi
     cf_tunnel_fix_perms
-    if [ -f "$CF_TUNNEL_SERVICE" ] && systemctl is-enabled --quiet adam-cloudflared 2>/dev/null; then
+    if _systemd_available && [ -f "$CF_TUNNEL_SERVICE" ] && systemctl is-enabled --quiet adam-cloudflared 2>/dev/null; then
         if ! svc_restart_wait adam-cloudflared 3 15; then
             [ -f "$CF_TUNNEL_BIN_BACKUP" ] && install -m 755 "$CF_TUNNEL_BIN_BACKUP" "$CF_TUNNEL_BIN"
             systemctl restart adam-cloudflared 2>/dev/null || true
@@ -1043,6 +1084,11 @@ cf_tunnel_setup_token() {
     ( umask 077; printf 'TUNNEL_TOKEN="%s"\n' "$(dq_escape "$token")" > "$CF_TUNNEL_ENV" )
     cf_tunnel_fix_perms
     cf_tunnel_write_service
+    if ! _systemd_available; then
+        [ -n "$_env_bak" ] && rm -f "$_env_bak"
+        warn "$(L '未检测到 systemd 运行环境，已保存 Tunnel Token 但跳过启动服务')"
+        return 0
+    fi
     systemctl enable adam-cloudflared >/dev/null 2>&1 || true
     if svc_restart_wait adam-cloudflared 3 20; then
         [ -n "$_env_bak" ] && rm -f "$_env_bak"
@@ -1070,6 +1116,11 @@ cf_tunnel_setup_token() {
         mv -f "$_env_bak" "$CF_TUNNEL_ENV"
         cf_tunnel_fix_perms
         systemctl restart adam-cloudflared >/dev/null 2>&1 || true
+    else
+        # 首次配置失败时停用并清理无效 unit/env，避免 systemd 无限重启循环（H17）
+        systemctl disable --now adam-cloudflared >/dev/null 2>&1 || true
+        rm -f "$CF_TUNNEL_ENV" "$CF_TUNNEL_SERVICE"
+        systemctl daemon-reload >/dev/null 2>&1 || true
     fi
     warn "$(L 'Cloudflare Tunnel 启动失败，请查看日志：journalctl -u adam-cloudflared -n 20 --no-pager')"
     return 1
@@ -1079,8 +1130,9 @@ _cf_tunnel_repair_core() {
     local quiet="${1:-}"
     cf_tunnel_installed || return 1
     cf_tunnel_fix_perms
-    if [ -f "$CF_TUNNEL_ENV" ] && grep -q '^TUNNEL_TOKEN=' "$CF_TUNNEL_ENV" 2>/dev/null; then
+    if [ -f "$CF_TUNNEL_ENV" ] && grep -qE '^TUNNEL_TOKEN="[^"]+"$' "$CF_TUNNEL_ENV" 2>/dev/null; then
         cf_tunnel_write_service
+        if ! _systemd_available; then return 0; fi
         systemctl reset-failed adam-cloudflared 2>/dev/null || true
         systemctl enable adam-cloudflared >/dev/null 2>&1 || true
         if svc_restart_wait adam-cloudflared 3 15; then
@@ -1130,15 +1182,15 @@ cf_tunnel_quick() {
     read -rp "$(L '输入本地服务端口（如 8080，将映射到 *.trycloudflare.com）: ')" port || { [ -n "$port" ] || return 1; }
     validate_port "$port" || { warn "$(L '端口不合法')"; return 1; }
     info "$(L '按 Ctrl+C 停止临时隧道 ...')"
-    "$CF_TUNNEL_BIN" tunnel --url "http://127.0.0.1:$((10#$port))" || true
+    "$CF_TUNNEL_BIN" --no-autoupdate tunnel --url "http://127.0.0.1:$((10#$port))" || true
 }
 
 cf_tunnel_uninstall_do() {
     if ! cf_tunnel_installed && [ ! -d "$CF_TUNNEL_DIR" ] && [ ! -f "$CF_TUNNEL_SERVICE" ]; then return 0; fi
-    systemctl disable --now adam-cloudflared 2>/dev/null || true
+    if _systemd_available; then systemctl disable --now adam-cloudflared 2>/dev/null || true; fi
     rm -f "$CF_TUNNEL_SERVICE" "$CF_TUNNEL_BIN" "$CF_TUNNEL_BIN_BACKUP"
-    systemctl daemon-reload || true
-    if confirm "$(L '同时删除配置目录') ${CF_TUNNEL_DIR}$(L '？')" n; then
+    if _systemd_available; then systemctl daemon-reload || true; fi
+    if confirm "$(L '同时删除配置目录') ${CF_TUNNEL_DIR}$(L '？')" n dangerous; then
         rm -rf "$CF_TUNNEL_DIR"
         userdel adam-cloudflared >/dev/null 2>&1 || true
     fi
@@ -1148,7 +1200,7 @@ cf_tunnel_uninstall_do() {
 cf_tunnel_uninstall() {
     step "$(L '停用 / 卸载 cloudflared')"
     divider
-    confirm "$(L '确认卸载 cloudflared（含服务与二进制）？')" n || return 0
+    confirm "$(L '确认卸载 cloudflared（含服务与二进制）？')" n dangerous || return 0
     cf_tunnel_uninstall_do
 }
 
@@ -1158,7 +1210,7 @@ cf_tunnel_menu() {
         clear 2>/dev/null || true
         maint_load
         echo -e "${BOLD}${CYAN}━━━ $(L 'Cloudflare Tunnel 管理（Zero Trust / 临时隧道）') ━━━${NC}"
-        echo -e "  $(L '当前状态:') $([ -x "$CF_TUNNEL_BIN" ] && "$CF_TUNNEL_BIN" --version 2>/dev/null | head -1 || echo "$(L '未安装')") · $(svc_state adam-cloudflared)"
+        echo -e "  $(L '当前状态:') $([ -x "$CF_TUNNEL_BIN" ] && "$CF_TUNNEL_BIN" --version 2>/dev/null | awk 'NR==1{print; exit}' || echo "$(L '未安装')") · $(svc_state adam-cloudflared)"
         divider
         echo -e "  ${GREEN}1)${NC} $(L '安装 / 更新 cloudflared（官方仓库）')"
         echo -e "  ${GREEN}2)${NC} $(L '配置持久化隧道（粘贴 Zero Trust Token）')"

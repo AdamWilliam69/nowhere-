@@ -150,17 +150,21 @@ realm_default_listen_ip() {
     fi
 }
 
-# TOML 双引号字符串转义（只处理 \ 与 "；输入侧已拒绝 " \ 换行）
+# TOML 双引号字符串转义（处理 \、" 并剔除控制字符；H17）
 toml_escape() {
     local s="$1"
+    s="${s//$'\r'/}"
+    s="${s//$'\n'/}"
+    s="${s//$'\t'/ }"
     s="${s//\\/\\\\}"
     s="${s//\"/\\\"}"
     printf '%s' "$s"
 }
 
-# 值含 TOML 双引号字符串非法字符（" 或 \）时返回 0（非法）
+# 值含 TOML 双引号字符串非法字符（" 或 \ 或控制字符）时返回 0（非法）
 realm_has_toml_special() {
-    case "$1" in *\"*|*\\*|*$'\n'*|*$'\r'*|*$'\t'*) return 0 ;; *) return 1 ;; esac
+    case "$1" in *\"*|*\\*|*$'\n'*|*$'\r'*|*$'\t'*) return 0 ;; esac
+    [[ "$1" == *[[:cntrl:]]* ]]
 }
 
 realm_latest_tag() {
@@ -199,12 +203,12 @@ realm_fetch_binary() {
             success "$(L 'SHA256 校验通过（')${asset}$(L '）')"
         else
             warn "$(L '未取到官方 SHA256 摘要（')${asset}$(L '）')"
-            if [ ! -t 0 ] || ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n; then
+            if ! confirm "$(L '未能获取官方摘要，是否仍继续安装？')" n dangerous; then
                 asset=""; continue
             fi
         fi
 
-        tar -xzf "${subdir}/realm.tar.gz" --no-same-owner -C "$subdir" || { asset=""; continue; }
+        tar -xzf "${subdir}/realm.tar.gz" --no-same-owner --no-same-permissions -C "$subdir" || { asset=""; continue; }
         bin="$(find "$subdir" -maxdepth 2 -type f -name realm ! -type l 2>/dev/null | head -1 || true)"
         [ -n "$bin" ] || { asset=""; continue; }
         verify_elf_binary "$bin" || { warn "$(L '下载到的二进制不是本机架构的 ELF 可执行文件，已中止')"; asset=""; continue; }
@@ -309,7 +313,7 @@ realm_write_service() {
     fi
     write_service_unit "$REALM_SERVICE" "Adam Realm Port Forwarder" "https://github.com/${REALM_REPO}" "60" "$run_user" "$run_group" "${REALM_BIN} -c ${REALM_CONFIG_FILE}" "CAP_NET_BIND_SERVICE CAP_NET_RAW" "1048576" "always" "3" "ProtectSystem=full
 ProtectHome=read-only" "StartLimitBurst=10"
-    systemctl daemon-reload || true
+    if _systemd_available; then systemctl daemon-reload || true; fi
 }
 
 # 校验 .env 文件内容是否可安全 source（委托全局 env_file_safe）
@@ -343,9 +347,9 @@ realm_render_rule() {
             exit 1
         fi
         is_ip "$_lip" 0 || exit 1
-        # 换行/回车绝不能进 TOML（导入或手改的 env 可能带换行）
+        # 换行/回车/控制字符绝不能进 TOML（导入或手改的 env 可能带非法字符）
         case "${RULE_REMARK:-}${RULE_LTRANS:-}${RULE_RTRANS:-}${RULE_LIP:-}${RULE_RHOST:-}${RULE_THROUGH:-}${RULE_OUT_IF:-}${RULE_IN_IF:-}${RULE_EXTRA_REMOTES:-}${RULE_BALANCE:-}" in
-            *$'\n'*|*$'\r'*) exit 1 ;;
+            *$'\n'*|*$'\r'*|*[[:cntrl:]]*) exit 1 ;;
         esac
         local tmpf
         tmpf="$(mktemp "${REALM_CONF_D}/.rule-${id}.XXXXXX")" || exit 1
@@ -397,6 +401,8 @@ realm_render_rule() {
 }
 
 realm_rebuild_all() {
+    local best_effort=0
+    [ "${1:-}" = "--best-effort" ] && best_effort=1
     realm_write_base_config
     local f id rc=0
     while IFS= read -r f; do
@@ -421,12 +427,8 @@ realm_rebuild_all() {
         id="${id#rule-}"
         [ -f "${REALM_RULE_DIR}/${id}.env" ] || rm -f "$t"
     done
-    if [ "$rc" -ne 0 ]; then
-        return 1
-    fi
-    # 合并为单个 /etc/adam-realm/config.toml：zhboner/realm 目录模式要求每个 .toml 都含 endpoints 字段，
-    # 单独的 00-base.toml 会触发 missing field `endpoints` 崩溃；合并单文件同时避免目录读取顺序不确定。
-    # 注意：00-base.toml 末尾是 [network] 表，无启用规则时必须在表头之前（文件顶部）写根级 endpoints = []。
+    # 合并所有有效规则为单个 /etc/adam-realm/config.toml（即便存在个别坏规则也先生成有效配置，
+    # 防止单条坏规则阻塞所有正常规则；严格模式下最终仍返回 1；H17）
     local tmpcfg ep_cnt=0
     for t in "${REALM_CONF_D}"/rule-*.toml; do
         [ -f "$t" ] && ep_cnt=$((ep_cnt + 1))
@@ -461,17 +463,27 @@ assert isinstance(d.get("endpoints"), list), "missing endpoints"' "$tmpcfg" 2>/d
     chmod 640 "$tmpcfg"
     mv -f "$tmpcfg" "$REALM_CONFIG_FILE"
     realm_fix_perms
+    if [ "$rc" -ne 0 ] && [ "$best_effort" != "1" ]; then
+        return 1
+    fi
+    return 0
 }
 
 # 有启用规则时 enable+启动；无规则时 disable+停止；是否 enable 由此处决定
 realm_reload_service() {
+    local best_effort_arg=""
+    [ "${1:-}" = "--best-effort" ] && best_effort_arg="--best-effort"
     if ! realm_installed && [ ! -d "$REALM_DIR" ]; then
         info "$(L 'Realm 未安装，规则配置已保存，安装后生效')"
         return 0
     fi
-    realm_rebuild_all || return 1
+    if [ -n "$best_effort_arg" ]; then
+        realm_rebuild_all "$best_effort_arg" || return 1
+    else
+        realm_rebuild_all || return 1
+    fi
     if [ "$(realm_enabled_count)" -eq 0 ]; then
-        systemctl disable --now adam-realm 2>/dev/null || true
+        if _systemd_available; then systemctl disable --now adam-realm 2>/dev/null || true; fi
         info "$(L '当前没有已启用的转发规则，adam-realm 已停止')"
         return 0
     fi
@@ -479,11 +491,16 @@ realm_reload_service() {
         info "$(L 'Realm 未安装，规则配置已保存，安装后生效')"
         return 0
     fi
+    if ! _systemd_available; then
+        warn "$(L '未检测到 systemd 运行环境，已更新 Realm 配置但跳过启动服务')"
+        return 0
+    fi
     # 旧版服务文件若仍指向目录 -c conf.d，自动迁移为单文件 -c config.toml
     if [ ! -f "$REALM_SERVICE" ] || grep -q -- "-c ${REALM_CONF_D}" "$REALM_SERVICE" 2>/dev/null; then
         realm_write_service
     fi
     realm_fix_perms
+    systemctl reset-failed adam-realm 2>/dev/null || true
     systemctl enable adam-realm >/dev/null 2>&1 || true
     if svc_restart_wait adam-realm 2 20 && realm_wait_healthy; then
         return 0
@@ -495,6 +512,7 @@ realm_reload_service() {
         cp -p "$REALM_SERVICE" "$_svc_bak" 2>/dev/null || true
         sed -i '/^User=/d; /^Group=/d' "$REALM_SERVICE" || { [ -f "$_svc_bak" ] && mv -f "$_svc_bak" "$REALM_SERVICE"; warn "$(L '改写服务文件失败')"; return 1; }
         systemctl daemon-reload || true
+        systemctl reset-failed adam-realm 2>/dev/null || true
         touch "${REALM_DIR}/run-as-root" 2>/dev/null || true
         realm_fix_perms
         if svc_restart_wait adam-realm 2 20 && realm_wait_healthy; then
@@ -516,7 +534,7 @@ _realm_repair_core() {
     realm_installed || return 1
     realm_write_base_config
     realm_write_service
-    realm_rebuild_all || return 1
+    realm_rebuild_all --best-effort || return 1
     realm_fix_perms
     if ufw_active; then
         while IFS= read -r spec; do
@@ -524,9 +542,9 @@ _realm_repair_core() {
         done < <(realm_ports)
     fi
     reserved_ports_sync || true
-    systemctl reset-failed adam-realm 2>/dev/null || true
+    if _systemd_available; then systemctl reset-failed adam-realm 2>/dev/null || true; fi
     if [ "$(realm_enabled_count)" -gt 0 ]; then
-        realm_reload_service || return 1
+        realm_reload_service --best-effort || return 1
     else
         [ "$quiet" = "quiet" ] || info "$(L '当前无已启用的 Realm 规则，已完成权限与配置修复')"
     fi
@@ -553,6 +571,7 @@ realm_repair() {
 realm_install() {
     step "$(L '安装 / 更新 Realm')"
     divider
+    maint_lock_manual || return 1
     preflight_install_check "Realm" "$REALM_BIN" "$REALM_DIR" || return 1
     apt_install curl tar ca-certificates python3 iproute2 || true
     local _t
@@ -570,8 +589,9 @@ realm_install() {
         if ! confirm "$(L '已是最新版本，仍要重新安装？')" n; then return 0; fi
     fi
 
+    _ADAM_AUTO_RETRY_COUNT=0
     while ! realm_fetch_binary "$tag"; do
-        confirm "$(L '下载失败，是否立即重试？')" y || error "$(L 'Realm 下载或校验失败')"
+        confirm "$(L '下载失败，是否立即重试？')" y retry || error "$(L 'Realm 下载或校验失败')"
     done
     install -d -m 750 "$REALM_DIR" "$REALM_CONF_D" || error "$(L '创建 Realm 配置目录失败')"
     install -d -m 700 "$REALM_RULE_DIR" || error "$(L '创建 Realm 配置目录失败')"
@@ -587,7 +607,7 @@ realm_install() {
                 warn "$(L '新版本启动失败，自动回滚到旧二进制...')"
                 install -m 755 "$REALM_BIN_BACKUP" "$REALM_BIN"
                 [ -n "$cur" ] && echo "$cur" > "$REALM_VERSION_FILE"
-                systemctl restart adam-realm 2>/dev/null || true
+                if _systemd_available; then systemctl restart adam-realm 2>/dev/null || true; fi
             else
                 warn "$(L '首次安装启动失败，已删除新二进制')"
                 rm -f "$REALM_BIN"
@@ -613,7 +633,7 @@ realm_next_id() {
     done
 }
 
-# 构建 ws/tls/wss 隧道字符串（参考 xwPF 中转端/落地端配对；WS/WSS 默认采用 CSPRNG 拟真路径）
+# 构建 ws/tls/wss 隧道字符串（参考 xwPF 中转端/落地端配对；参数非法时拒绝静默降级为明文透传；H17）
 realm_prompt_transport() {
     local role_label="$1" is_server="$2" choice="" host="" path="" sni="" crt="" key="" def_path=""
     REALM_TRANS_RESULT=""
@@ -630,15 +650,15 @@ realm_prompt_transport() {
             read -rp "    $(L '伪装 Host（如 cdn.example.com）: ')" host || { [ -n "$host" ] || return 1; }
             read -rp "    $(L 'WS Path（回车默认随机路径 ')${def_path}$(L '；对端须填写一致）: ')" path || { [ -n "$path" ] || return 1; }
             path="${path:-$def_path}"; [[ "$path" == /* ]] || path="/${path}"
-            is_safe_host "$host" || { warn "$(L 'Host 不合法，回退标准透传')"; return 0; }
-            realm_has_toml_special "$path" && { warn "$(L '路径含非法字符（\" 或 \），回退标准透传')"; return 0; }
-            case "$path" in *';'*|*'='*) warn "$(L '路径含 ; 或 =，回退标准透传')"; return 0 ;; esac
+            if ! is_safe_host "$host"; then warn "$(L 'Host 格式不合法，已中止以避免明文降级')"; return 1; fi
+            if realm_has_toml_special "$path"; then warn "$(L '路径含非法字符，已中止以避免明文降级')"; return 1; fi
+            case "$path" in *';'*|*'='*) warn "$(L '路径含 ; 或 =，已中止以避免明文降级')"; return 1 ;; esac
             REALM_TRANS_RESULT="ws;host=${host};path=${path}"
             info "$(L '双端配对参数（请在另一端填写相同 Host 与 Path）：')Host=${host}  Path=${path}"
             ;;
         3)
             read -rp "    $(L 'TLS SNI / 域名（如 example.com）: ')" sni || { [ -n "$sni" ] || return 1; }
-            is_safe_host "$sni" || { warn "$(L '域名不合法，回退标准透传')"; return 0; }
+            if ! is_safe_host "$sni"; then warn "$(L '域名格式不合法，已中止以避免明文降级')"; return 1; fi
             if [ "$is_server" = "1" ]; then
                 read -rp "    $(L '证书文件路径（回车使用 Realm 内置自签）: ')" crt || { [ -n "$crt" ] || return 1; }
                 if [ -n "$crt" ]; then
@@ -669,9 +689,9 @@ realm_prompt_transport() {
             read -rp "    $(L '伪装域名 Host/SNI（如 cdn.example.com）: ')" host || { [ -n "$host" ] || return 1; }
             read -rp "    $(L 'WS Path（回车默认随机路径 ')${def_path}$(L '；对端须填写一致）: ')" path || { [ -n "$path" ] || return 1; }
             path="${path:-$def_path}"; [[ "$path" == /* ]] || path="/${path}"
-            is_safe_host "$host" || { warn "$(L '域名不合法，回退标准透传')"; return 0; }
-            realm_has_toml_special "$path" && { warn "$(L '路径含非法字符（\" 或 \），回退标准透传')"; return 0; }
-            case "$path" in *';'*|*'='*) warn "$(L '路径含 ; 或 =，回退标准透传')"; return 0 ;; esac
+            if ! is_safe_host "$host"; then warn "$(L '域名格式不合法，已中止以避免明文降级')"; return 1; fi
+            if realm_has_toml_special "$path"; then warn "$(L '路径含非法字符，已中止以避免明文降级')"; return 1; fi
+            case "$path" in *';'*|*'='*) warn "$(L '路径含 ; 或 =，已中止以避免明文降级')"; return 1 ;; esac
             if [ "$is_server" = "1" ]; then
                 read -rp "    $(L '证书文件路径（回车使用 Realm 内置自签）: ')" crt || { [ -n "$crt" ] || return 1; }
                 if [ -n "$crt" ]; then
@@ -698,6 +718,7 @@ realm_prompt_transport() {
             fi
             info "$(L '双端配对参数（请在另一端填写相同 Host 与 Path）：')Host=${host}  Path=${path}"
             ;;
+        *) warn "$(L '无效选择')"; return 1 ;;
     esac
     return 0
 }
@@ -1071,32 +1092,79 @@ realm_export_rules() {
 
 realm_import_rules() {
     realm_installed || { warn "$(L '尚未安装 Realm，请先安装')"; return 1; }
-    local fpath members old_ports bakdir m
+    local fpath old_ports bakdir
     read -rp "$(L '输入导出的 .tgz 备份文件路径: ')" fpath || { [ -n "$fpath" ] || return 1; }
-    [ -f "$fpath" ] || error "$(L '找不到文件: ')${fpath}"
-    tar -tzf "$fpath" >/dev/null 2>&1 || error "$(L '压缩包损坏或格式无效')"
-    members="$(tar -tzf "$fpath" 2>/dev/null || true)"
-    [ -n "$members" ] || error "$(L '备份为空或格式无效')"
-    local _tv_list=""
-    _tv_list="$(tar -tvzf "$fpath" 2>/dev/null || true)"
-    if grep -qE '^[lhbcsp]' <<< "$_tv_list"; then
-        error "$(L '备份文件包含符号链接或特殊设备文件，已拒绝导入')"
+    [ -f "$fpath" ] && [ ! -L "$fpath" ] || error "$(L '找不到文件: ')${fpath}"
+    # 使用 Python tarfile 严格校验归档（拦截符号链接/硬链接/设备/SUID/SGID/路径穿越/双斜杠；C1/C2/H17）
+    if command -v python3 >/dev/null 2>&1; then
+        local _val_err=""
+        _val_err="$(python3 - "$fpath" << 'PYEOF' 2>&1
+import os, re, sys, tarfile
+
+archive = sys.argv[1]
+try:
+    tf = tarfile.open(archive, "r:gz")
+except Exception as e:
+    print(f"invalid tar.gz: {e}")
+    sys.exit(1)
+
+members = tf.getmembers()
+if not members:
+    print("empty archive")
+    sys.exit(1)
+
+for m in members:
+    raw = m.name
+    if any(ord(c) < 32 or ord(c) == 127 for c in raw):
+        print(f"control character in member name: {raw!r}")
+        sys.exit(1)
+    if raw.startswith("/") or "//" in raw or "\\\\" in raw or "\\" in raw:
+        print(f"unsafe path: {raw}")
+        sys.exit(1)
+    norm = raw.rstrip("/")
+    parts = norm.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        print(f"unsafe path component: {raw}")
+        sys.exit(1)
+    if not (norm == "etc/adam-realm" or norm.startswith("etc/adam-realm/")):
+        print(f"disallowed path outside etc/adam-realm: {raw}")
+        sys.exit(1)
+    if m.issym() or m.islnk() or m.isdev() or m.isfifo():
+        print(f"disallowed link/special file: {raw}")
+        sys.exit(1)
+    if not (m.isdir() or m.isreg()):
+        print(f"unsupported file type: {raw}")
+        sys.exit(1)
+    if (m.mode & 0o7000) != 0:
+        print(f"disallowed special permission bits (SUID/SGID/sticky): {raw}")
+        sys.exit(1)
+tf.close()
+PYEOF
+        )" || error "$(L '备份归档未通过安全校验，已拒绝导入: ')${_val_err}"
+    else
+        tar -tzf "$fpath" >/dev/null 2>&1 || error "$(L '压缩包损坏或格式无效')"
+        local members _tv_list m
+        members="$(tar -tzf "$fpath" 2>/dev/null || true)"
+        [ -n "$members" ] || error "$(L '备份为空或格式无效')"
+        _tv_list="$(tar -tvzf "$fpath" 2>/dev/null || true)"
+        if grep -qE '^[lhbcsp]' <<< "$_tv_list" || grep -qE '^.[rwx-]{2}[sStT]|^.[rwx-]{5}[sStT]|^.[rwx-]{8}[sStT]' <<< "$_tv_list"; then
+            error "$(L '备份文件包含符号链接、特殊设备或 SUID/SGID 权限，已拒绝导入')"
+        fi
+        while IFS= read -r m; do
+            case "$m" in
+                /*|*".."*|*"//"*|*"/./"*|./*) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
+                etc/adam-realm|etc/adam-realm/*) : ;;
+                *) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
+            esac
+        done < <(printf '%s\n' "$members")
     fi
-    # 成员校验：只允许 etc/adam-realm/**，.. 穿越即拒（与 do_restore 同款）
-    while IFS= read -r m; do
-        case "$m" in
-            *".."*) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
-            etc/adam-realm|etc/adam-realm/*) : ;;
-            *) error "$(L '备份文件包含非法路径，已中止'): $m" ;;
-        esac
-    done < <(printf '%s\n' "$members")
     old_ports="$(realm_ports 2>/dev/null | tr '\n' ' ' || true)"
-    confirm "$(L '导入将覆盖 /etc/adam-realm 现有规则并重启服务，确认？')" n || return 0
+    confirm "$(L '导入将覆盖 /etc/adam-realm 现有规则并重启服务，确认？')" n dangerous || return 0
     # 先备份现有配置：导入是"替换"而非"合并"，失败时可恢复
-    bakdir="$(mktemp -d /tmp/adam-realm-import.XXXXXX)" || error "$(L '创建临时文件失败')"
+    bakdir="$(umask 077; mktemp -d /tmp/adam-realm-import.XXXXXX)" || error "$(L '创建临时文件失败')"
     [ -d "$REALM_DIR" ] && cp -a "$REALM_DIR" "$bakdir/realm"
     rm -rf "${REALM_RULE_DIR}" "${REALM_CONF_D}"/rule-*.toml
-    if ! tar -xzf "$fpath" --no-same-owner -C /; then
+    if ! tar -xzf "$fpath" --no-same-owner --no-same-permissions -C /; then
         warn "$(L '解包失败，已恢复原配置')"
         rm -rf "$REALM_DIR"
         [ -d "$bakdir/realm" ] && cp -a "$bakdir/realm" "$REALM_DIR"
@@ -1138,10 +1206,10 @@ realm_import_rules() {
 realm_uninstall_do() {
     local old_specs
     old_specs="$(realm_ports 2>/dev/null | tr '\n' ' ' || true)"
-    systemctl disable --now adam-realm 2>/dev/null || true
+    if _systemd_available; then systemctl disable --now adam-realm 2>/dev/null || true; fi
     rm -f "$REALM_SERVICE" "$REALM_BIN" "$REALM_BIN_BACKUP"
-    systemctl daemon-reload || true
-    if confirm "$(L '同时删除规则配置目录') ${REALM_DIR}$(L '？')" n; then
+    if _systemd_available; then systemctl daemon-reload || true; fi
+    if confirm "$(L '同时删除规则配置目录') ${REALM_DIR}$(L '？')" n dangerous; then
         rm -rf "$REALM_DIR"
         userdel adam-realm >/dev/null 2>&1 || true
     else
@@ -1163,7 +1231,7 @@ realm_uninstall_do() {
 realm_uninstall() {
     step "$(L '卸载 Realm')"
     divider
-    confirm "$(L '确认卸载 Realm（含服务与二进制）？')" n || return 0
+    confirm "$(L '确认卸载 Realm（含服务与二进制）？')" n dangerous || return 0
     realm_uninstall_do
 }
 
@@ -1372,7 +1440,7 @@ RULEEOF
     success "$(L '批量添加完成：成功 ')${ok_cnt}$(L '，跳过 ')${skip_cnt}"
 }
 
-# 编辑已有转发规则（回车保持原值，失败自动恢复原配置）
+# 编辑已有转发规则（回车保持原值，输入 - 清空可选字段，失败自动恢复原配置；H17）
 realm_edit_rule() {
     realm_pick_rule_file || return 0
     local f="$PICKED_RULE_FILE" bak ans
@@ -1450,10 +1518,10 @@ realm_edit_rule() {
     fi
 
     if confirm "$(L '配置多目标负载均衡（extra_remotes）？')" n; then
-        read -rp "$(L '  额外目标列表（逗号分隔，格式 host:port,host2:port）: ') [${extra_remotes:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
-        if [ -z "$ans" ]; then
+        read -rp "$(L '  额外目标列表（逗号分隔，回车保持，输入 - 清空）: ') [${extra_remotes:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
+        if [ "$ans" = "-" ] || [ "$ans" = "none" ]; then
             extra_remotes=""; balance=""
-        else
+        elif [ -n "$ans" ]; then
             local _clean="" _item _ih _ip _cnt=1
             local -a _eitems=()
             IFS=',' read -r -a _eitems <<< "$ans"
@@ -1511,22 +1579,26 @@ realm_edit_rule() {
         fi
     elif [ "$proto" = "udp" ]; then
         ltrans=""; rtrans=""
+        send_proxy=0; accept_proxy=0; send_mptcp=0; accept_mptcp=0
     fi
 
     if confirm "$(L '配置高级选项（指定出口 IP/网卡、Proxy Protocol、MPTCP）？')" n; then
-        read -rp "$(L '  出站源 IP through（回车默认自动）: ') [${through:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
+        read -rp "$(L '  出站源 IP through（回车保持，输入 - 清空）: ') [${through:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
         ans="${ans#[}"; ans="${ans%]}"
-        if [ -z "$ans" ]; then through=""
-        elif is_ip "$ans" 0; then through="$ans"
-        else warn "$(L '非合法 IP，已忽略')"; fi
-        read -rp "$(L '  出站网卡 interface（如 eth1，回车默认自动）: ') [${out_if:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
-        if [ -z "$ans" ]; then out_if=""
-        elif [[ "$ans" =~ ^[A-Za-z0-9_.-]+$ ]]; then out_if="$ans"
-        else warn "$(L '网卡名格式不合法，已忽略')"; fi
-        read -rp "$(L '  入站网卡 listen_interface（如 eth0，回车默认自动）: ') [${in_if:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
-        if [ -z "$ans" ]; then in_if=""
-        elif [[ "$ans" =~ ^[A-Za-z0-9_.-]+$ ]]; then in_if="$ans"
-        else warn "$(L '网卡名格式不合法，已忽略')"; fi
+        if [ "$ans" = "-" ] || [ "$ans" = "none" ]; then through=""
+        elif [ -n "$ans" ]; then
+            if is_ip "$ans" 0; then through="$ans"; else warn "$(L '非合法 IP，已忽略')"; fi
+        fi
+        read -rp "$(L '  出站网卡 interface（回车保持，输入 - 清空）: ') [${out_if:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
+        if [ "$ans" = "-" ] || [ "$ans" = "none" ]; then out_if=""
+        elif [ -n "$ans" ]; then
+            if [[ "$ans" =~ ^[A-Za-z0-9_.-]+$ ]]; then out_if="$ans"; else warn "$(L '网卡名格式不合法，已忽略')"; fi
+        fi
+        read -rp "$(L '  入站网卡 listen_interface（回车保持，输入 - 清空）: ') [${in_if:-$(L '无')}]: " ans || { [ -n "$ans" ] || return 1; }
+        if [ "$ans" = "-" ] || [ "$ans" = "none" ]; then in_if=""
+        elif [ -n "$ans" ]; then
+            if [[ "$ans" =~ ^[A-Za-z0-9_.-]+$ ]]; then in_if="$ans"; else warn "$(L '网卡名格式不合法，已忽略')"; fi
+        fi
         if [ "$proto" != "udp" ]; then
             confirm "$(L '  向目标发送 Proxy Protocol v2（send_proxy）？')" "$([ "$send_proxy" = "1" ] && echo y || echo n)" && send_proxy=1 || send_proxy=0
             confirm "$(L '  接收来源 Proxy Protocol（accept_proxy）？')" "$([ "$accept_proxy" = "1" ] && echo y || echo n)" && accept_proxy=1 || accept_proxy=0

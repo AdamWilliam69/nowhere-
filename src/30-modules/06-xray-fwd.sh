@@ -42,10 +42,12 @@ xray_fwd_enabled_count() {
 # 读取转发规则元数据到 FWD_* 变量（调用方应在子 shell 或 local 环境里用）
 xray_fwd_load() {
     FWD_ID=""; FWD_ENABLED=""; FWD_REMARK=""; FWD_PROTO=""; FWD_LIP=""; FWD_LPORT=""; FWD_RHOST=""; FWD_RPORT=""; FWD_FOLLOW="0"
-    [ -f "${XRAY_FWD_DIR}/$1.env" ] || return 1
+    [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+    [ -f "${XRAY_FWD_DIR}/$1.env" ] && [ ! -L "${XRAY_FWD_DIR}/$1.env" ] || return 1
     env_file_safe "${XRAY_FWD_DIR}/$1.env" || return 1
     # shellcheck disable=SC1090
     source "${XRAY_FWD_DIR}/$1.env" 2>/dev/null || return 1
+    [[ "${FWD_ID:-}" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
     return 0
 }
 
@@ -101,11 +103,12 @@ xray_fwd_next_id() {
     done
 }
 
-# 单条已启用规则的 inbound JSON（未启用/非法时不输出）
+# 单条已启用规则的 inbound JSON（未启用/非法时不输出；严格校验 FWD_ID 防 JSON 注入；H17）
 xray_fwd_rule_json() {
     local f="$1" id enabled lip lport proto rhost rport follow network fr
     env_file_safe "$f" || return 0
     id="$(xray_fwd_env_get "$f" FWD_ID)"
+    [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || return 0
     enabled="$(xray_fwd_env_get "$f" FWD_ENABLED)"
     [ "$enabled" = "1" ] || return 0
     lip="$(xray_fwd_env_get "$f" FWD_LIP)"
@@ -187,6 +190,7 @@ xray_fwd_add() {
 
     local id remark proto lip lport rhost rport follow=0 proto_c def_lip occ
     read -rp "$(L '规则备注（可选）: ')" remark || { [ -n "$remark" ] || return 1; }
+    remark="$(printf '%s' "$remark" | tr -d '\r\n')"
 
     echo "$(L '转发协议：')"
     echo "  1) $(L 'TCP + UDP 双栈（默认）')"
@@ -305,7 +309,7 @@ xray_fwd_pick() {
     xray_fwd_list
     echo ""
     read -rp "$(L '输入规则序号（回车取消）: ')" choice || { [ -n "$choice" ] || return 1; }
-    [[ -n "$choice" && "$choice" =~ ^[0-9]+$ ]] || return 1
+    [[ -n "$choice" && "$choice" =~ ^[0-9]+$ ]] && [ "${#choice}" -le 5 ] || return 1
     choice=$((10#$choice))
     [ "$choice" -ge 1 ] && [ "$choice" -le "${#files[@]}" ] || { warn "$(L '序号无效')"; return 1; }
     PICKED_FWD_FILE="${files[$((choice - 1))]}"
@@ -347,13 +351,14 @@ xray_fwd_toggle() {
 xray_fwd_delete() {
     xray_fwd_pick || return 0
     local f="$PICKED_FWD_FILE" bak="${PICKED_FWD_FILE}.bak" old_port old_proto fid flip frhost frport
+    env_file_safe "$f" || { warn "$(L '规则文件内容非法，已跳过：')${f}"; return 1; }
     fid="$(grep -m1 '^FWD_ID=' "$f" | cut -d'"' -f2 || true)"
     flip="$(grep -m1 '^FWD_LIP=' "$f" | cut -d'"' -f2 || true)"
     old_port="$(grep -m1 '^FWD_LPORT=' "$f" | cut -d'"' -f2 || true)"
     old_proto="$(grep -m1 '^FWD_PROTO=' "$f" | cut -d'"' -f2 || true)"
     frhost="$(grep -m1 '^FWD_RHOST=' "$f" | cut -d'"' -f2 || true)"
     frport="$(grep -m1 '^FWD_RPORT=' "$f" | cut -d'"' -f2 || true)"
-    confirm "$(L '确认删除规则 [')${fid}] ${flip}:${old_port} -> ${frhost}:${frport}$(L ']？')" n || return 0
+    confirm "$(L '确认删除规则 [')${fid}] ${flip}:${old_port} -> ${frhost}:${frport}$(L ']？')" n dangerous || return 0
     mv -f "$f" "$bak" || return 1
     if ! xray_fwd_rebuild --no-rollback-reload; then
         mv -f "$bak" "$f"
@@ -442,7 +447,7 @@ xray_fwd_cli() {
         delete)    xray_fwd_delete ;;
         test)      xray_fwd_test ;;
         restart)   xray_fwd_rebuild && success "$(L 'Xray 转发已重启')" ;;
-        status)    systemctl status adam-xray --no-pager || true ;;
+        status)    if _systemd_available; then systemctl status adam-xray --no-pager || true; else info "$(L '非 systemd 环境')"; fi ;;
         *) error "$(L '未知的 xray fwd 子命令:') ${sub}$(L '（可用: add / list / toggle / delete / test / restart / status）')" ;;
     esac
 }

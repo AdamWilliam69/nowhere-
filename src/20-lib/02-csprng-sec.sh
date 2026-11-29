@@ -52,18 +52,19 @@ csprng_hex() {
 
 # csprng_base64 NBYTES：输出 NBYTES 字节 CSPRNG 的标准 Base64（无换行）
 csprng_base64() {
-    local n="${1:-32}" out=""
+    local n="${1:-32}" out="" exp_len
     [[ "$n" =~ ^[1-9][0-9]*$ ]] || return 1
+    exp_len=$(( ((n + 2) / 3) * 4 ))
     if command -v openssl >/dev/null 2>&1; then
         out="$(openssl rand -base64 "$n" 2>/dev/null | tr -d ' \r\n' || true)"
     fi
-    if [ -z "$out" ] && command -v python3 >/dev/null 2>&1; then
+    if [ "${#out}" -ne "$exp_len" ] && command -v python3 >/dev/null 2>&1; then
         out="$(python3 -c 'import base64,os,sys; print(base64.b64encode(os.urandom(int(sys.argv[1]))).decode())' "$n" 2>/dev/null | tr -d ' \r\n' || true)"
     fi
-    if [ -z "$out" ] && [ -r /dev/urandom ]; then
-        out="$(dd if=/dev/urandom bs="$n" count=1 status=none 2>/dev/null | base64 2>/dev/null | tr -d ' \r\n' || true)"
+    if [ "${#out}" -ne "$exp_len" ] && [ -r /dev/urandom ]; then
+        out="$(dd if=/dev/urandom bs="$n" count=1 iflag=fullblock status=none 2>/dev/null | base64 2>/dev/null | tr -d ' \r\n' || true)"
     fi
-    [ -n "$out" ] || return 1
+    [[ "$out" =~ ^[A-Za-z0-9+/]+=*$ ]] && [ "${#out}" -eq "$exp_len" ] || return 1
     printf '%s' "$out"
 }
 
@@ -209,7 +210,7 @@ github_latest_tag() {
 }
 
 # github_asset_sha256 REPO TAG ASSET：提取 GitHub Release 官方资产 SHA256（64 位小写 hex）
-# 1) GitHub API releases/tags（Python 优先，无 Python 用纯 awk 状态机解析，兼容嵌套 uploader 与旧版 mawk）
+# 1) GitHub API releases/tags（Python 优先，无 Python 用纯 awk 状态机解析，兼容嵌套 uploader、mawk 与 BusyBox awk）
 # 2) API 被限流时自动回退抓取 github.com/.../releases/expanded_assets/<tag> 页面
 github_asset_sha256() {
     local repo="$1" tag="$2" asset="$3" json="" html="" digest=""
@@ -227,9 +228,9 @@ for a in data.get("assets", []):
         break' 2>/dev/null || true)"
     fi
     if [ -z "$digest" ] && [ -n "$json" ]; then
-        # 纯 awk 兜底：兼容多行、压缩 JSON 及资产内的嵌套 uploader 对象，不使用 {64} 以兼容旧版 mawk
+        # 纯 awk 兜底：单字符 RS="{" 兼容 POSIX / BusyBox / mawk / gawk
         digest="$(printf '%s\n' "$json" | awk -v want="$asset" '
-            BEGIN { RS="\\{"; FS="\""; cur_nm="" }
+            BEGIN { RS="{"; FS="\""; cur_nm="" }
             {
                 dg=""
                 for (i = 2; i <= NF; i += 2) {
@@ -265,13 +266,24 @@ for a in data.get("assets", []):
     return 1
 }
 
-# preflight_install_check COMP_NAME BIN_PATH CONF_DIR：安装前架构、磁盘空间与目标路径预检
+# preflight_install_check COMP_NAME BIN_PATH CONF_DIR：安装前架构、磁盘空间（二进制与配置双分区）与目标路径预检
 preflight_install_check() {
-    local comp="$1" binp="$2" confd="$3" arch avail_mb check_dir
+    local comp="$1" binp="$2" confd="$3" arch avail_mb check_dir conf_parent conf_mb
     arch="$(uname -m)"
     check_dir="$(dirname "$binp")"
     [ -d "$check_dir" ] || check_dir="/"
     avail_mb="$(df -Pm "$check_dir" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+    conf_parent="$confd"
+    while [ ! -d "$conf_parent" ] && [ "$conf_parent" != "/" ]; do
+        conf_parent="$(dirname "$conf_parent")"
+    done
+    [ -d "$conf_parent" ] || conf_parent="/"
+    conf_mb="$(df -Pm "$conf_parent" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+    if [[ "$avail_mb" =~ ^[0-9]+$ && "$conf_mb" =~ ^[0-9]+$ ]] && [ "$conf_mb" -lt "$avail_mb" ]; then
+        avail_mb="$conf_mb"
+    elif [[ ! "$avail_mb" =~ ^[0-9]+$ && "$conf_mb" =~ ^[0-9]+$ ]]; then
+        avail_mb="$conf_mb"
+    fi
     info "$(L '安装预检：')${comp}  |  $(L '架构:') ${arch}  |  $(L '二进制:') ${binp}  |  $(L '配置目录:') ${confd}"
     if [[ "$avail_mb" =~ ^[0-9]+$ ]]; then
         if [ "$avail_mb" -lt 30 ]; then
@@ -287,18 +299,19 @@ preflight_install_check() {
     return 0
 }
 
-# env_file_safe FILE：source 前校验 .env 文件安全（拒绝符号链接、非法键名、未转义 $ / ` / " 等可执行内容）
-env_file_safe() {
-    local f="$1" line key val rest n=0
+# _env_file_safe_re FILE KEY_REGEX：通用安全 .env 校验（拒绝符号链接、非法键名、未转义 $ / ` / " 等可执行内容）
+_env_file_safe_re() {
+    local f="$1" key_re="$2" line key val rest n=0
     [ -f "$f" ] && [ ! -L "$f" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
         case "$line" in
             ""|"#"*) continue ;;
             *=*) key="${line%%=*}"; rest="${line#*=}" ;;
             *) return 1 ;;
         esac
         n=$((n + 1))
-        [[ "$key" =~ ^(RULE|FWD|SITE|N|CF|NOWHERE|EGRESS|NOTIFY)_[A-Z0-9_]+$ ]] || return 1
+        [[ "$key" =~ $key_re ]] || return 1
         case "$rest" in
             \"*\") val="${rest:1:${#rest}-2}" ;;
             *) return 1 ;;
@@ -313,6 +326,16 @@ env_file_safe() {
     return 0
 }
 
+# env_file_safe FILE：source 前校验模块 .env 文件安全
+env_file_safe() {
+    _env_file_safe_re "$1" '^(RULE|FWD|SITE|N|CF|NOWHERE|EGRESS|NOTIFY)_[A-Z0-9_]+$'
+}
+
+# nowhere_env_safe FILE：source 前校验 nowhere.env / egress.env / .install-draft.env 安全
+nowhere_env_safe() {
+    _env_file_safe_re "$1" '^((NOWHERE|EGRESS)_[A-Z0-9_]+|[A-Z][A-Z0-9_]*_VALUE|TLS_MODE|CERT_METHOD|DOMAIN|PUBLIC_HOST|EMAIL|DNS_API|PORT_MODE|PORT|TCP_PORT|UDP_PORT|NET|TCP_FAMILY|UDP_FAMILY|LISTEN_HOST|SHARED_KEY|MORPH|MORPH_GRADE|MORPH_CIPHER|MORPH_TCP_PRELUDE|MORPH_UDP_PRELUDE|HANDSHAKE_TIMEOUT|OUT_TYPE|SOCKS|DIAL_MODE|DIAL|DIAL4|DIAL6|RATE|ETAR|GENERATE_VECTOR|VECTOR_CARRIER|VECTOR_SOCKS|GENERATE_EGRESS|EGRESS_CARRIER|EGRESS_DIAL_MODE|EGRESS_DIAL|EGRESS_DIAL4|EGRESS_DIAL6)$'
+}
+
 # _json_escape STR：将字符串转义为合法 JSON 字符串内容（不含首尾双引号）
 _json_escape() {
     local s="${1:-}"
@@ -324,6 +347,10 @@ _json_escape() {
     s="${s//$'\n'/\\n}"
     s="${s//$'\r'/\\r}"
     s="${s//$'\t'/\\t}"
+    s="${s//$'\b'/\\b}"
+    s="${s//$'\f'/\\f}"
+    # 剔除剩余 ASCII 控制字符（0x00-0x1f），防止产生非法 JSON
+    s="$(printf '%s' "$s" | tr -d '\000-\037')"
     printf '%s' "$s"
 }
 
@@ -356,12 +383,14 @@ fix_ntp_sync() {
     if command -v timedatectl >/dev/null 2>&1; then
         timedatectl set-ntp true >/dev/null 2>&1 || true
     fi
-    if systemctl list-unit-files systemd-timesyncd.service 2>/dev/null | awk '/^systemd-timesyncd\.service/{f=1} END{exit !f}'; then
-        systemctl enable --now systemd-timesyncd >/dev/null 2>&1 || true
-    elif systemctl list-unit-files chrony.service 2>/dev/null | awk '/^chrony\.service/{f=1} END{exit !f}'; then
-        systemctl enable --now chrony >/dev/null 2>&1 || true
-    elif systemctl list-unit-files chronyd.service 2>/dev/null | awk '/^chronyd\.service/{f=1} END{exit !f}'; then
-        systemctl enable --now chronyd >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        if systemctl list-unit-files systemd-timesyncd.service 2>/dev/null | awk '/^systemd-timesyncd\.service/{f=1} END{exit !f}'; then
+            systemctl enable --now systemd-timesyncd >/dev/null 2>&1 || true
+        elif systemctl list-unit-files chrony.service 2>/dev/null | awk '/^chrony\.service/{f=1} END{exit !f}'; then
+            systemctl enable --now chrony >/dev/null 2>&1 || true
+        elif systemctl list-unit-files chronyd.service 2>/dev/null | awk '/^chronyd\.service/{f=1} END{exit !f}'; then
+            systemctl enable --now chronyd >/dev/null 2>&1 || true
+        fi
     fi
     return 0
 }
@@ -385,9 +414,9 @@ notify_save() {
     state_save "$NOTIFY_ENV" "$MAINT_DIR" 755 NOTIFY_ENABLED NOTIFY_TYPE NOTIFY_TG_TOKEN NOTIFY_TG_CHAT_ID NOTIFY_BARK_URL NOTIFY_WEBHOOK_URL
 }
 
-# notify_send TITLE BODY [force]：发送运维告警（走 secure_curl HTTPS TLS>=1.2，不暴露密钥到命令行）
+# notify_send TITLE BODY [force]：发送运维告警（走 secure_curl HTTPS TLS>=1.2，不暴露密钥到命令行，拒绝反斜杠注入并记录投递失败）
 notify_send() {
-    local title="$1" body="$2" force="${3:-}" host full_msg payload url_clean
+    local title="$1" body="$2" force="${3:-}" host full_msg payload url_clean rc=0
     notify_load
     if [ "$force" != "force" ] && [ "$NOTIFY_ENABLED" != "1" ]; then return 0; fi
     host="$(hostname -s 2>/dev/null || echo 'vps')"
@@ -400,31 +429,37 @@ notify_send() {
             secure_curl -fsS --max-time 10 -H 'Content-Type: application/json' \
                 -d "$payload" \
                 -K <(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$NOTIFY_TG_TOKEN") \
-                >/dev/null 2>&1 || return 1
+                >/dev/null 2>&1 || rc=$?
             ;;
         bark)
             [[ "$NOTIFY_BARK_URL" == https://* ]] || return 1
-            [[ "$NOTIFY_BARK_URL" != *'"'* && "$NOTIFY_BARK_URL" != *$'\n'* && "$NOTIFY_BARK_URL" != *$'\r'* ]] || return 1
+            [[ "$NOTIFY_BARK_URL" != *'"'* && "$NOTIFY_BARK_URL" != *'\'* && "$NOTIFY_BARK_URL" != *$'\n'* && "$NOTIFY_BARK_URL" != *$'\r'* ]] || return 1
             url_clean="${NOTIFY_BARK_URL%/}"
             payload="{\"title\":\"$(_json_escape "[${host}] ${title}")\",\"body\":\"$(_json_escape "$body")\"}"
             secure_curl -fsS --max-time 10 -H 'Content-Type: application/json' \
                 -d "$payload" \
                 -K <(printf 'url = "%s"\n' "$url_clean") \
-                >/dev/null 2>&1 || return 1
+                >/dev/null 2>&1 || rc=$?
             ;;
         webhook)
             [[ "$NOTIFY_WEBHOOK_URL" == https://* ]] || return 1
-            [[ "$NOTIFY_WEBHOOK_URL" != *'"'* && "$NOTIFY_WEBHOOK_URL" != *$'\n'* && "$NOTIFY_WEBHOOK_URL" != *$'\r'* ]] || return 1
+            [[ "$NOTIFY_WEBHOOK_URL" != *'"'* && "$NOTIFY_WEBHOOK_URL" != *'\'* && "$NOTIFY_WEBHOOK_URL" != *$'\n'* && "$NOTIFY_WEBHOOK_URL" != *$'\r'* ]] || return 1
             payload="{\"host\":\"$(_json_escape "$host")\",\"title\":\"$(_json_escape "$title")\",\"body\":\"$(_json_escape "$body")\",\"text\":\"$(_json_escape "$full_msg")\"}"
             secure_curl -fsS --max-time 10 -H 'Content-Type: application/json' \
                 -d "$payload" \
                 -K <(printf 'url = "%s"\n' "$NOTIFY_WEBHOOK_URL") \
-                >/dev/null 2>&1 || return 1
+                >/dev/null 2>&1 || rc=$?
             ;;
         *)
             return 1
             ;;
     esac
+    if [ "$rc" -ne 0 ]; then
+        if declare -F maint_log >/dev/null 2>&1; then
+            maint_log "[$(L '告警推送')] ${NOTIFY_TYPE} $(L '发送失败') (rc=${rc}): ${title}" >/dev/null 2>&1 || true
+        fi
+        return 1
+    fi
     return 0
 }
 

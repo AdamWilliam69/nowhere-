@@ -33,8 +33,9 @@ fw_state_text() {
 
 # Nowhere Portal 需要的入站端口，每行一个 ufw 规格（Egress 角色不需要入站端口）
 nowhere_ports() {
-    [ -f "$CONFIG_FILE" ] || return 0
+    [ -f "$CONFIG_FILE" ] && [ ! -L "$CONFIG_FILE" ] || return 0
     if [ "$(current_role)" = "egress" ]; then return 0; fi
+    if ! nowhere_env_safe "$CONFIG_FILE"; then return 0; fi
     (
         # shellcheck disable=SC1090
         source "$CONFIG_FILE" 2>/dev/null || exit 0
@@ -72,11 +73,20 @@ managed_ports() {
 }
 
 fw_allow_ssh() {
-    local p
-    while IFS= read -r p; do
+    local p ok=0 total=0
+    while IFS= read -r p || [ -n "$p" ]; do
         [ -n "$p" ] || continue
-        ufw allow "${p}/tcp" >/dev/null 2>&1 || true
+        total=$((total + 1))
+        if ufw allow "${p}/tcp" >/dev/null 2>&1; then
+            ok=$((ok + 1))
+        else
+            warn "$(L '放行 SSH 端口失败:') ${p}/tcp"
+        fi
     done < <(detect_ssh_ports | tr ' ' '\n')
+    if [ "$total" -eq 0 ] || [ "$ok" -eq 0 ]; then
+        warn "$(L '未能成功放行任何 SSH 端口，已中止防火墙操作以避免锁死 SSH')"
+        return 1
+    fi
     return 0
 }
 
@@ -95,23 +105,41 @@ fw_sync_managed() {
     return 0
 }
 
-# fw_is_allowed PORT PROTO：是否已有覆盖该端口的 allow 规则（防火墙未启用时也能查）
-# v8.6（BUG-14b）：兼容 OpenSSH/ssh 命名规则、逗号多端口（80,443/tcp、port 22,2222）及端口段（lo:hi）
+# fw_is_allowed PORT PROTO：是否已有覆盖该端口的全局入站 allow/limit 规则（防火墙未启用时也能查）
+# v8.8（M3）：兼容 ufw limit、log/log-all、comment '...'、带空格引号应用名（'Nginx Full'），
+# 忽略仅限回环（in on lo）或仅限特定源 IP（from <non-any>）的规则，避免误判为全局已放行。
 fw_is_allowed() {
-    local port="$1" proto="$2" added line rest spec rng rp lo hi sp tok
+    local port="$1" proto="$2" added line rest spec rng rp lo hi sp tok from_src
     local -a toks=()
     added="$(LC_ALL=C ufw show added 2>/dev/null || true)"
     while IFS= read -r line; do
         case "$line" in
             "ufw allow "*) rest="${line#ufw allow }" ;;
+            "ufw limit "*) rest="${line#ufw limit }" ;;
             *) continue ;;
         esac
-        # 跳过出站规则，剥离显式入站前缀 "in "
+        # 剥离尾部的 comment '...' / comment "..."
+        rest="$(printf '%s' "$rest" | sed -E "s/[[:space:]]+comment[[:space:]]+('[^']*'|\"[^\"]*\")[[:space:]]*\$//")"
+        # 跳过出站规则，剥离显式入站前缀 "in " 及 "in on <iface> "
         case "$rest" in
             "out "*) continue ;;
-            "in "*)  rest="${rest#in }" ;;
+            "in on lo "*) continue ;;
+            "in on "*) rest="${rest#in on }"; rest="${rest#* }" ;;
+            "in "*) rest="${rest#in }" ;;
         esac
-        # 带来源/接口的规则：ufw allow from 1.2.3.4 to any port 22,2222 proto tcp
+        # 剥离 log / log-all 修饰符
+        case "$rest" in
+            "log-all "*) rest="${rest#log-all }" ;;
+            "log "*)     rest="${rest#log }" ;;
+        esac
+        # 带来源/目标的规则：跳过限定源 IP（非 any / 0.0.0.0/0 / ::/0）的规则
+        if [[ "$rest" == *"from "* ]]; then
+            from_src="$(printf '%s' "$rest" | sed -nE 's/.*from[[:space:]]+([^[:space:]]+).*/\1/p' | head -1 || true)"
+            case "$from_src" in
+                any|0.0.0.0/0|::/0) ;;
+                *) continue ;;
+            esac
+        fi
         if [[ "$rest" == *" port "* ]]; then
             local p pr
             p="$(printf '%s' "$rest" | sed -nE 's/.* port ([^ ]+).*/\1/p' | head -1 || true)"
@@ -125,9 +153,16 @@ fw_is_allowed() {
             fi
             continue
         fi
-        spec="${rest%% *}"
-        # 去掉引号（例如 ufw allow 'Nginx Full'）
-        spec="${spec#\'}"; spec="${spec%\'}"; spec="${spec#\"}"; spec="${spec%\"}"
+        # 提取目标规格（支持带空格的单/双引号应用配置名，如 'Nginx Full'）
+        if [[ "$rest" == \'* ]]; then
+            spec="${rest#\'}"
+            spec="${spec%%\'*}"
+        elif [[ "$rest" == \"* ]]; then
+            spec="${rest#\"}"
+            spec="${spec%%\"*}"
+        else
+            spec="${rest%% *}"
+        fi
         rng="${spec%%/*}"; rp="${spec#*/}"; [ "$rp" = "$spec" ] && rp=""
         IFS=',' read -r -a toks <<< "$rng"
         for tok in "${toks[@]}"; do
@@ -140,6 +175,12 @@ fw_is_allowed() {
                 case "${tok,,}" in
                     openssh|ssh)
                         if [ "$port" = "22" ] && [ "$proto" = "tcp" ]; then return 0; fi ;;
+                    "nginx full")
+                        if [ "$proto" = "tcp" ] && { [ "$port" = "80" ] || [ "$port" = "443" ]; }; then return 0; fi ;;
+                    "nginx http")
+                        if [ "$proto" = "tcp" ] && [ "$port" = "80" ]; then return 0; fi ;;
+                    "nginx https")
+                        if [ "$proto" = "tcp" ] && [ "$port" = "443" ]; then return 0; fi ;;
                     *)
                         if [ -z "$rp" ] || [ "$rp" = "$proto" ]; then
                             sp="$(getent services "${tok}/${proto}" 2>/dev/null | awk '{print $2}' | cut -d/ -f1 | head -1 || true)"
@@ -180,6 +221,7 @@ fw_listening_ports() {
 
 fw_show_unallowed_listening() {
     local line spec proc port proto shown=0
+    _FW_UNALLOWED_COUNT=0
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         spec="${line%% *}"; proc="${line#* }"
@@ -189,6 +231,7 @@ fw_show_unallowed_listening() {
                 warn "$(L '以下端口正在对外监听，但还没有在防火墙里放行（启用后外部将无法访问）：')"
                 shown=1
             fi
+            _FW_UNALLOWED_COUNT=$((_FW_UNALLOWED_COUNT + 1))
             echo -e "    ${YELLOW}${spec}${NC}  ${proc}"
         fi
     done < <(fw_listening_ports)
@@ -221,13 +264,16 @@ fw_enable() {
         info "$(L '防火墙已是启用状态')"
         return 0
     fi
+    local def_ans="y"
     fw_warn_conflicts
+    if fw_conflict_detected; then def_ans="n"; fi
     info "$(L '启用前先放行 SSH 端口（')$(detect_ssh_ports)$(L '），避免把自己锁在外面')"
-    fw_allow_ssh
+    fw_allow_ssh || return 1
     fw_sync_managed
     fw_show_unallowed_listening
+    if [ "${_FW_UNALLOWED_COUNT:-0}" -gt 0 ]; then def_ans="n"; fi
     echo ""
-    if ! confirm "$(L '确认启用防火墙？（默认拒绝所有入站，仅放行已添加的端口）')" y; then
+    if ! confirm "$(L '确认启用防火墙？（默认拒绝所有入站，仅放行已添加的端口）')" "$def_ans"; then
         info "$(L '已取消，防火墙保持未启用')"
         return 0
     fi
@@ -252,9 +298,12 @@ fw_disable() {
         info "$(L '已取消')"
         return 0
     fi
-    ufw disable >/dev/null 2>&1 || true
-    success "$(L '防火墙已停用')"
-    return 0
+    if ufw disable >/dev/null 2>&1 && ! ufw_active; then
+        success "$(L '防火墙已停用')"
+        return 0
+    fi
+    warn "$(L '停用防火墙失败，请查看: ufw status verbose')"
+    return 1
 }
 
 fw_install() {
@@ -269,17 +318,17 @@ fw_install() {
     fi
     if ufw_active; then
         success "$(L '防火墙已处于启用状态，补齐 SSH 与本脚本服务端口的放行规则')"
-        fw_allow_ssh
+        fw_allow_ssh || return 1
         fw_sync_managed
         return 0
     fi
     fw_enable
 }
 
-# 解析端口输入：80,443,2053 / 400-500 / 可带 /tcp /udp 后缀。结果写入全局数组 FW_SPECS（ufw 规格）
+# 解析端口输入：80,443,2053 / 400-500 / 400:500 / 可带 /tcp /udp 后缀。结果写入全局数组 FW_SPECS（ufw 规格）
 fw_parse_specs() {
     local input="${1//[[:space:]]/}" item a b proto
-    local re='^([0-9]+)(-([0-9]+))?(/(tcp|udp))?$'
+    local re='^([0-9]+)([-:]([0-9]+))?(/(tcp|udp))?$'
     local -a items=()
     FW_SPECS=()
     [ -n "$input" ] || return 1
@@ -341,10 +390,10 @@ fw_spec_has_port() {
     IFS=',' read -r -a toks <<< "$spec"
     for tok in "${toks[@]}"; do
         if [[ "$tok" =~ ^[0-9]+$ ]]; then
-            [ "$tok" = "$p" ] && return 0
+            [ "$((10#$tok))" = "$((10#$p))" ] && return 0
         elif [[ "$tok" =~ ^([0-9]+)[-:]([0-9]+)$ ]]; then
-            lo="${BASH_REMATCH[1]}"; hi="${BASH_REMATCH[2]}"
-            [ "$p" -ge "$lo" ] && [ "$p" -le "$hi" ] && return 0
+            lo=$((10#${BASH_REMATCH[1]})); hi=$((10#${BASH_REMATCH[2]}))
+            [ "$((10#$p))" -ge "$lo" ] && [ "$((10#$p))" -le "$hi" ] && return 0
         else
             case "${tok,,}" in
                 openssh|ssh) [ "$p" = "22" ] && return 0 ;;
@@ -389,6 +438,7 @@ fw_delete_spec() {
 
 fw_delete_by_number() {
     local nums n line rule_lhs tok is_ssh listing
+    local -a _nums=() _lhs_toks=()
     if ! ufw_active; then
         warn "$(L '防火墙未启用时 ufw 不显示规则编号，请改用「按端口」删除')"
         return 1
@@ -400,23 +450,27 @@ fw_delete_by_number() {
         return 1
     fi
     listing="$(LC_ALL=C ufw status numbered 2>/dev/null || true)"
-    local -a _nums=()
-    while IFS= read -r n; do [ -n "$n" ] && _nums+=("$n"); done < <(printf '%s\n' "$nums" | tr ',' '\n' | sort -rnu)
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        n=$((10#$n))
+        [ "$n" -ge 1 ] && _nums+=("$n")
+    done < <(printf '%s\n' "$nums" | tr ',' '\n' | awk '{print $1 + 0}' | sort -rnu)
     for n in "${_nums[@]}"; do
         line="$(printf '%s\n' "$listing" | grep -E "^\[ *${n}\]" || true)"
         if [ -z "$line" ]; then
             warn "$(L '编号') ${n} $(L '不存在，已跳过')"
             continue
         fi
-        # v8.6（BUG-14b）：取 ALLOW/LIMIT 之前的目标列逐词检测，避免带 IP 前缀或 OpenSSH 命名规则漏判 SSH
+        # v8.6（BUG-14b）/ v8.8（M3）：取 ALLOW/LIMIT 之前的目标列，用数组逐词检测避免通配符展开
         rule_lhs="$(printf '%s' "$line" | sed -E 's/^\[ *[0-9]+\] *//; s/[[:space:]]+(ALLOW|DENY|REJECT|LIMIT).*//')"
         is_ssh=0
-        for tok in $rule_lhs; do
+        read -r -a _lhs_toks <<< "$rule_lhs"
+        for tok in "${_lhs_toks[@]}"; do
             if fw_spec_has_ssh_port "$tok"; then is_ssh=1; break; fi
         done
         if [ "$is_ssh" = "1" ] && [[ "$line" == *"ALLOW"* || "$line" == *"LIMIT"* ]]; then
             warn "$(L '规则') [${n}] $(L '是 SSH 端口的放行规则:') ${line#*] }"
-            if ! confirm "$(L '删除后可能无法再通过 SSH 登录，确认删除？')" n; then
+            if ! confirm "$(L '删除后可能无法再通过 SSH 登录，确认删除？')" n dangerous; then
                 info "$(L '已跳过') [${n}]"
                 continue
             fi
@@ -456,9 +510,9 @@ fw_delete_ports() {
             fi
             for spec in "${FW_SPECS[@]}"; do
                 p="${spec%%/*}"
-                if fw_spec_has_ssh_port "$spec"; then
+                if [[ "$spec" != */udp ]] && fw_spec_has_ssh_port "$spec"; then
                     warn "${p} $(L '是当前的 SSH 端口')"
-                    if ! confirm "$(L '删除后可能无法再通过 SSH 登录，确认删除？')" n; then
+                    if ! confirm "$(L '删除后可能无法再通过 SSH 登录，确认删除？')" n dangerous; then
                         info "$(L '已跳过') ${spec}"
                         continue
                     fi
@@ -483,6 +537,11 @@ fw_list() {
 }
 
 fw_status() {
+    if ! ufw_installed && [ "$(port_reg_backend 2>/dev/null || echo none)" = "firewalld" ]; then
+        firewall-cmd --list-all 2>&1 && return 0
+        warn "$(L '无法读取 firewalld 状态')"
+        return 1
+    fi
     fw_require || return 1
     local out
     if out="$(ufw status verbose 2>&1)" && [ -n "$out" ]; then
@@ -497,12 +556,19 @@ fw_status() {
 # 供安装流程调用：放行指定端口。ufw 已启用时只加规则；未启用时先问再启用，
 # 不再像旧版那样无条件 ufw --force enable（会把机器上其他没放行的服务一起挡掉）。
 fw_allow_for_service() {
-    local spec
+    local spec def_ans="y"
     if ! ufw_installed; then
+        if [ "$(port_reg_backend 2>/dev/null || echo none)" = "firewalld" ]; then
+            port_reg_allow "$@" && success "$(L 'firewalld 已放行:') $*"
+            return $?
+        fi
         warn "$(L '未安装 ufw，已跳过防火墙配置（可用主菜单「5')) $(L '防火墙」安装）；请确认云厂商安全组已放行:') $*"
         return 0
     fi
-    fw_allow_ssh
+    if ! fw_allow_ssh; then
+        warn "$(L '未放行 SSH 端口，已跳过启用防火墙')"
+        return 1
+    fi
     for spec in "$@"; do
         ufw allow "$spec" >/dev/null 2>&1 || warn "$(L '放行失败:') ${spec}"
     done
@@ -512,9 +578,11 @@ fw_allow_for_service() {
     fi
     info "$(L 'ufw 当前未启用，已预先保存放行规则:') $*"
     fw_warn_conflicts
+    if fw_conflict_detected; then def_ans="n"; fi
     fw_sync_managed >/dev/null
     fw_show_unallowed_listening
-    if confirm "$(L '是否现在启用防火墙？（默认拒绝入站，仅放行已添加的端口）')" y; then
+    if [ "${_FW_UNALLOWED_COUNT:-0}" -gt 0 ]; then def_ans="n"; fi
+    if confirm "$(L '是否现在启用防火墙？（默认拒绝入站，仅放行已添加的端口）')" "$def_ans"; then
         ufw --force enable >/dev/null 2>&1 || true
         if ufw_active; then success "$(L '防火墙已启用')"; else warn "$(L '启用失败，请查看: ufw status verbose')"; fi
     else
@@ -523,16 +591,16 @@ fw_allow_for_service() {
     return 0
 }
 
-# 重新配置换了端口后，清掉旧端口的放行规则（SSH、80、仍在使用的端口不动）
+# 重新配置换了端口后，清掉旧端口的放行规则（SSH TCP、仍在使用的端口不动）
 fw_prune_old_specs() {
     local old="$1" spec keep
     ufw_installed || return 0
     keep=" $(managed_ports | tr '\n' ' ') "
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
-        if [ "$spec" = "80/tcp" ] && xray_needs_port80; then continue; fi
+        if [ "$spec" = "80/tcp" ] && { [ -x "$XRAY_BIN" ] || [ -f "$XRAY_SERVICE" ]; } && xray_needs_port80 2>/dev/null; then continue; fi
         [[ "$keep" == *" ${spec} "* ]] && continue
-        fw_spec_has_ssh_port "$spec" && continue
+        if [[ "$spec" != */udp ]] && fw_spec_has_ssh_port "$spec"; then continue; fi
         info "$(L '端口已变更，清理旧的放行规则:') ${spec}"
         fw_delete_spec "$spec"
     done < <(printf '%s\n' "$old" | tr ' ' '\n' | grep -v '^$')
@@ -574,15 +642,20 @@ fw_menu() {
 }
 
 fw_sync_cmd() {
+    if ! ufw_installed && [ "$(port_reg_backend 2>/dev/null || echo none)" = "firewalld" ]; then
+        port_reg_sync
+        success "$(L '已通过 firewalld 同步 SSH 与受管服务端口')"
+        return $?
+    fi
     fw_require || return 1
-    fw_allow_ssh
+    fw_allow_ssh || return 1
     info "$(L '已确认 SSH 端口放行:') $(detect_ssh_ports)"
     fw_sync_managed
     return 0
 }
 
 fw_cli() {
-    local sub="${1:-menu}"
+    local sub="${1:-menu}" joined=""
     if [ "$#" -gt 0 ]; then shift; fi
     case "$sub" in
         menu)            fw_menu ;;
@@ -593,10 +666,12 @@ fw_cli() {
         off|disable)     fw_disable ;;
         allow|open)
             [ -n "${1:-}" ] || error "$(L '用法: adam fw allow <端口')[$(L ',端口...')]$(L '>，如 adam fw allow 443/tcp,8000-8100')"
-            fw_open_ports "$1" ;;
+            local IFS=','; joined="$*"
+            fw_open_ports "$joined" ;;
         deny|delete|close)
             [ -n "${1:-}" ] || error "$(L '用法: adam fw deny <端口')[$(L ',端口...')]>"
-            fw_delete_ports "$1" ;;
+            local IFS=','; joined="$*"
+            fw_delete_ports "$joined" ;;
         sync)            fw_sync_cmd ;;
         *) error "$(L '未知的 fw 子命令:') ${sub}$(L '（可用: install / list / status / on / off / allow <端口> / deny <端口> / sync）')" ;;
     esac

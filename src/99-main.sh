@@ -1,6 +1,12 @@
 usage() {
     cat << USAGEEOF
-$(L '用法'): adam [$(L '命令')]          $(L '（')$(L '不带参数 = 打开主菜单')$(L '）')
+$(L '用法'): adam [--lang zh|en] [--yes|-y] [--non-interactive] [$(L '命令')]          $(L '（')$(L '不带参数 = 打开主菜单')$(L '）')
+
+$(L '全局选项:')
+  --lang zh|en               $(L '指定本次运行界面语言（优先级高于持久化配置）')
+  --yes | -y                 $(L '自动确认普通交互提示（高风险确认仍会拒绝）')
+  --non-interactive          $(L '非交互模式（按默认安全选项运行）')
+  --version | -V             $(L '显示当前管理脚本版本号（无需 root）')
 
 $(L '主菜单'): 1 Nowhere · 2 Snell · 3 Xray · 4 $(L '脚本更新') · 5 $(L '防火墙') · 6 Fail2ban · 7 $(L '系统调优') · 8 $(L '自动维护') · 9 Realm · 10 $(L '域名反代')
 
@@ -61,6 +67,10 @@ $(L '其他:')
   lang [zh|en]               $(L '切换界面语言')$(L '（zh=中文 / en=English）')
   backup [--encrypt] | restore [$(L '文件')]  $(L '备份配置') / $(L '恢复配置')
   doctor [--json]            $(L '一键诊断')
+  apply <profile|--env> [--dry-run]  $(L '声明式无头配置部署')
+  certs [list|check|sync]    $(L '统一证书注册表与状态巡检')
+  ports [list|check|sync]    $(L '统一端口注册表与防火墙同步')
+  caps                       $(L '检测系统发行版、init、防火墙与内核能力')
   log-cleanup                $(L '清理日志')
   migrate-tls2               tls=1 $(L '升级为真实证书') (tls=2)
 USAGEEOF
@@ -102,6 +112,7 @@ case "$ACTION" in
     nowhere-repair) nowhere_repair ;;
     shortcuts)  install_shortcuts ;;
     version)    do_show_version ;;
+    --version|-V) printf 'nowhere-install.sh %s\n' "$SCRIPT_VERSION" ;;
     select-version) do_select_version ;;
     rollback)   do_rollback ;;
     generate-key) do_genkey ;;
@@ -131,6 +142,10 @@ case "$ACTION" in
     backup)     do_backup "${ACTION_ARGS[@]}" ;;
     restore)    do_restore "${ACTION_ARGS[0]:-}" ;;
     doctor)     do_doctor "${ACTION_ARGS[@]}" ;;
+    apply)      do_apply "${ACTION_ARGS[@]}" ;;
+    certs)      cert_reg_cli "${ACTION_ARGS[@]}" ;;
+    ports)      port_reg_cli "${ACTION_ARGS[@]}" ;;
+    caps)       svc_caps_cli ;;
     log-cleanup) do_log_cleanup ;;
     migrate-tls2) do_migrate_tls2 ;;
     help|-h|--help) usage ;;

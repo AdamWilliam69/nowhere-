@@ -95,18 +95,18 @@ EOF
     [ ! -f "'"$TMP/v03-probed"'" ]
 '; then ok "V87-03: get_tls_fingerprint prefers current-PID journalctl without spurious TLS EOF probes"; else fail "V87-03"; fi
 
-# V87-04: _doctor_json distinguishes unconfigured vs not-installed & reports SCRIPT_VERSION 8.7
+# V87-04: _doctor_json distinguishes unconfigured vs not-installed & reports SCRIPT_VERSION >= 8.7
 if bash -c '
     set -euo pipefail; source "'"$TMP/lib.sh"'"
-    [ "$SCRIPT_VERSION" = "8.7" ]
+    version_ge "$SCRIPT_VERSION" "8.7"
     BIN_PATH="/nonexistent"; SNELL_BIN="/nonexistent"; XRAY_BIN="/nonexistent"
     REALM_BIN="/nonexistent"; CADDY_BIN="/nonexistent"; CF_TUNNEL_BIN="/bin/true"
     CONFIG_DIR="/nonexistent"; SNELL_DIR="/nonexistent"; XRAY_CONF_DIR="/nonexistent"; XRAY_NODE_DIR="/nonexistent"
     REALM_DIR="/nonexistent"; CADDY_DIR="/nonexistent"; CF_TUNNEL_DIR="/nonexistent"; MAINT_DIR="/nonexistent"
     systemctl() { return 1; }
     out="$(_doctor_json)"
-    printf "%s" "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"script_version\"]==\"8.7\" and d[\"services\"][\"cloudflared\"][\"installed\"] is True and d[\"services\"][\"cloudflared\"][\"state\"]==\"unconfigured\" and d[\"services\"][\"snell\"][\"state\"]==\"not-installed\", d"
-'; then ok "V87-04: _doctor_json distinguishes unconfigured vs not-installed and reports v8.7"; else fail "V87-04"; fi
+    printf "%s" "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"script_version\"]==sys.argv[1] and d[\"services\"][\"cloudflared\"][\"installed\"] is True and d[\"services\"][\"cloudflared\"][\"state\"]==\"unconfigured\" and d[\"services\"][\"snell\"][\"state\"]==\"not-installed\", d" "$SCRIPT_VERSION"
+'; then ok "V87-04: _doctor_json distinguishes unconfigured vs not-installed and reports current SCRIPT_VERSION"; else fail "V87-04"; fi
 
 # V87-05: do_doctor container ss fallback (no process names), concise Xray version & ufw fallback text
 mkdir -p "$TMP/v05/xray" "$TMP/v05/conf.d"
@@ -259,7 +259,7 @@ if bash -c '
         ADAM_LANG="$lang"
         menu_out="$(printf "0\n" | show_menu)"
         banner="$(printf "%s\n" "$menu_out" | grep "^[╔║╚]")"
-        printf "%s\n" "$banner" | grep -q "v8.7"
+        printf "%s\n" "$banner" | grep -q "v${SCRIPT_VERSION}"
         python3 - "$banner" << "PY"
 import sys, unicodedata
 lines = sys.argv[1].splitlines()

@@ -213,10 +213,12 @@ snell_query_latest() {
         if [ -z "$SNELL_LATEST" ] || snell_ver_gt "$v" "$SNELL_LATEST"; then SNELL_LATEST="$v"; fi
     done < <(printf '%s\n' "$all" | tr ' ' '\n' | grep -v '^$')
     # 已安装的版本比能查到的都新（发布页滞后、探测窗口里也没有更新的）时，它自己就是"最新"，
-    # 避免把更旧的版本报成"官方最新"
+    # 避免把更旧的版本报成"官方最新"；stable 通道绝不把测试版回填成 SNELL_LATEST（H17）
     if [ "$SNELL_SOURCE_OK" = "1" ] && [ -n "$current" ] && snell_ver_key "$current" >/dev/null 2>&1 \
         && [ "$(snell_ver_major "$current")" = "$SNELL_MAJOR" ]; then
-        if [ -z "$SNELL_LATEST" ] || snell_ver_gt "$current" "$SNELL_LATEST"; then SNELL_LATEST="$current"; fi
+        if [ "$channel" != "stable" ] || ! snell_is_prerelease "$current"; then
+            if [ -z "$SNELL_LATEST" ] || snell_ver_gt "$current" "$SNELL_LATEST"; then SNELL_LATEST="$current"; fi
+        fi
     fi
     return 0
 }
@@ -243,8 +245,9 @@ snell_fetch() {
         return 1
     fi
     chmod 755 "$wd/snell-server"
-    if ! upgrade_binary_precheck "$wd/snell-server" -v; then
-        out="$(cd "$wd" && timeout 10 ./snell-server -v 2>&1 < /dev/null || true)"
+    # 部分 Snell 版本无配置运行 -v 可能返回非 0，仅在出现动态链接库/格式/权限错误时判定无法运行（H17）
+    out="$(cd "$wd" && timeout 10 ./snell-server -v 2>&1 < /dev/null || true)"
+    if [[ "$out" == *"not found"* || "$out" == *"cannot execute"* || "$out" == *"GLIBC"* || "$out" == *"Exec format error"* || "$out" == *"Permission denied"* || "$out" == *"No such file"* ]]; then
         warn "$(L '新二进制无法在本机运行（缺少依赖库或架构不符）:') ${out}"
         return 1
     fi
@@ -332,7 +335,7 @@ snell_port_taken() {
 }
 
 snell_write_port_unit() {
-    write_service_unit "$SNELL_PORT_UNIT" "Snell Proxy Service (extra port %i)" "https://kb.nssurge.com/surge-knowledge-base/release-notes/snell" "0" "snell" "snell" "${SNELL_BIN} -l info -c ${SNELL_PORTS_DIR}/%i.conf" "CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW" "65536" "always" "3" "ProtectSystem=full
+    write_service_unit "$SNELL_PORT_UNIT" "Snell Proxy Service (extra port %i)" "https://kb.nssurge.com/surge-knowledge-base/release-notes/snell" "0" "snell" "snell" "${SNELL_BIN} -l info -c ${SNELL_PORTS_DIR}/%i.conf" "CAP_NET_BIND_SERVICE" "65536" "always" "3" "ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
 SyslogIdentifier=snell-server-%i"
@@ -340,6 +343,7 @@ SyslogIdentifier=snell-server-%i"
 
 snell_main_healthy() {
     local port
+    _systemd_available || return 1
     systemctl is-active --quiet snell 2>/dev/null || return 1
     port="$(snell_port)"
     [ -n "$port" ] || return 1
@@ -347,6 +351,7 @@ snell_main_healthy() {
 }
 
 snell_extra_healthy() {   # snell_extra_healthy 端口
+    _systemd_available || return 1
     systemctl is-active --quiet "snell-port@$1" 2>/dev/null || return 1
     tcp_listening "$1"
 }
@@ -364,6 +369,7 @@ snell_healthy() {
 # 重启主服务与全部附加端口实例（换二进制、回滚、手动重启时用）
 snell_restart_all() {
     local p
+    _systemd_available || return 0
     systemctl restart snell 2>/dev/null || true
     while IFS= read -r p; do
         systemctl restart "snell-port@${p}" 2>/dev/null || true
@@ -375,6 +381,7 @@ snell_restart_all() {
 # 恢复后同步 Snell 附加端口实例：停掉配置已不存在的实例，再拉起配置里有的实例（M7）
 snell_sync_extras_after_restore() {
     local inst p
+    _systemd_available || return 0
     while IFS= read -r inst; do
         [[ "$inst" == snell-port@*.service ]] || continue
         p="${inst#snell-port@}"; p="${p%.service}"
@@ -387,33 +394,48 @@ snell_sync_extras_after_restore() {
 }
 
 snell_start_extras() {
-    local p
+    local p failed=0
     [ -n "$(snell_extra_ports)" ] || return 0
     snell_write_port_unit
+    _systemd_available || return 0
     systemctl daemon-reload
     while IFS= read -r p; do
         systemctl enable "snell-port@${p}" >/dev/null 2>&1 || true
         systemctl restart "snell-port@${p}" 2>/dev/null || true
         if ufw_installed; then ufw allow "${p}/tcp" >/dev/null 2>&1 || true; fi
-        info "$(L '已恢复附加端口') ${p}"
     done < <(snell_extra_ports)
-    return 0
+    sleep 1
+    while IFS= read -r p; do
+        if snell_extra_healthy "$p"; then
+            info "$(L '已恢复附加端口') ${p}"
+        else
+            warn "$(L '附加端口') ${p} $(L '启动后未正常监听，请检查日志：')journalctl -u snell-port@${p} -n 15 --no-pager"
+            failed=1
+        fi
+    done < <(snell_extra_ports)
+    return "$failed"
 }
 
 snell_rollback_binary() {
-    local prev="${1:-}"
+    local prev="${1:-}" det=""
     if [ ! -f "$SNELL_BIN_BACKUP" ]; then
         warn "$(L '没有可回滚的备份二进制')"
         return 1
     fi
     warn "$(L '正在回滚到旧版本')${prev:+(${prev})} ..."
     install -m 755 "$SNELL_BIN_BACKUP" "$SNELL_BIN"
-    if [ -n "$prev" ]; then echo "$prev" > "$SNELL_VERSION_FILE"; fi
+    if [ -n "$prev" ]; then
+        echo "$prev" > "$SNELL_VERSION_FILE"
+    else
+        det="$(timeout 5 "$SNELL_BIN" -v 2>&1 < /dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+[a-z0-9]*' | head -n 1 || true)"
+        if [ -n "$det" ]; then echo "$det" > "$SNELL_VERSION_FILE"; else rm -f "$SNELL_VERSION_FILE"; fi
+    fi
+    snell_fix_perms
     snell_restart_all
     sleep 2
     if snell_healthy; then
         success "$(L '已回滚，服务恢复运行')"
-        notify_send "Snell Auto-Rollback" "Upgrade failed; automatically rolled back to ${prev:-previous} and service recovered." || true
+        notify_send "Snell Auto-Rollback" "Upgrade failed; automatically rolled back to ${prev:-${det:-previous}} and service recovered." || true
     else
         warn "$(L '回滚后服务仍未启动，请查看: journalctl -u snell -n 50 --no-pager')"
         notify_send "Snell Rollback Alert" "Upgrade failed and snell is STILL DOWN after rollback. Check journalctl -u snell." || true
@@ -473,7 +495,7 @@ SNCONFEOF
 }
 
 snell_write_service() {
-    write_service_unit "$SNELL_SERVICE" "Snell Proxy Service" "https://kb.nssurge.com/surge-knowledge-base/release-notes/snell" "0" "snell" "snell" "${SNELL_BIN} -l info -c ${SNELL_CONF}" "CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW" "65536" "always" "3" "ProtectSystem=full
+    write_service_unit "$SNELL_SERVICE" "Snell Proxy Service" "https://kb.nssurge.com/surge-knowledge-base/release-notes/snell" "0" "snell" "snell" "${SNELL_BIN} -l info -c ${SNELL_CONF}" "CAP_NET_BIND_SERVICE" "65536" "always" "3" "ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
 SyslogIdentifier=snell-server"
@@ -684,7 +706,7 @@ snell_show_config() {
     echo -e "  PSK      : ${GREEN}$(snell_conf_get psk 2>/dev/null || echo '?')${NC}"
     echo -e "  mode     : ${GREEN}$(snell_conf_get mode 2>/dev/null || echo 'default')${NC}"
     echo -e "  $(L 'DNS 偏好 :') ${GREEN}$(snell_conf_get dns-ip-preference 2>/dev/null || echo 'default')${NC}"
-    echo -e "  $(L '自动更新 :') ${GREEN}$([ "$SNELL_AUTO_UPDATE" = "1" ] && echo "开启（${SNELL_CHANNEL} 通道）" || echo "关闭")${NC}"
+    echo -e "  $(L '自动更新 :') ${GREEN}$([ "$SNELL_AUTO_UPDATE" = "1" ] && echo "$(L '开启')（${SNELL_CHANNEL} $(L '通道')）" || echo "$(L '关闭')")${NC}"
     echo ""
     echo -e "${BOLD}$(L 'Surge 节点配置（粘贴到') [Proxy] $(L '段）：')${NC}"
     SNELL_LINE="$(snell_client_line)" && echo -e "${GREEN}${SNELL_LINE}${NC}"
@@ -846,8 +868,9 @@ snell_update() {
 snell_install() {
     step "$(L '安装 Snell Server（Surge 官方，v')${SNELL_MAJOR}$(L '）')"
     divider
+    maint_lock_manual || return 1
     local arch current latest port="" psk="" mode="default" pref="default" host name keep=0 ans old_port def_port
-    local hostre='^[][A-Za-z0-9.:_-]+$' namere='^[A-Za-z0-9._-]+$' pskre='^[A-Za-z0-9_-]{12,255}$'
+    local namere='^[A-Za-z0-9._-]+$' pskre='^[A-Za-z0-9_-]{12,255}$'
     arch="$(snell_arch)" || return 1
     preflight_install_check "Snell v${SNELL_MAJOR}" "$SNELL_BIN" "$SNELL_DIR" || return 1
     apt_install curl unzip ca-certificates iproute2 || { warn "$(L '依赖安装失败，请检查 apt 源/网络')"; return 1; }
@@ -890,8 +913,10 @@ snell_install() {
     fi
     # 发布页偶尔滞后：本机已装的版本比发布页列出的还新时，重装不降级
     if [ -n "$current" ] && [ "$(snell_ver_major "$current")" = "$SNELL_MAJOR" ] && snell_ver_gt "$current" "$latest"; then
-        info "$(L '本机已安装的') ${current} $(L '比发布页列出的') ${latest} $(L '更新，按') ${current} $(L '重装')"
-        latest="$current"
+        if [ "$SNELL_CHANNEL" != "stable" ] || ! snell_is_prerelease "$current"; then
+            info "$(L '本机已安装的') ${current} $(L '比发布页列出的') ${latest} $(L '更新，按') ${current} $(L '重装')"
+            latest="$current"
+        fi
     fi
     info "$(L '将安装:') ${latest}$(L '（linux-')${arch}$(L '）')"
     if [ -n "$SNELL_NEWER_MAJOR" ]; then
@@ -935,7 +960,7 @@ snell_install() {
             2) mode="unshaped" ;;
             3)
                 warn "$(L 'unsafe-raw 下所有流量明文传输，公网使用等于裸奔')"
-                if confirm "$(L '确认使用 unsafe-raw？')" n; then mode="unsafe-raw"; else mode="default"; fi
+                if confirm "$(L '确认使用 unsafe-raw？')" n dangerous; then mode="unsafe-raw"; else mode="default"; fi
                 ;;
             *) mode="default" ;;
         esac
@@ -952,8 +977,8 @@ snell_install() {
     while true; do
         read -rp "$(L '客户端连接用的公网地址（回车使用') ${host:-$(L '未探测到，请手动输入')}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
         ans="${ans:-$host}"
-        if [[ -n "$ans" && "$ans" =~ $hostre ]]; then host="$ans"; break; fi
-        warn "$(L '地址不能为空，且只能包含字母、数字和 . : - _') [ ]"
+        if [ -n "$ans" ] && is_safe_host "$ans"; then host="$ans"; break; fi
+        warn "$(L '地址格式不合法，请输入有效的域名或 IP')"
     done
     name="${SNELL_NODE_NAME:-Snell-v${SNELL_MAJOR}}"
     read -rp "$(L '节点名称（回车使用') ${name}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
@@ -962,34 +987,49 @@ snell_install() {
     fi
 
     snell_ensure_user || return 1
+    _ADAM_AUTO_RETRY_COUNT=0
     while true; do
         info "$(L '下载') ${latest} ..."
         if snell_fetch "$latest" "$arch"; then break; fi
-        confirm "$(L '下载失败，是否立即重试？')" y || return 1
+        confirm "$(L '下载失败，是否立即重试？')" y retry || return 1
     done
+    local had_prev_bin=0
+    [ -x "$SNELL_BIN" ] && had_prev_bin=1
     snell_apply_binary "$latest"
     local snell_conf_bak=""
     if [ -f "$SNELL_CONF" ]; then snell_conf_bak="${SNELL_CONF}.bak.$(date +%Y%m%d-%H%M%S)"; cp -f "$SNELL_CONF" "$snell_conf_bak" || snell_conf_bak=""; fi
     snell_write_conf "$port" "$psk" "$mode" "$pref"
     snell_write_service
-    systemctl daemon-reload
-    systemctl enable snell >/dev/null 2>&1 || true
-    systemctl restart snell 2>/dev/null || true
-    sleep 2
-    if snell_main_healthy; then
-        [ -n "$snell_conf_bak" ] && rm -f "$snell_conf_bak"
-        success "Snell ${latest} $(L '已启动并监听 TCP') ${port}"
+    if _systemd_available; then
+        systemctl daemon-reload
+        systemctl enable snell >/dev/null 2>&1 || true
+        systemctl restart snell 2>/dev/null || true
+        sleep 2
+        if snell_main_healthy; then
+            [ -n "$snell_conf_bak" ] && rm -f "$snell_conf_bak"
+            success "Snell ${latest} $(L '已启动并监听 TCP') ${port}"
+        else
+            warn "$(L 'Snell 未能正常启动，最近日志：')"
+            journalctl -u snell -n 20 --no-pager 2>/dev/null || true
+            if [ -n "$snell_conf_bak" ] && [ -f "$snell_conf_bak" ]; then
+                cp -f "$snell_conf_bak" "$SNELL_CONF"; rm -f "$snell_conf_bak"; snell_fix_perms; info "$(L '已恢复旧配置')"
+            elif [ "$had_prev_bin" = "0" ]; then
+                systemctl disable --now snell >/dev/null 2>&1 || true
+                rm -f "$SNELL_BIN" "$SNELL_CONF" "$SNELL_SERVICE" "$SNELL_VERSION_FILE"
+                systemctl daemon-reload >/dev/null 2>&1 || true
+                info "$(L '首次安装启动失败，已清理本次新增文件')"
+            fi
+            if [ "$had_prev_bin" = "1" ]; then snell_rollback_binary "$current" || true; fi
+            return 1
+        fi
     else
-        warn "$(L 'Snell 未能正常启动，最近日志：')"
-        journalctl -u snell -n 20 --no-pager 2>/dev/null || true
-        if [ -n "$snell_conf_bak" ] && [ -f "$snell_conf_bak" ]; then cp -f "$snell_conf_bak" "$SNELL_CONF"; rm -f "$snell_conf_bak"; snell_fix_perms; info "$(L '已恢复旧配置')"; fi
-        snell_rollback_binary "$current" || true
-        return 1
+        [ -n "$snell_conf_bak" ] && rm -f "$snell_conf_bak"
+        warn "$(L '未检测到 systemd 运行环境，已写入二进制与配置但跳过启动服务')"
     fi
 
     SNELL_PUBLIC_HOST="$host"; SNELL_NODE_NAME="$name"
     snell_save_state
-    snell_start_extras
+    snell_start_extras || warn "$(L '部分 Snell 附加端口未成功启动，请查看上方日志')"
 
     fw_allow_for_service "${port}/tcp"
     if [ -n "$old_port" ] && [ "$old_port" != "$port" ]; then fw_prune_old_specs "${old_port}/tcp"; fi
@@ -1033,7 +1073,7 @@ snell_reconfig() {
     case "$choice" in
         1)
             read -rp "$(L '新的监听端口:') " ans || { [ -n "$ans" ] || return 1; }
-            if [[ ! "$ans" =~ ^[0-9]+$ ]] || [ "$((10#$ans))" -lt 1 ] || [ "$((10#$ans))" -gt 65535 ]; then warn "$(L '端口不合法')"; return 1; fi
+            if ! validate_port "$ans"; then warn "$(L '端口不合法')"; return 1; fi
             ans=$((10#$ans))
             if [ "$ans" != "$old_port" ] && snell_port_taken "$ans"; then warn "$(L '端口') ${ans} $(L '已经是本机的一份 Snell 附加端口配置')"; return 1; fi
             if snell_port_conflict "$ans"; then warn "$(L 'TCP 端口') ${ans} $(L '已被其他进程占用')"; return 1; fi
@@ -1053,7 +1093,7 @@ snell_reconfig() {
             read -rp "$(L '选择:') " ans || { [ -n "$ans" ] || return 1; }
             case "$ans" in
                 1) mode="default" ;; 2) mode="unshaped" ;;
-                3) if confirm "$(L 'unsafe-raw 为明文传输，确认？')" n; then mode="unsafe-raw"; else return 0; fi ;;
+                3) if confirm "$(L 'unsafe-raw 为明文传输，确认？')" n dangerous; then mode="unsafe-raw"; else return 0; fi ;;
                 *) warn "$(L '无效选择')"; return 1 ;;
             esac
             ;;
@@ -1066,11 +1106,11 @@ snell_reconfig() {
             esac
             ;;
         6)
-            local hostre='^[][A-Za-z0-9.:_-]+$' namere='^[A-Za-z0-9._-]+$'
+            local namere='^[A-Za-z0-9._-]+$'
             snell_load_state
             read -rp "$(L '公网地址（回车保持') ${SNELL_PUBLIC_HOST:-$(L '未设置')}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
             if [ -n "$ans" ]; then
-                if [[ "$ans" =~ $hostre ]]; then SNELL_PUBLIC_HOST="$ans"; else warn "$(L '地址格式不合法，未修改')"; fi
+                if is_safe_host "$ans"; then SNELL_PUBLIC_HOST="$ans"; else warn "$(L '地址格式不合法，未修改')"; fi
             fi
             read -rp "$(L '节点名称（回车保持') ${SNELL_NODE_NAME:-Snell-v${SNELL_MAJOR}}$(L '）:') " ans || { [ -n "$ans" ] || return 1; }
             if [ -n "$ans" ]; then
@@ -1107,12 +1147,12 @@ snell_reconfig() {
 
 snell_status() {
     snell_require || return 1
-    systemctl status snell --no-pager 2>/dev/null | head -n 12 || true
+    if _systemd_available; then systemctl status snell --no-pager 2>/dev/null | head -n 12 || true; fi
     divider
     snell_load_state
     echo -e "  $(L '版本     :') $(snell_installed_version)"
     echo -e "  $(L '监听     :') $(snell_conf_get listen 2>/dev/null || echo '?')"
-    echo -e "  $(L '自动更新 :') $([ "$SNELL_AUTO_UPDATE" = "1" ] && echo "开启（${SNELL_CHANNEL} 通道）" || echo "关闭")"
+    echo -e "  $(L '自动更新 :') $([ "$SNELL_AUTO_UPDATE" = "1" ] && echo "$(L '开启')（${SNELL_CHANNEL} $(L '通道')）" || echo "$(L '关闭')")"
     echo "  $(L '最近的维护记录：')"
     if [ -s "$MAINT_LOG" ]; then grep -E 'Snell|snell' "$MAINT_LOG" 2>/dev/null | tail -n 5 || true; else echo "    $(L '（暂无）')"; fi
     return 0
@@ -1224,25 +1264,32 @@ snell_health_check() {
 # 一键修复核心逻辑（quiet 模式供看门狗二段自愈调用）
 _snell_repair_core() {
     local quiet="${1:-}" port rp
+    [ -x "$SNELL_BIN" ] || return 1
     port="$(snell_port)"
     snell_ensure_user || return 1
     snell_write_service
     snell_fix_perms
-    systemctl daemon-reload
-    systemctl reset-failed snell >/dev/null 2>&1 || true
-    systemctl enable snell >/dev/null 2>&1 || true
+    if _systemd_available; then
+        systemctl daemon-reload
+        systemctl reset-failed snell >/dev/null 2>&1 || true
+        systemctl enable snell >/dev/null 2>&1 || true
+    fi
     reserved_ports_sync || true
     if [ -n "$port" ] && ufw_active; then ufw allow "${port}/tcp" >/dev/null 2>&1 || true; fi
     maint_install_timers || true
     while IFS= read -r rp; do
         [ -n "$rp" ] || continue
-        systemctl reset-failed "snell-port@${rp}" >/dev/null 2>&1 || true
+        if _systemd_available; then systemctl reset-failed "snell-port@${rp}" >/dev/null 2>&1 || true; fi
         if ufw_active; then ufw allow "${rp}/tcp" >/dev/null 2>&1 || true; fi
     done < <(snell_extra_ports)
-    snell_sync_extras_after_restore
-    systemctl restart snell 2>/dev/null || true
-    sleep 2
-    snell_healthy
+    snell_sync_extras_after_restore || true
+    if _systemd_available; then
+        systemctl restart snell 2>/dev/null || true
+        sleep 2
+        snell_healthy
+    else
+        return 0
+    fi
 }
 
 # 一键修复：补齐服务单元 / 权限 / 保留端口 / 防火墙 / 定时器，然后重启并复查
@@ -1298,14 +1345,16 @@ snell_uninstall() {
     local port p ports
     port="$(snell_port)"
     ports="$(snell_all_ports | tr '\n' ' ')"
-    if ! confirm "$(L '确认卸载 Snell（全部端口配置:') ${ports:-$(L '无')}$(L '）？')" n; then info "$(L '已取消')"; return 0; fi
-    systemctl disable --now snell >/dev/null 2>&1 || true
-    while IFS= read -r p; do
-        systemctl disable --now "snell-port@${p}" >/dev/null 2>&1 || true
-    done < <(snell_extra_ports)
+    if ! confirm "$(L '确认卸载 Snell（全部端口配置:') ${ports:-$(L '无')}$(L '）？')" n dangerous; then info "$(L '已取消')"; return 0; fi
+    if _systemd_available; then
+        systemctl disable --now snell >/dev/null 2>&1 || true
+        while IFS= read -r p; do
+            systemctl disable --now "snell-port@${p}" >/dev/null 2>&1 || true
+        done < <(snell_extra_ports)
+    fi
     rm -f "$SNELL_PORT_UNIT"
     rm -f "$SNELL_SERVICE" "$SNELL_BIN" "$SNELL_BIN_BACKUP" "$SNELL_VERSION_FILE"
-    systemctl daemon-reload
+    if _systemd_available; then systemctl daemon-reload; fi
     if [ -n "${ports// /}" ] && ufw_installed; then
         if confirm "$(L '同时删除防火墙里 Snell 端口（')${ports}$(L '）的放行规则？')" y; then
             # v8.6（BUG-09）：删除前校验是否被其他已安装服务复用
@@ -1319,7 +1368,7 @@ snell_uninstall() {
             done < <(printf '%s\n' "$ports" | tr ' ' '\n' | grep -v '^$')
         fi
     fi
-    if confirm "$(L '同时删除配置目录') ${SNELL_DIR}$(L '（含 PSK）？')" n; then
+    if confirm "$(L '同时删除配置目录') ${SNELL_DIR}$(L '（含 PSK）？')" n dangerous; then
         rm -rf "$SNELL_DIR"
         userdel snell >/dev/null 2>&1 || true
     else

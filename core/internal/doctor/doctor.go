@@ -1,0 +1,265 @@
+package doctor
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/AdamWilliam69/nowhere-/core/internal/service"
+)
+
+type TimersReport struct {
+	Watchdog string `json:"watchdog"`
+	Maintain string `json:"maintain"`
+}
+
+type NowhereServiceReport struct {
+	Installed bool   `json:"installed"`
+	Role      string `json:"role"`
+	State     string `json:"state"`
+}
+
+type BasicServiceReport struct {
+	Installed bool   `json:"installed"`
+	State     string `json:"state"`
+}
+
+type XrayServiceReport struct {
+	Installed bool   `json:"installed"`
+	Nodes     int    `json:"nodes"`
+	State     string `json:"state"`
+}
+
+type ServicesReport struct {
+	Nowhere     NowhereServiceReport `json:"nowhere"`
+	Snell       BasicServiceReport   `json:"snell"`
+	Xray        XrayServiceReport    `json:"xray"`
+	Realm       BasicServiceReport   `json:"realm"`
+	Caddy       BasicServiceReport   `json:"caddy"`
+	Cloudflared BasicServiceReport   `json:"cloudflared"`
+}
+
+// Report matches the exact JSON schema produced by Bash _doctor_json().
+type Report struct {
+	ScriptVersion   string         `json:"script_version"`
+	TargetNWVersion string         `json:"target_nw_version"`
+	Hostname        string         `json:"hostname"`
+	Lang            string         `json:"lang"`
+	NTPSync         string         `json:"ntp_sync"`
+	DiskAvailMB     uint64         `json:"disk_avail_mb"`
+	Firewall        string         `json:"firewall"`
+	Timers          TimersReport   `json:"timers"`
+	Services        ServicesReport `json:"services"`
+	PermIssueCount  int            `json:"perm_issue_count"`
+	PermIssues      []string       `json:"perm_issues"`
+}
+
+type Options struct {
+	CoreVersion     string
+	TargetNWVersion string
+	Lang            string
+	RootPrefix      string
+}
+
+// Collect gathers host diagnostics in pure Go without crashing in containers or non-systemd VMs.
+func Collect(opts Options) Report {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "unknown"
+	}
+	if idx := strings.IndexByte(host, '.'); idx > 0 {
+		host = host[:idx]
+	}
+	prefix := opts.RootPrefix
+	p := func(abs string) string {
+		if prefix == "" {
+			return abs
+		}
+		return filepath.Join(prefix, strings.TrimPrefix(abs, "/"))
+	}
+
+	nwInstalled := isExec(p("/usr/local/bin/nowhere"))
+	snInstalled := isExec(p("/usr/local/bin/snell-server"))
+	xrInstalled := isExec(p("/opt/adam-xray/xray"))
+	rmInstalled := isExec(p("/usr/local/bin/realm"))
+	cdInstalled := isExec(p("/usr/local/bin/caddy"))
+	cfInstalled := isExec(p("/usr/local/bin/cloudflared"))
+
+	role := "none"
+	if nwInstalled || fileExists(p("/etc/systemd/system/nowhere.service")) {
+		if raw, err := os.ReadFile(p("/etc/nowhere/role")); err == nil {
+			r := strings.TrimSpace(string(raw))
+			if r == "portal" || r == "egress" {
+				role = r
+			}
+		} else if fileExists(p("/etc/nowhere/nowhere.env")) {
+			role = "portal"
+		}
+	}
+
+	xrNodes := 0
+	if matches, err := filepath.Glob(p("/etc/adam-xray/nodes/*.env")); err == nil {
+		xrNodes = len(matches)
+	}
+
+	strictFiles := []string{
+		p("/etc/nowhere/nowhere.env"),
+		p("/etc/nowhere/egress.env"),
+		p("/etc/nowhere/tls-pin.txt"),
+		p("/etc/adam/maintain.env"),
+		p("/etc/adam/notify.env"),
+		p("/etc/adam-cloudflared/tunnel.env"),
+		p("/etc/cloudflare/credentials.ini"),
+	}
+	groupROFiles := []string{
+		p("/etc/nowhere"),
+		p("/etc/nowhere/certs"),
+		p("/etc/snell"),
+		p("/etc/snell/snell-server.conf"),
+		p("/etc/adam-caddy"),
+		p("/etc/adam-caddy/Caddyfile"),
+	}
+	permIssues := make([]string, 0)
+	for _, f := range strictFiles {
+		if !permOK(f, 0o077) {
+			permIssues = append(permIssues, f)
+		}
+	}
+	for _, f := range groupROFiles {
+		if !permOK(f, 0o027) {
+			permIssues = append(permIssues, f)
+		}
+	}
+
+	initB := service.DetectInit("")
+	wdSt, mtSt := "inactive", "inactive"
+	if initB == "systemd" {
+		if exec.Command("systemctl", "is-active", "--quiet", "adam-watchdog.timer").Run() == nil {
+			wdSt = "active"
+		}
+		if exec.Command("systemctl", "is-active", "--quiet", "adam-maintain.timer").Run() == nil {
+			mtSt = "active"
+		}
+	} else if fileExists(p("/etc/cron.d/adam-maintain")) {
+		wdSt, mtSt = "cron", "cron"
+	}
+
+	return Report{
+		ScriptVersion:   opts.CoreVersion,
+		TargetNWVersion: opts.TargetNWVersion,
+		Hostname:        host,
+		Lang:            opts.Lang,
+		NTPSync:         detectNTP(),
+		DiskAvailMB:     diskAvailMB("/"),
+		Firewall:        detectFirewallState(),
+		Timers: TimersReport{
+			Watchdog: wdSt,
+			Maintain: mtSt,
+		},
+		Services: ServicesReport{
+			Nowhere:     NowhereServiceReport{Installed: nwInstalled, Role: role, State: svcState("nowhere", nwInstalled, initB)},
+			Snell:       BasicServiceReport{Installed: snInstalled, State: svcState("snell", snInstalled, initB)},
+			Xray:        XrayServiceReport{Installed: xrInstalled, Nodes: xrNodes, State: svcState("adam-xray", xrInstalled, initB)},
+			Realm:       BasicServiceReport{Installed: rmInstalled, State: svcState("adam-realm", rmInstalled, initB)},
+			Caddy:       BasicServiceReport{Installed: cdInstalled, State: svcState("adam-caddy", cdInstalled, initB)},
+			Cloudflared: BasicServiceReport{Installed: cfInstalled, State: svcState("adam-cloudflared", cfInstalled, initB)},
+		},
+		PermIssueCount: len(permIssues),
+		PermIssues:     permIssues,
+	}
+}
+
+func (r Report) ToJSON() (string, error) {
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(b) + "\n", nil
+}
+
+func isExec(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir() && (fi.Mode()&0o111) != 0
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func permOK(path string, forbidMask os.FileMode) bool {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return true // absent file has no permission violation
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	return (fi.Mode().Perm() & forbidMask) == 0
+}
+
+func diskAvailMB(path string) uint64 {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0
+	}
+	return (st.Bavail * uint64(st.Bsize)) / (1024 * 1024)
+}
+
+func detectNTP() string {
+	if _, err := exec.LookPath("timedatectl"); err == nil {
+		if out, err := exec.Command("timedatectl", "show", "-p", "NTPSynchronized", "--value").Output(); err == nil {
+			v := strings.TrimSpace(string(out))
+			if v == "yes" {
+				return "synced"
+			}
+			if v == "no" {
+				return "unsynced"
+			}
+		}
+	}
+	return "unknown"
+}
+
+func detectFirewallState() string {
+	if _, err := exec.LookPath("ufw"); err == nil {
+		cmd := exec.Command("ufw", "status")
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		if out, err := cmd.Output(); err == nil {
+			fields := strings.Fields(strings.Split(string(out), "\n")[0])
+			if len(fields) >= 2 {
+				return fields[1]
+			}
+		}
+		return "unknown"
+	}
+	if _, err := exec.LookPath("firewall-cmd"); err == nil {
+		if exec.Command("firewall-cmd", "--state").Run() == nil {
+			return "firewalld-active"
+		}
+		return "firewalld-inactive"
+	}
+	return "not-installed"
+}
+
+func svcState(unit string, installed bool, initB string) string {
+	if !installed {
+		return "not-installed"
+	}
+	if initB == "systemd" {
+		if exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil {
+			return "active"
+		}
+		return "inactive"
+	}
+	if initB == "openrc" {
+		if exec.Command("rc-service", unit, "status").Run() == nil {
+			return "active"
+		}
+		return "inactive"
+	}
+	return "no-init"
+}
