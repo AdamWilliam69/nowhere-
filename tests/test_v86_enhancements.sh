@@ -267,7 +267,7 @@ if bash -c '
     set -euo pipefail; source "'"$TMP/lib.sh"'"
     XRAY_BIN="'"$TMP/e7/fake-xray"'"; XRAY_CONF_D="'"$TMP/e9/conf.d"'"; XRAY_NODE_DIR="'"$TMP/e9/nodes"'"; XRAY_STATE_FILE="'"$TMP/e9/state.env"'"; XRAY_PUBLIC_HOST="1.2.3.4"
     xray_require() { return 0; }; xray_reload() { return 0; }; xray_fix_perms() { return 0; }
-    xray_host_domain() { return 1; }; ufw_active() { return 1; }; reserved_ports_sync() { return 0; }
+    xray_host_domain() { return 1; }; ufw_installed() { return 1; }; ufw_active() { return 1; }; reserved_ports_sync() { return 0; }
     tcp_port_conflict() { return 1; }; port_used_by_other_services() { return 1; }; xray_port_used() { return 1; }
     xray_probe_reality_target() { XR_RTT_MS=25; return 0; }
     # 1) Change SNI (option 1 -> custom option 3 -> www.oracle.com)
