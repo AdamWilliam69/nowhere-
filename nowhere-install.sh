@@ -3048,11 +3048,44 @@ Lf() {
     printf "$(L "$tmpl")" "$@"
 }
 
+# prompt_read PROMPT VARNAME：在 PTY 与非 PTY（管道/脚本 stdin）下均稳定显示提示并读入一行（自动去除尾部 CR）
+prompt_read() {
+    local _pr_prompt="$1" _pr_var="$2" _pr_val="" _pr_rc=0
+    if [ -t 0 ] && [ -t 2 ]; then
+        read -rp "$_pr_prompt" _pr_val || _pr_rc=$?
+    else
+        printf '%s' "$_pr_prompt"
+        read -r _pr_val || _pr_rc=$?
+        [ -t 0 ] || printf '\n'
+    fi
+    printf -v "$_pr_var" '%s' "${_pr_val%$'\r'}"
+    return "$_pr_rc"
+}
+
+# prompt_secret PROMPT VARNAME：同 prompt_read，但在 PTY 下隐藏回显（read -rsp）并自动换行
+prompt_secret() {
+    local _pr_prompt="$1" _pr_var="$2" _pr_val="" _pr_rc=0
+    if [ -t 0 ] && [ -t 2 ]; then
+        read -rsp "$_pr_prompt" _pr_val || _pr_rc=$?
+        echo ""
+    elif [ -t 0 ]; then
+        printf '%s' "$_pr_prompt"
+        read -rs _pr_val || _pr_rc=$?
+        echo ""
+    else
+        printf '%s' "$_pr_prompt"
+        read -r _pr_val || _pr_rc=$?
+        printf '\n'
+    fi
+    printf -v "$_pr_var" '%s' "${_pr_val%$'\r'}"
+    return "$_pr_rc"
+}
+
 set_lang_menu() {
     local _lang_choice=""
     echo "  1) $(L '中文') (zh)"
     echo "  2) English (en)"
-    read -rp "$(L '请选择') [1/2]: " _lang_choice || return 0
+    prompt_read "$(L '请选择') [1/2]: " _lang_choice || return 0
     case "$_lang_choice" in
         1) set_lang zh ;;
         2) set_lang en ;;
@@ -3070,7 +3103,7 @@ ask_lang_first_time() {
     [ -t 0 ] || return 0
     echo "  1) 中文 (zh)"
     echo "  2) English (en)"
-    read -rp "请选择语言 / Choose language [1/2, default 1]: " _first_lang || return 0
+    prompt_read "请选择语言 / Choose language [1/2, default 1]: " _first_lang || return 0
     case "$_first_lang" in 2) set_lang en ;; *) set_lang zh ;; esac
 }
 
@@ -3190,11 +3223,11 @@ confirm() {
         [ "$def" = "y" ] && return 0 || return 1
     fi
     if [ "$def" = "y" ]; then
-        read -rp "$(L "$prompt") [Y/n]: " ans || { [ -n "$ans" ] || return 1; }
+        prompt_read "$(L "$prompt") [Y/n]: " ans || { [ -n "$ans" ] || return 1; }
         ans="${ans//[[:space:]]/}"
         [[ ! "${ans,,}" =~ ^(n|no)$ ]]
     else
-        read -rp "$(L "$prompt") [y/N]: " ans || { [ -n "$ans" ] || return 1; }
+        prompt_read "$(L "$prompt") [y/N]: " ans || { [ -n "$ans" ] || return 1; }
         ans="${ans//[[:space:]]/}"
         [[ "${ans,,}" =~ ^(y|yes)$ ]]
     fi
@@ -3202,7 +3235,7 @@ confirm() {
 
 pause_return() {
     echo ""
-    read -rp "$(L '按回车返回菜单...') " _ || true
+    prompt_read "$(L '按回车返回菜单...') " _ || true
 }
 
 # 在子 shell 中执行一个菜单动作：动作里的 error/exit、set -e 触发的中止、Ctrl+C
@@ -5494,9 +5527,9 @@ maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志
         return 0
     fi
     if command -v flock >/dev/null 2>&1; then
-        exec 9> "$MAINT_LOCK" 2>/dev/null || return 0
+        { exec 9> "$MAINT_LOCK"; } 2>/dev/null || return 0
         if ! _flock_acquire "$wait_s" 9; then
-            exec 9>&- 2>/dev/null || true
+            { exec 9>&-; } 2>/dev/null || true
             maint_log "$(L '另一个维护任务仍在运行，本次跳过')"
             return 1
         fi
@@ -5799,7 +5832,7 @@ maint_daily() {
         if script_self_update_auto; then
             # 换成新脚本继续跑后面的步骤，让新逻辑当天就生效（exec 前显式清理临时目录）
             _cleanup
-            exec 9>&- 2>/dev/null || true
+            { exec 9>&-; } 2>/dev/null || true
             _MAINT_LOCK_PID=""
             _MAINT_LOCK_DIR=""
             ADAM_REEXEC=1 exec "$MANAGER_PATH" maintain
@@ -5917,7 +5950,7 @@ maint_run_now() {
     ( maint_daily )
     echo ""
     info "$(L '立即执行一次保活巡检...')"
-    exec 9>&- 2>/dev/null || true
+    { exec 9>&-; } 2>/dev/null || true
     _MAINT_LOCK_PID=""
     maint_watchdog
     success "$(L '执行完毕')"
@@ -7152,9 +7185,9 @@ cert_reg_acquire_port80() {
     lock_parent="$(dirname "$CERT_REG_LOCK")"
     if [ -w "$lock_parent" ] || [ -w "$CERT_REG_LOCK" ]; then
         if command -v flock >/dev/null 2>&1; then
-            exec 8> "$CERT_REG_LOCK" 2>/dev/null || true
+            { exec 8> "$CERT_REG_LOCK"; } 2>/dev/null || true
             if ! _flock_acquire "$wait_s" 8; then
-                exec 8>&- 2>/dev/null || true
+                { exec 8>&-; } 2>/dev/null || true
                 warn "$(L '80 端口 ACME 租约正被其他证书任务占用，请稍后重试')"
                 return 1
             fi
@@ -7222,7 +7255,7 @@ cert_reg_release_port80() {
     _CERT_REG_PAUSED_SVCS=()
     rm -f "$CERT_REG_SENTINEL" 2>/dev/null || true
     if [ -e /proc/self/fd/8 ]; then
-        exec 8>&- 2>/dev/null || true
+        { exec 8>&-; } 2>/dev/null || true
     fi
     if [ -n "${_CERT_REG_LOCK_DIR:-}" ] && [ -d "$_CERT_REG_LOCK_DIR" ]; then
         rm -rf "$_CERT_REG_LOCK_DIR" 2>/dev/null || true
@@ -9826,7 +9859,7 @@ prompt_cloudflare_creds() {
     echo "  1) $(L 'Global API Key（需邮箱）')"
     echo "  2) $(L 'API Token（建议，只需 Token，需 Zone:DNS:Edit 权限）')"
     while true; do
-        read -rp "$(L '选择') [$(L '1/2，默认2')]: " choice || { [ -n "$choice" ] || return 1; }
+        prompt_read "$(L '选择') [$(L '1/2，默认2')]: " choice || { [ -n "$choice" ] || return 1; }
         case "${choice:-2}" in
             1) CF_AUTH_TYPE="1"; break ;;
             2) CF_AUTH_TYPE="2"; break ;;
@@ -9835,8 +9868,8 @@ prompt_cloudflare_creds() {
     done
     if [ "$CF_AUTH_TYPE" = "1" ]; then
         while true; do
-            read -rp "Cloudflare Email ($(L '输入 q 取消')): " email || { [ -n "$email" ] || return 1; }
-            email="$(printf '%s' "$email" | tr -d ' \r\n')"
+            prompt_read "Cloudflare Email ($(L '输入 q 取消')): " email || { [ -n "$email" ] || return 1; }
+            email="$(printf '%s' "$email" | tr -d ' \t\r\n')"
             [ "$email" = "q" ] && return 1
             [ -n "$email" ] && break
             warn "$(L 'Cloudflare 邮箱不能为空')"
@@ -9846,8 +9879,8 @@ prompt_cloudflare_creds() {
         CF_EMAIL=""
     fi
     while true; do
-        read -rsp "$(L 'Cloudflare API Token（建议）或 Global API Key（输入不回显）:') " key || { [ -n "$key" ] || return 1; }; echo
-        key="$(printf '%s' "$key" | tr -d ' \r\n')"
+        prompt_secret "$(L 'Cloudflare API Token（建议）或 Global API Key（输入不回显）:') " key || { [ -n "$key" ] || return 1; }
+        key="$(printf '%s' "$key" | tr -d ' \t\r\n')"
         [ "$key" = "q" ] && return 1
         [ -n "$key" ] && break
         warn "$(L 'Cloudflare 凭证不能为空')"
@@ -10701,7 +10734,7 @@ show_menu() {
         echo -e "  ${YELLOW}$(L '提示：可直接输入')${NC} ${CYAN}adam${NC} ${YELLOW}$(L '唤出此菜单，或用')${NC} ${CYAN}zt${NC}/${CYAN}pz${NC}/${CYAN}cxpz${NC}/${CYAN}cq${NC} ${YELLOW}$(L '快捷执行；')${NC}${CYAN}adam help${NC} ${YELLOW}$(L '查看全部子命令')${NC}"
         divider
     fi
-    read -rp "$(L '请选择操作') [0-10]: " MENU_CHOICE || exit 0
+    prompt_read "$(L '请选择操作') [0-10]: " MENU_CHOICE || exit 0
 }
 
 nowhere_state_text() {
@@ -10752,7 +10785,7 @@ nowhere_menu() {
         echo -e "  ${GREEN}19)${NC} $(L '一键修复（单元 / 权限 / 证书同步 / 保留端口 / 防火墙）')"
         echo -e "  ${GREEN}0)${NC}  $(L '返回主菜单')"
         divider
-        read -rp "$(L '请选择') [0-19]: " choice || return 0
+        prompt_read "$(L '请选择') [0-19]: " choice || return 0
         case "$choice" in
             1)  run_action do_install ;;
             2)  run_action do_install_egress_service ;;
@@ -10906,7 +10939,7 @@ _nw_prompt_cert_and_net() {
     echo "  3) Let'$(L 's Encrypt DNS-01 通用 - 支持多种 DNS 服务商（自动续期）')"
     echo "  4) $(L 'Cloudflare DNS-01 - 需要 CF API Key（自动续期，推荐）')"
     while true; do
-        read -rp "$(L '请选择') [$(L '1/2/3/4，默认4')]: " CERT_CHOICE || { [ -n "$CERT_CHOICE" ] || return 1; }
+        prompt_read "$(L '请选择') [$(L '1/2/3/4，默认4')]: " CERT_CHOICE || { [ -n "$CERT_CHOICE" ] || return 1; }
         CERT_CHOICE=${CERT_CHOICE:-4}
         case $CERT_CHOICE in
             1) TLS_MODE=1; CERT_METHOD="self-signed" ; break ;;
@@ -10926,8 +10959,8 @@ _nw_prompt_cert_and_net() {
     divider
     if [ "$TLS_MODE" = "2" ]; then
         while true; do
-            read -rp "$(L '请输入域名（如: nhk.example.com）:') " DOMAIN || { [ -n "$DOMAIN" ] || return 1; }
-            DOMAIN=$(echo "$DOMAIN" | tr -d ' \r\n')
+            prompt_read "$(L '请输入域名（如: nhk.example.com）:') " DOMAIN || { [ -n "$DOMAIN" ] || return 1; }
+            DOMAIN="$(printf '%s' "$DOMAIN" | tr -d ' \t\r\n')"
             DOMAIN="${DOMAIN,,}"
             [[ -z "$DOMAIN" ]] && { echo -e "${RED}$(L '域名不能为空')${NC}"; continue; }
             is_valid_domain "$DOMAIN" || { echo -e "${RED}$(L '域名格式不正确')${NC}"; continue; }
@@ -10938,9 +10971,9 @@ _nw_prompt_cert_and_net() {
         info "$(L '自签模式无需域名，将自动探测公网 IP 作为客户端连接地址')"
         DETECTED_IP="$(detect_public_host)"
         while true; do
-            read -rp "$(L '公网 IP/域名（用于 Anywhere/Vector/Egress 连接，回车使用探测值') ${DETECTED_IP:-$(L '未探测到，请手动输入')}$(L '）:') " PUBLIC_HOST || { [ -n "$PUBLIC_HOST" ] || return 1; }
+            prompt_read "$(L '公网 IP/域名（用于 Anywhere/Vector/Egress 连接，回车使用探测值') ${DETECTED_IP:-$(L '未探测到，请手动输入')}$(L '）:') " PUBLIC_HOST || { [ -n "$PUBLIC_HOST" ] || return 1; }
             PUBLIC_HOST=${PUBLIC_HOST:-$DETECTED_IP}
-            PUBLIC_HOST=$(echo "$PUBLIC_HOST" | tr -d ' \r\n')
+            PUBLIC_HOST="$(printf '%s' "$PUBLIC_HOST" | tr -d ' \t\r\n')"
             is_safe_host "$PUBLIC_HOST" && break
             echo -e "${RED}$(L '地址不能为空，且只能包含字母、数字和 . : - _') [ ]${NC}"
         done
@@ -10951,8 +10984,8 @@ _nw_prompt_cert_and_net() {
     EMAIL=""
     if [ "$TLS_MODE" = "2" ]; then
         while true; do
-            read -rp "$(L '请输入邮箱（用于证书申请/找回）:') " EMAIL || { [ -n "$EMAIL" ] || return 1; }
-            EMAIL=$(echo "$EMAIL" | tr -d ' \r\n')
+            prompt_read "$(L '请输入邮箱（用于证书申请/找回）:') " EMAIL || { [ -n "$EMAIL" ] || return 1; }
+            EMAIL="$(printf '%s' "$EMAIL" | tr -d ' \t\r\n')"
             [[ ! "$EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] && { echo -e "${RED}$(L '邮箱格式不正确')${NC}"; continue; }
             break
         done
@@ -10971,7 +11004,7 @@ _nw_prompt_cert_and_net() {
             echo ""
             echo -e "${BOLD}$(L 'DNS 服务商：')${NC}"
             echo "  1) Cloudflare  2) DNSPod  3) $(L '阿里云  4')) $(L '其他/手动')"
-            read -rp "$(L '选择') [$(L '1-4，默认1')]: " DNS_PROVIDER || { [ -n "$DNS_PROVIDER" ] || return 1; }
+            prompt_read "$(L '选择') [$(L '1-4，默认1')]: " DNS_PROVIDER || { [ -n "$DNS_PROVIDER" ] || return 1; }
             DNS_PROVIDER=${DNS_PROVIDER:-1}
             case $DNS_PROVIDER in
                 1)
@@ -10987,14 +11020,14 @@ _nw_prompt_cert_and_net() {
                     fi
                     continue ;;
                 2)
-                    read -rp "DNSPod ID: " DNSPOD_ID || { [ -n "$DNSPOD_ID" ] || return 1; }
-                    read -rsp "$(L 'DNSPod Token（输入不回显）:') " DNSPOD_TOKEN || { [ -n "$DNSPOD_TOKEN" ] || return 1; }; echo
+                    prompt_read "DNSPod ID: " DNSPOD_ID || { [ -n "$DNSPOD_ID" ] || return 1; }
+                    prompt_secret "$(L 'DNSPod Token（输入不回显）:') " DNSPOD_TOKEN || { [ -n "$DNSPOD_TOKEN" ] || return 1; }
                     if [ -z "$DNSPOD_ID" ] || [ -z "$DNSPOD_TOKEN" ]; then warn "$(L 'DNSPod 凭证不能为空')"; continue; fi
                     export DP_Id="${DNSPOD_ID}" DP_Key="${DNSPOD_TOKEN}"
                     DNS_API="dns_dp"; break ;;
                 3)
-                    read -rp "$(L '阿里云 AccessKey ID:') " ALI_ID || { [ -n "$ALI_ID" ] || return 1; }
-                    read -rsp "$(L '阿里云 AccessKey Secret（输入不回显）:') " ALI_SECRET || { [ -n "$ALI_SECRET" ] || return 1; }; echo
+                    prompt_read "$(L '阿里云 AccessKey ID:') " ALI_ID || { [ -n "$ALI_ID" ] || return 1; }
+                    prompt_secret "$(L '阿里云 AccessKey Secret（输入不回显）:') " ALI_SECRET || { [ -n "$ALI_SECRET" ] || return 1; }
                     if [ -z "$ALI_ID" ] || [ -z "$ALI_SECRET" ]; then warn "$(L '阿里云凭证不能为空')"; continue; fi
                     export Ali_Key="${ALI_ID}" Ali_Secret="${ALI_SECRET}"
                     DNS_API="dns_ali"; break ;;
@@ -11013,7 +11046,7 @@ _nw_prompt_listen() {
     echo -e "${BOLD}$(L '端口模式（v3 端点路径语法）：')${NC}"
     echo "  1) $(L 'TLS 与 QUIC 共用同一端口，如') *$(L ':443（推荐）')"
     echo "  2) $(L 'TLS 与 QUIC 分开端口，如') */tcp:2000/udp:2001"
-    read -rp "$(L '选择') [$(L '1/2，默认1')]: " PORT_MODE_CHOICE || { [ -n "$PORT_MODE_CHOICE" ] || return 1; }
+    prompt_read "$(L '选择') [$(L '1/2，默认1')]: " PORT_MODE_CHOICE || { [ -n "$PORT_MODE_CHOICE" ] || return 1; }
     case ${PORT_MODE_CHOICE:-1} in
         2) PORT_MODE="split" ;;
         *) PORT_MODE="same" ;;
@@ -11022,13 +11055,13 @@ _nw_prompt_listen() {
     if [ "$PORT_MODE" = "split" ]; then
         NET="mix"
         while true; do
-            read -rp "$(L 'TLS/TCP 端口（回车默认2000）:') " TCP_PORT || { [ -n "$TCP_PORT" ] || return 1; }
+            prompt_read "$(L 'TLS/TCP 端口（回车默认2000）:') " TCP_PORT || { [ -n "$TCP_PORT" ] || return 1; }
             TCP_PORT=${TCP_PORT:-2000}
             validate_port "$TCP_PORT" && { TCP_PORT=$((10#$TCP_PORT)); break; }
             warn "$(L '端口不合法（1-65535）')"
         done
         while true; do
-            read -rp "$(L 'QUIC/UDP 端口（回车默认2001）:') " UDP_PORT || { [ -n "$UDP_PORT" ] || return 1; }
+            prompt_read "$(L 'QUIC/UDP 端口（回车默认2001）:') " UDP_PORT || { [ -n "$UDP_PORT" ] || return 1; }
             UDP_PORT=${UDP_PORT:-2001}
             if ! validate_port "$UDP_PORT"; then warn "$(L '端口不合法（1-65535）')"; continue; fi
             UDP_PORT=$((10#$UDP_PORT))
@@ -11041,7 +11074,7 @@ _nw_prompt_listen() {
         PORT="$TCP_PORT"
     else
         while true; do
-            read -rp "$(L '监听端口（回车默认443）:') " PORT || { [ -n "$PORT" ] || return 1; }
+            prompt_read "$(L '监听端口（回车默认443）:') " PORT || { [ -n "$PORT" ] || return 1; }
             PORT=${PORT:-443}
             validate_port "$PORT" && { PORT=$((10#$PORT)); break; }
             warn "$(L '端口不合法（1-65535）')"
@@ -11054,28 +11087,28 @@ _nw_prompt_listen() {
         echo "  1) $(L 'mix - TLS/TCP + QUIC/UDP 双栈（HOST:PORT，推荐）')"
         echo "  2) $(L 'tcp - 仅 TLS/TCP（HOST/tcp:PORT）')"
         echo "  3) $(L 'udp - 仅 QUIC/UDP（HOST/udp:PORT）')"
-        read -rp "$(L '选择') [$(L '1/2/3，默认1')]: " NET_CHOICE || { [ -n "$NET_CHOICE" ] || return 1; }
+        prompt_read "$(L '选择') [$(L '1/2/3，默认1')]: " NET_CHOICE || { [ -n "$NET_CHOICE" ] || return 1; }
         case ${NET_CHOICE:-1} in
             1) NET="mix" ;; 2) NET="tcp" ;; 3) NET="udp" ;; *) NET="mix" ;;
         esac
     fi
 
     TCP_FAMILY=""; UDP_FAMILY=""
-    read -rp "$(L '是否限制监听地址族？（默认不限；IPv6 未真正开通的 VPS 可选仅 IPv4）')[y/N]: " FAM_CHOICE || { [ -n "$FAM_CHOICE" ] || return 1; }
+    prompt_read "$(L '是否限制监听地址族？（默认不限；IPv6 未真正开通的 VPS 可选仅 IPv4）')[y/N]: " FAM_CHOICE || { [ -n "$FAM_CHOICE" ] || return 1; }
     if [[ "$FAM_CHOICE" =~ ^[Yy]$ ]]; then
         if has_tcp; then
-            read -rp "  $(L 'TCP 地址族') [$(L '4=仅IPv4 / 6=仅IPv6 / 回车=不限')]: " TCP_FAMILY_IN || { [ -n "$TCP_FAMILY_IN" ] || return 1; }
+            prompt_read "  $(L 'TCP 地址族') [$(L '4=仅IPv4 / 6=仅IPv6 / 回车=不限')]: " TCP_FAMILY_IN || { [ -n "$TCP_FAMILY_IN" ] || return 1; }
             case "$TCP_FAMILY_IN" in 4) TCP_FAMILY="4" ;; 6) TCP_FAMILY="6" ;; *) TCP_FAMILY="" ;; esac
         fi
         if has_udp; then
-            read -rp "  $(L 'UDP 地址族') [$(L '4=仅IPv4 / 6=仅IPv6 / 回车=不限')]: " UDP_FAMILY_IN || { [ -n "$UDP_FAMILY_IN" ] || return 1; }
+            prompt_read "  $(L 'UDP 地址族') [$(L '4=仅IPv4 / 6=仅IPv6 / 回车=不限')]: " UDP_FAMILY_IN || { [ -n "$UDP_FAMILY_IN" ] || return 1; }
             case "$UDP_FAMILY_IN" in 4) UDP_FAMILY="4" ;; 6) UDP_FAMILY="6" ;; *) UDP_FAMILY="" ;; esac
         fi
     fi
 
-    read -rp "$(L '监听地址（回车=') * $(L '通配，全监听；也可填具体 IP）:') " LISTEN_HOST || { [ -n "$LISTEN_HOST" ] || return 1; }
+    prompt_read "$(L '监听地址（回车=') * $(L '通配，全监听；也可填具体 IP）:') " LISTEN_HOST || { [ -n "$LISTEN_HOST" ] || return 1; }
     LISTEN_HOST=${LISTEN_HOST:-}
-    LISTEN_HOST=$(echo "$LISTEN_HOST" | tr -d ' \r\n')
+    LISTEN_HOST="$(printf '%s' "$LISTEN_HOST" | tr -d ' \t\r\n')"
     if [[ -n "$LISTEN_HOST" && "$LISTEN_HOST" != "*" ]] && ! is_safe_host "$LISTEN_HOST"; then
         warn "$(L '监听地址格式不合法，已改为') * $(L '通配')"
         LISTEN_HOST=""
@@ -11085,7 +11118,7 @@ _nw_prompt_listen() {
 
 _nw_prompt_security() {
     while true; do
-        read -rsp "$(L '共享密钥 Shared Key（输入不回显，回车自动生成 32 位十六进制）:') " SHARED_KEY || { [ -n "$SHARED_KEY" ] || return 1; }; echo
+        prompt_secret "$(L '共享密钥 Shared Key（输入不回显，回车自动生成 32 位十六进制）:') " SHARED_KEY || { [ -n "$SHARED_KEY" ] || return 1; }
         if [ -z "$SHARED_KEY" ]; then
             SHARED_KEY="$(gen_key || true)"
             if is_valid_key "$SHARED_KEY"; then
@@ -11104,7 +11137,7 @@ _nw_prompt_security() {
 
     echo ""
     echo -e "${BOLD}$(L 'Morph 流量乱形')${NC}$(L '（')${YELLOW}$(L 'v3 默认开启 morph=1；仅做流量形态混淆，不提供额外加密；两端必须一致，没有协商/回退')${NC}$(L '）：')"
-    read -rp "$(L '是否开启') [Y/n]: " MORPH_CHOICE || { [ -n "$MORPH_CHOICE" ] || return 1; }
+    prompt_read "$(L '是否开启') [Y/n]: " MORPH_CHOICE || { [ -n "$MORPH_CHOICE" ] || return 1; }
     if [[ "$MORPH_CHOICE" =~ ^[Nn]$ ]]; then MORPH="0"; else MORPH="$DEFAULT_MORPH"; fi
 
     MORPH_GRADE="$DEFAULT_MORPH_GRADE"
@@ -11115,7 +11148,7 @@ _nw_prompt_security() {
         echo -e "${BOLD}$(L 'Morph 档位 grade=')${NC}$(L '（')${YELLOW}$(L 'v3.5.0 新增；两端必须一致，没有协商/回退；选 core 时两端均须') ≥ v3.5.0${NC}$(L '）：')"
         echo "  1) $(L 'full - 全量乱形（默认，兼容 v3.3.0 / v3.4.0）')"
         echo "  2) $(L 'core - Core Morph 核心乱形（降低高负载开销，两端均须') ≥ v3.5.0$(L '）')"
-        read -rp "$(L '选择') [$(L '1/2，默认1')]: " GRADE_CHOICE || { [ -n "$GRADE_CHOICE" ] || return 1; }
+        prompt_read "$(L '选择') [$(L '1/2，默认1')]: " GRADE_CHOICE || { [ -n "$GRADE_CHOICE" ] || return 1; }
         case ${GRADE_CHOICE:-1} in
             2) MORPH_GRADE="core" ;;
             *) MORPH_GRADE="full" ;;
@@ -11125,7 +11158,7 @@ _nw_prompt_security() {
         echo -e "${BOLD}$(L 'Morph 掩码算法 cipher=')${NC}$(L '（')${YELLOW}$(L 'v3.4.0 新增；两端必须一致，没有协商/回退；选 aes 时两端均须') ≥ v3.4.0${NC}$(L '）：')"
         echo "  1) $(L 'chacha - ChaCha20-IETF（默认，兼容 v3.3.0 及以上）')"
         echo "  2) $(L 'aes    - AES-128-CTR（支持 AES-NI / ARMv8 硬件加速，两端均须') ≥ v3.4.0$(L '）')"
-        read -rp "$(L '选择') [$(L '1/2，默认1')]: " CIPHER_CHOICE || { [ -n "$CIPHER_CHOICE" ] || return 1; }
+        prompt_read "$(L '选择') [$(L '1/2，默认1')]: " CIPHER_CHOICE || { [ -n "$CIPHER_CHOICE" ] || return 1; }
         case ${CIPHER_CHOICE:-1} in
             2) MORPH_CIPHER="aes" ;;
             *) MORPH_CIPHER="chacha" ;;
@@ -11136,7 +11169,7 @@ _nw_prompt_security() {
         echo "  1) fade  - ASCII→$(L '低7位')→$(L '全8位渐变（默认，推荐）')"
         echo "  2) $(L 'full8 - 全程全 8 位随机')"
         echo "  3) $(L 'low7  - 全程低 7 位随机')"
-        read -rp "$(L '选择') [$(L '1/2/3，默认1')]: " PRELUDE_CHOICE || { [ -n "$PRELUDE_CHOICE" ] || return 1; }
+        prompt_read "$(L '选择') [$(L '1/2/3，默认1')]: " PRELUDE_CHOICE || { [ -n "$PRELUDE_CHOICE" ] || return 1; }
         case ${PRELUDE_CHOICE:-1} in
             2) MORPH_TCP_PRELUDE="full8" ;;
             3) MORPH_TCP_PRELUDE="low7" ;;
@@ -11148,7 +11181,7 @@ _nw_prompt_security() {
     HANDSHAKE_TIMEOUT="auto"
     echo ""
     echo -e "${BOLD}$(L '握手超时')${NC}$(L '（')${YELLOW}$(L 'NOW_HANDSHAKE_TIMEOUT；v3.3.0 起默认 auto（省略环境变量，由官方按 Shared Key 派生 3s–30s，抗固定超时指纹）；也可自定义时长如 10s / 500ms / 1m / 1h')${NC}$(L '）：')"
-    read -rp "$(L '握手超时') [$(L '回车默认') auto]: " HANDSHAKE_TIMEOUT_IN || { [ -n "$HANDSHAKE_TIMEOUT_IN" ] || return 1; }
+    prompt_read "$(L '握手超时') [$(L '回车默认') auto]: " HANDSHAKE_TIMEOUT_IN || { [ -n "$HANDSHAKE_TIMEOUT_IN" ] || return 1; }
     HANDSHAKE_TIMEOUT=${HANDSHAKE_TIMEOUT_IN:-auto}
     validate_handshake_timeout "$HANDSHAKE_TIMEOUT" || { warn "$(L '格式不合法（须为 auto 或正数+单位，如 10s / 500ms / 1m / 1h），已重置为 auto')"; HANDSHAKE_TIMEOUT="auto"; }
     return 0
@@ -11160,7 +11193,7 @@ _nw_prompt_outbound() {
     echo "  1) $(L 'direct - Portal 直接访问目标（默认）')"
     echo "  2) $(L 'SOCKS5 上游 - 经一层 SOCKS5 代理出站（链式代理）')"
     echo "  3) $(L 'egress - 远程 Egress 出口（目标解析/拨号在另一台主动回连的机器上，该机无需开放入站端口；可同时接多台）')"
-    read -rp "$(L '选择') [$(L '1/2/3，默认1')]: " OUT_CHOICE || { [ -n "$OUT_CHOICE" ] || return 1; }
+    prompt_read "$(L '选择') [$(L '1/2/3，默认1')]: " OUT_CHOICE || { [ -n "$OUT_CHOICE" ] || return 1; }
     case ${OUT_CHOICE:-1} in
         2) OUT_TYPE="socks" ;;
         3) OUT_TYPE="egress" ;;
@@ -11170,7 +11203,7 @@ _nw_prompt_outbound() {
     SOCKS="none"
     if [ "$OUT_TYPE" = "socks" ]; then
         while true; do
-            read -rsp "$(L 'SOCKS5 地址，格式 user:pass')@$(L 'host:port（输入不回显）:') " SOCKS || { [ -n "$SOCKS" ] || return 1; }; echo
+            prompt_secret "$(L 'SOCKS5 地址，格式 user:pass')@$(L 'host:port（输入不回显）:') " SOCKS || { [ -n "$SOCKS" ] || return 1; }
             if [ -z "$SOCKS" ]; then SOCKS="none"; OUT_TYPE="direct"; break; fi
             if validate_socks "$SOCKS"; then break; fi
             warn "$(L 'SOCKS5 格式不合法，已重置为 none 并改回 direct')"
@@ -11183,15 +11216,15 @@ _nw_prompt_outbound() {
         info "$(L 'out=egress 时 Portal 不能再设置 dial/dial4/dial6（与官方约束一致），目标源地址请在 Egress 端配置')"
     else
         echo ""
-        read -rp "$(L '出站源 IP dial（回车默认 auto；填 IP 会限定地址族，绑定失败不回退）:') " DIAL || { [ -n "$DIAL" ] || return 1; }
+        prompt_read "$(L '出站源 IP dial（回车默认 auto；填 IP 会限定地址族，绑定失败不回退）:') " DIAL || { [ -n "$DIAL" ] || return 1; }
         DIAL=${DIAL:-$DEFAULT_DIAL}
         validate_ip_or_auto "$DIAL" any || { warn "$(L 'dial 不是合法 IP 字面量，已重置为 auto')"; DIAL="auto"; }
-        read -rp "$(L '是否改用 dial4/dial6 分别绑定 IPv4/IPv6 源地址？')[y/N]: " DIAL46_CHOICE || { [ -n "$DIAL46_CHOICE" ] || return 1; }
+        prompt_read "$(L '是否改用 dial4/dial6 分别绑定 IPv4/IPv6 源地址？')[y/N]: " DIAL46_CHOICE || { [ -n "$DIAL46_CHOICE" ] || return 1; }
         if [[ "$DIAL46_CHOICE" =~ ^[Yy]$ ]]; then
             DIAL_MODE="dual"
-            read -rp "  $(L 'dial4（IPv4 源地址，回车默认 auto）:') " DIAL4 || { [ -n "$DIAL4" ] || return 1; }
+            prompt_read "  $(L 'dial4（IPv4 源地址，回车默认 auto）:') " DIAL4 || { [ -n "$DIAL4" ] || return 1; }
             DIAL4=${DIAL4:-auto}
-            read -rp "  $(L 'dial6（IPv6 源地址，回车默认 auto）:') " DIAL6 || { [ -n "$DIAL6" ] || return 1; }
+            prompt_read "  $(L 'dial6（IPv6 源地址，回车默认 auto）:') " DIAL6 || { [ -n "$DIAL6" ] || return 1; }
             DIAL6=${DIAL6:-auto}
             validate_ip_or_auto "$DIAL4" 4 || { warn "$(L 'dial4 不是合法 IPv4 字面量，已重置为 auto')"; DIAL4="auto"; }
             validate_ip_or_auto "$DIAL6" 6 || { warn "$(L 'dial6 不是合法 IPv6 字面量（IPv4-mapped 地址不被 v3 接受），已重置为 auto')"; DIAL6="auto"; }
@@ -11201,11 +11234,11 @@ _nw_prompt_outbound() {
 
     echo ""
     echo -e "${BOLD}$(L '限速设置（Portal/Vector/Egress 通用语义，0=不限速）：')${NC}"
-    read -rp "$(L '上行限速 Mbps，Vector')→$(L '目标（0=不限速）:') " RATE || { [ -n "$RATE" ] || return 1; }
+    prompt_read "$(L '上行限速 Mbps，Vector')→$(L '目标（0=不限速）:') " RATE || { [ -n "$RATE" ] || return 1; }
     RATE=${RATE:-0}
     validate_rate "$RATE" || { warn "$(L '输入不合法（须为 0..2147483647 的整数），重置为0')"; RATE=0; }
 
-    read -rp "$(L '下行限速 Mbps，目标')→$(L 'Vector（0=不限速）:') " ETAR || { [ -n "$ETAR" ] || return 1; }
+    prompt_read "$(L '下行限速 Mbps，目标')→$(L 'Vector（0=不限速）:') " ETAR || { [ -n "$ETAR" ] || return 1; }
     ETAR=${ETAR:-0}
     validate_rate "$ETAR" || { warn "$(L '输入不合法（须为 0..2147483647 的整数），重置为0')"; ETAR=0; }
     return 0
@@ -11214,13 +11247,13 @@ _nw_prompt_outbound() {
 _nw_prompt_clients() {
     echo ""
     echo -e "${BOLD}$(L '本地 Vector 客户端连接信息')${NC}$(L '（可选，在电脑/路由器上跑本地 SOCKS5 入口用 in=）：')"
-    read -rp "$(L '是否生成 Vector 连接信息？')[Y/n]: " GEN_VECTOR || { [ -n "$GEN_VECTOR" ] || return 1; }
+    prompt_read "$(L '是否生成 Vector 连接信息？')[Y/n]: " GEN_VECTOR || { [ -n "$GEN_VECTOR" ] || return 1; }
     GEN_VECTOR=${GEN_VECTOR:-y}
     if [[ "$GEN_VECTOR" =~ ^[Yy]$ ]]; then
         GENERATE_VECTOR="1"
         if has_tcp && has_udp; then
             echo "  $(L 'Vector 载体（二选一，v3 一条连接只用一种载体）  1')) tcp/TLS  2) udp/QUIC"
-            read -rp "  $(L '选择') [$(L '1/2，默认1')]: " VCARRIER_CHOICE || { [ -n "$VCARRIER_CHOICE" ] || return 1; }
+            prompt_read "  $(L '选择') [$(L '1/2，默认1')]: " VCARRIER_CHOICE || { [ -n "$VCARRIER_CHOICE" ] || return 1; }
             case ${VCARRIER_CHOICE:-1} in 2) VECTOR_CARRIER="udp" ;; *) VECTOR_CARRIER="tcp" ;; esac
         elif has_udp; then
             VECTOR_CARRIER="udp"
@@ -11230,7 +11263,7 @@ _nw_prompt_clients() {
             info "  $(L '当前 Portal 仅 TLS/TCP，Vector 载体自动选 tcp')"
         fi
         while true; do
-            read -rp "  $(L '本地 SOCKS5 监听 in=（回车默认') ${DEFAULT_VECTOR_SOCKS}$(L '，可带 user:pass')@$(L '）:') " VECTOR_SOCKS || { [ -n "$VECTOR_SOCKS" ] || return 1; }
+            prompt_read "  $(L '本地 SOCKS5 监听 in=（回车默认') ${DEFAULT_VECTOR_SOCKS}$(L '，可带 user:pass')@$(L '）:') " VECTOR_SOCKS || { [ -n "$VECTOR_SOCKS" ] || return 1; }
             VECTOR_SOCKS=${VECTOR_SOCKS:-$DEFAULT_VECTOR_SOCKS}
             if validate_socks "$VECTOR_SOCKS"; then break; fi
             warn "$(L '格式不合法:') ${VECTOR_SOCKS}"
@@ -11246,7 +11279,7 @@ _nw_prompt_clients() {
     if [ "$OUT_TYPE" = "egress" ]; then
         echo ""
         echo -e "${BOLD}$(L '远程 Egress 出口机连接信息')${NC}$(L '（在出口机上运行 egress:// 主动回连本 Portal）：')"
-        read -rp "$(L '是否生成 Egress 连接信息？')[Y/n]: " GEN_EGRESS || { [ -n "$GEN_EGRESS" ] || return 1; }
+        prompt_read "$(L '是否生成 Egress 连接信息？')[Y/n]: " GEN_EGRESS || { [ -n "$GEN_EGRESS" ] || return 1; }
         GEN_EGRESS=${GEN_EGRESS:-y}
         if [[ "$GEN_EGRESS" =~ ^[Yy]$ ]]; then
             GENERATE_EGRESS="1"
@@ -11254,7 +11287,7 @@ _nw_prompt_clients() {
                 echo "  $(L 'Egress 回连载体（v3.3.0 起两种都可用；一个连接串只选一种，多台出口机可以混用）')"
                 echo "    1) $(L 'udp / QUIC - 一条连接承载多条 Flow（推荐）')"
                 echo "    2) $(L 'tcp / TLS  - 每条 Flow 独占一条 TLS 连接，出口机自动维护预建连接池；UDP 被限制的网络选这个（出口机需') ≥ $(L 'v3.3.0）')"
-                read -rp "  $(L '选择') [$(L '1/2，默认1')]: " ECARRIER_CHOICE || { [ -n "$ECARRIER_CHOICE" ] || return 1; }
+                prompt_read "  $(L '选择') [$(L '1/2，默认1')]: " ECARRIER_CHOICE || { [ -n "$ECARRIER_CHOICE" ] || return 1; }
                 case ${ECARRIER_CHOICE:-1} in 2) EGRESS_CARRIER="tcp" ;; *) EGRESS_CARRIER="udp" ;; esac
             elif has_udp; then
                 EGRESS_CARRIER="udp"
@@ -11262,15 +11295,15 @@ _nw_prompt_clients() {
                 EGRESS_CARRIER="tcp"
                 info "  $(L '当前 Portal 仅 TLS/TCP，Egress 载体自动选 tcp（出口机需') ≥ $(L 'v3.3.0）')"
             fi
-            read -rp "  $(L 'Egress 端出站源 IP dial（在出口机上绑定目标连接源地址，回车默认 auto）:') " EGRESS_DIAL || { [ -n "$EGRESS_DIAL" ] || return 1; }
+            prompt_read "  $(L 'Egress 端出站源 IP dial（在出口机上绑定目标连接源地址，回车默认 auto）:') " EGRESS_DIAL || { [ -n "$EGRESS_DIAL" ] || return 1; }
             EGRESS_DIAL=${EGRESS_DIAL:-auto}
             validate_ip_or_auto "$EGRESS_DIAL" any || { warn "$(L 'Egress dial 不是合法 IP 字面量，已重置为 auto')"; EGRESS_DIAL="auto"; }
-            read -rp "  $(L '是否改用 dial4/dial6 分别绑定 IPv4/IPv6 目标出站源地址？')[y/N]: " EGRESS_DIAL46_CHOICE || { [ -n "$EGRESS_DIAL46_CHOICE" ] || return 1; }
+            prompt_read "  $(L '是否改用 dial4/dial6 分别绑定 IPv4/IPv6 目标出站源地址？')[y/N]: " EGRESS_DIAL46_CHOICE || { [ -n "$EGRESS_DIAL46_CHOICE" ] || return 1; }
             if [[ "$EGRESS_DIAL46_CHOICE" =~ ^[Yy]$ ]]; then
                 EGRESS_DIAL_MODE="dual"
-                read -rp "    $(L 'dial4（IPv4 源地址，回车默认 auto）:') " EGRESS_DIAL4 || { [ -n "$EGRESS_DIAL4" ] || return 1; }
+                prompt_read "    $(L 'dial4（IPv4 源地址，回车默认 auto）:') " EGRESS_DIAL4 || { [ -n "$EGRESS_DIAL4" ] || return 1; }
                 EGRESS_DIAL4=${EGRESS_DIAL4:-auto}
-                read -rp "    $(L 'dial6（IPv6 源地址，回车默认 auto）:') " EGRESS_DIAL6 || { [ -n "$EGRESS_DIAL6" ] || return 1; }
+                prompt_read "    $(L 'dial6（IPv6 源地址，回车默认 auto）:') " EGRESS_DIAL6 || { [ -n "$EGRESS_DIAL6" ] || return 1; }
                 EGRESS_DIAL6=${EGRESS_DIAL6:-auto}
                 validate_ip_or_auto "$EGRESS_DIAL4" 4 || { warn "$(L 'Egress dial4 不是合法 IPv4 字面量，已重置为 auto')"; EGRESS_DIAL4="auto"; }
                 validate_ip_or_auto "$EGRESS_DIAL6" 6 || { warn "$(L 'Egress dial6 不是合法 IPv6 字面量（IPv4-mapped 地址不被 v3 接受），已重置为 auto')"; EGRESS_DIAL6="auto"; }
@@ -11344,7 +11377,7 @@ do_install() {
         echo "  2) $(L '丢弃草稿，重新从头填写')"
         echo "  0) $(L '返回主菜单')"
         local draft_c=""
-        read -rp "$(L '选择') [1/2/0, $(L '默认') 1]: " draft_c || return 0
+        prompt_read "$(L '选择') [1/2/0, $(L '默认') 1]: " draft_c || return 0
         case "${draft_c:-1}" in
             1)
                 if load_install_draft; then
@@ -11365,7 +11398,7 @@ do_install() {
             divider
             echo "  1) 中文 (zh)"
             echo "  2) English (en)"
-            read -rp "Select / $(L '选择') [1/2, default ${ADAM_LANG}]: " _inst_lang || { [ -n "$_inst_lang" ] || return 1; }
+            prompt_read "Select / $(L '选择') [1/2, default ${ADAM_LANG}]: " _inst_lang || { [ -n "$_inst_lang" ] || return 1; }
             case "$_inst_lang" in 2|en|EN) set_lang en ;; 1|zh|ZH) set_lang zh ;; *) : ;; esac
         fi
 
@@ -11392,7 +11425,7 @@ do_install() {
         echo "  4) $(L '修改 Portal 出口 / 出站源 IP / 限速')"
         echo "  5) $(L '修改 Vector / Egress 客户端连接信息选项')"
         echo "  n) $(L '取消退出（可选择保留草稿以便下次继续）')"
-        read -rp "$(L '请选择') [y/1-5/n]: " CONFIRM || return 1
+        prompt_read "$(L '请选择') [y/1-5/n]: " CONFIRM || return 1
         case "${CONFIRM,,}" in
             y|yes) save_install_draft; break ;;
             1) _nw_prompt_cert_and_net && { save_install_draft; info "$(L '已更新安装配置，请再次核对')"; } ;;
@@ -11478,7 +11511,7 @@ do_install() {
             echo "  3) $(L '更换证书方式 / 域名（如改用 DNS-01 或自签 tls=1）')"
             echo "  0) $(L '暂停并保留安装草稿（修好 DNS/80端口 后重新运行安装即可继续）')"
             local cert_rec=""
-            read -rp "$(L '选择') [1/2/3/0]: " cert_rec || { save_install_draft; return 1; }
+            prompt_read "$(L '选择') [1/2/3/0]: " cert_rec || { save_install_draft; return 1; }
             case "$cert_rec" in
                 1) continue ;;
                 2)
@@ -11572,7 +11605,7 @@ do_install() {
         echo "  3) $(L '忽略占用强制继续')"
         echo "  0) $(L '暂停并保留安装草稿')"
         local p_act=""
-        read -rp "$(L '选择') [1/2/3/0]: " p_act || { save_install_draft; return 1; }
+        prompt_read "$(L '选择') [1/2/3/0]: " p_act || { save_install_draft; return 1; }
         case "$p_act" in
             1) _nw_prompt_listen || true; save_install_draft ;;
             2) continue ;;

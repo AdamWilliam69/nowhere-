@@ -485,6 +485,152 @@ EOF
     grep -q -- "--no-autoupdate tunnel --url" "'"$SCRIPT"'"
 '; then ok "H17: Snell, Xray, Xray-Fwd, Realm, Caddy & CF Tunnel module fixes verified"; else fail "H17"; fi
 
+# ── WIZ-01: maint_lock/cert_reg keep stderr intact & wizard prompts display in scripted stdin + PTY ──
+if bash -c '
+    set -euo pipefail; source "'"$TMP/lib.sh"'"
+    MAINT_LOCK="'"$TMP/wiz.lock"'"
+    CERT_REG_LOCK="'"$TMP/wiz-p80.lock"'"
+    CERT_REG_SENTINEL="'"$TMP/wiz-p80.sent"'"
+    tcp_port_conflict() { return 1; }
+    svc_control() { return 1; }
+
+    # 1) Verify maint_lock and cert_reg_acquire_port80/release_port80 NEVER redirect fd 2 to /dev/null
+    err_out="$(
+        (
+            maint_lock 0
+            echo "STDERR_AFTER_MAINT_LOCK" >&2
+            cert_reg_acquire_port80 test 1
+            echo "STDERR_AFTER_CERT_LOCK" >&2
+            cert_reg_release_port80
+            echo "STDERR_AFTER_CERT_RELEASE" >&2
+        ) 2>&1 >/dev/null
+    )"
+    [[ "$err_out" == *"STDERR_AFTER_MAINT_LOCK"* ]]
+    [[ "$err_out" == *"STDERR_AFTER_CERT_LOCK"* ]]
+    [[ "$err_out" == *"STDERR_AFTER_CERT_RELEASE"* ]]
+
+    # 2) Scripted stdin: do_install displays Step 0/1/2/3/4/Confirm prompts & validates invalid then valid input
+    CONFIG_DIR="'"$TMP/wiz-cfg"'"; CONFIG_FILE="$CONFIG_DIR/nowhere.env"; INSTALL_DRAFT_FILE="$CONFIG_DIR/.install-draft.env"
+    LANG_FILE="'"$TMP/wiz-lang"'"; BIN_PATH="'"$TMP/wiz-nowhere"'"
+    mkdir -p "$CONFIG_DIR"
+    ensure_prereqs() { return 0; }
+    preflight_install_check() { return 0; }
+    current_role() { echo "none"; }
+    wiz_out="$(
+        printf "1\n2\n\nnot-a-domain\nexample.invalid\nbad-email\nuser@example.invalid\n1\n99999\n8443\n1\nn\n127.0.0.1\n\n\n1\n1\n1\n\n1\n\nn\n0\n0\nn\nn\nn\n" | do_install 2>&1
+    )"
+    for needle in \
+        "Select / 选择" \
+        "请选择 [1/2/3/4，默认4]:" \
+        "请输入域名（如: nhk.example.com）:" \
+        "域名不能为空" \
+        "域名格式不正确" \
+        "请输入邮箱（用于证书申请/找回）:" \
+        "邮箱格式不正确" \
+        "监听端口（回车默认443）:" \
+        "端口不合法（1-65535）" \
+        "是否限制监听地址族" \
+        "监听地址（回车= * 通配" \
+        "共享密钥 Shared Key" \
+        "是否开启 [Y/n]:" \
+        "握手超时 [回车默认 auto]:" \
+        "出站源 IP dial" \
+        "上行限速 Mbps" \
+        "下行限速 Mbps" \
+        "是否生成 Vector 连接信息" \
+        "请选择 [y/1-5/n]:" \
+        "example.invalid" \
+        "user@example.invalid" \
+        "127.0.0.1"
+    do
+        [[ "$wiz_out" == *"$needle"* ]] || { echo "MISSING SCRIPTED PROMPT: $needle" >&2; exit 1; }
+    done
+
+    # 3) Real PTY: verify every read -rp / read -rsp prompt displays over PTY stderr after maint_lock
+    python3 - "'"$TMP/lib.sh"'" "'"$TMP/wiz-pty"'" << "PYEOF"
+import os, pty, select, subprocess, sys, time
+
+lib_path, work = sys.argv[1], sys.argv[2]
+os.makedirs(work, exist_ok=True)
+driver = f"""
+source "{lib_path}"
+MAINT_LOCK="{work}/maint.lock"
+CONFIG_DIR="{work}/cfg"
+CONFIG_FILE="$CONFIG_DIR/nowhere.env"
+INSTALL_DRAFT_FILE="$CONFIG_DIR/.install-draft.env"
+LANG_FILE="{work}/lang"
+BIN_PATH="{work}/nowhere"
+mkdir -p "$CONFIG_DIR"
+printf "zh\\n" > "$LANG_FILE"
+ensure_prereqs() {{ return 0; }}
+preflight_install_check() {{ return 0; }}
+current_role() {{ echo "none"; }}
+do_install
+"""
+master, slave = pty.openpty()
+proc = subprocess.Popen(
+    ["bash", "-c", driver],
+    stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+)
+os.close(slave)
+steps = [
+    ("Select / 选择", "1"),
+    ("1/2/3/4，默认4", "2"),
+    ("请输入域名", "example.invalid"),
+    ("请输入邮箱", "user@example.invalid"),
+    ("1/2，默认1", "1"),
+    ("监听端口", "8443"),
+    ("1/2/3，默认1", "1"),
+    ("是否限制监听地址族", "n"),
+    ("监听地址", "127.0.0.1"),
+    ("共享密钥 Shared Key", ""),
+    ("是否开启 [Y/n]:", ""),
+    ("1/2，默认1", "1"),
+    ("1/2，默认1", "1"),
+    ("1/2/3，默认1", "1"),
+    ("握手超时", ""),
+    ("1/2/3，默认1", "1"),
+    ("出站源 IP dial", ""),
+    ("是否改用 dial4/dial6", "n"),
+    ("上行限速", "0"),
+    ("下行限速", "0"),
+    ("是否生成 Vector", "n"),
+    ("请选择 [y/1-5/n]:", "n"),
+    ("是否保留已填写的配置草稿", "n"),
+]
+buf = ""
+idx = 0
+cursor = 0
+deadline = time.time() + 15
+while time.time() < deadline:
+    r, _, _ = select.select([master], [], [], 0.1)
+    if r:
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        buf += chunk.decode("utf-8", "replace")
+    while idx < len(steps):
+        expect, reply = steps[idx]
+        pos = buf.find(expect, cursor)
+        if pos != -1:
+            cursor = pos + len(expect)
+            os.write(master, (reply + "\n").encode())
+            idx += 1
+        else:
+            break
+    if proc.poll() is not None and not r:
+        break
+proc.wait(timeout=5)
+os.close(master)
+if idx != len(steps) or proc.returncode != 0:
+    sys.stderr.write(f"PTY wizard failed at step {idx}/{len(steps)} rc={proc.returncode}\n{buf}\n")
+    sys.exit(1)
+PYEOF
+'; then ok "WIZ-01: maint_lock/cert_reg preserve stderr & Nowhere wizard prompts display cleanly in scripted stdin and PTY"; else fail "WIZ-01"; fi
+
 echo ""
 echo "=== Summary: PASS=${PASS}, FAIL=${FAIL} ==="
 [ "$FAIL" -eq 0 ]

@@ -22,6 +22,12 @@ if grep -En '(^|[^#a-zA-Z0-9_])chown[[:space:]]+(-[a-zA-Z]*R|--recursive)' "$SCR
     exit 1
 fi
 
+# Forbid bare 'exec <fd>... 2>...' which permanently redirects shell stderr (fd 2) and hides all read -rp prompts
+if grep -En '^[[:space:]]*exec[[:space:]]+[0-9]+[<>][^#]*[[:space:]]2>' "$SCRIPT"; then
+    echo "ERROR: Bare 'exec <fd>... 2>' permanently redirects shell stderr (breaks read -rp prompts); wrap in '{ exec ...; } 2>/dev/null'." >&2
+    exit 1
+fi
+
 # Forbid direct curl invocations outside secure_curl (ignore comments, echo/warn strings, package lists, command -v)
 python3 - "$SCRIPT" << 'PY'
 import re, sys

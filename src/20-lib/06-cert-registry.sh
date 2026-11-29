@@ -16,9 +16,9 @@ cert_reg_acquire_port80() {
     lock_parent="$(dirname "$CERT_REG_LOCK")"
     if [ -w "$lock_parent" ] || [ -w "$CERT_REG_LOCK" ]; then
         if command -v flock >/dev/null 2>&1; then
-            exec 8> "$CERT_REG_LOCK" 2>/dev/null || true
+            { exec 8> "$CERT_REG_LOCK"; } 2>/dev/null || true
             if ! _flock_acquire "$wait_s" 8; then
-                exec 8>&- 2>/dev/null || true
+                { exec 8>&-; } 2>/dev/null || true
                 warn "$(L '80 端口 ACME 租约正被其他证书任务占用，请稍后重试')"
                 return 1
             fi
@@ -86,7 +86,7 @@ cert_reg_release_port80() {
     _CERT_REG_PAUSED_SVCS=()
     rm -f "$CERT_REG_SENTINEL" 2>/dev/null || true
     if [ -e /proc/self/fd/8 ]; then
-        exec 8>&- 2>/dev/null || true
+        { exec 8>&-; } 2>/dev/null || true
     fi
     if [ -n "${_CERT_REG_LOCK_DIR:-}" ] && [ -d "$_CERT_REG_LOCK_DIR" ]; then
         rm -rf "$_CERT_REG_LOCK_DIR" 2>/dev/null || true

@@ -13,11 +13,44 @@ Lf() {
     printf "$(L "$tmpl")" "$@"
 }
 
+# prompt_read PROMPT VARNAME：在 PTY 与非 PTY（管道/脚本 stdin）下均稳定显示提示并读入一行（自动去除尾部 CR）
+prompt_read() {
+    local _pr_prompt="$1" _pr_var="$2" _pr_val="" _pr_rc=0
+    if [ -t 0 ] && [ -t 2 ]; then
+        read -rp "$_pr_prompt" _pr_val || _pr_rc=$?
+    else
+        printf '%s' "$_pr_prompt"
+        read -r _pr_val || _pr_rc=$?
+        [ -t 0 ] || printf '\n'
+    fi
+    printf -v "$_pr_var" '%s' "${_pr_val%$'\r'}"
+    return "$_pr_rc"
+}
+
+# prompt_secret PROMPT VARNAME：同 prompt_read，但在 PTY 下隐藏回显（read -rsp）并自动换行
+prompt_secret() {
+    local _pr_prompt="$1" _pr_var="$2" _pr_val="" _pr_rc=0
+    if [ -t 0 ] && [ -t 2 ]; then
+        read -rsp "$_pr_prompt" _pr_val || _pr_rc=$?
+        echo ""
+    elif [ -t 0 ]; then
+        printf '%s' "$_pr_prompt"
+        read -rs _pr_val || _pr_rc=$?
+        echo ""
+    else
+        printf '%s' "$_pr_prompt"
+        read -r _pr_val || _pr_rc=$?
+        printf '\n'
+    fi
+    printf -v "$_pr_var" '%s' "${_pr_val%$'\r'}"
+    return "$_pr_rc"
+}
+
 set_lang_menu() {
     local _lang_choice=""
     echo "  1) $(L '中文') (zh)"
     echo "  2) English (en)"
-    read -rp "$(L '请选择') [1/2]: " _lang_choice || return 0
+    prompt_read "$(L '请选择') [1/2]: " _lang_choice || return 0
     case "$_lang_choice" in
         1) set_lang zh ;;
         2) set_lang en ;;
@@ -35,7 +68,7 @@ ask_lang_first_time() {
     [ -t 0 ] || return 0
     echo "  1) 中文 (zh)"
     echo "  2) English (en)"
-    read -rp "请选择语言 / Choose language [1/2, default 1]: " _first_lang || return 0
+    prompt_read "请选择语言 / Choose language [1/2, default 1]: " _first_lang || return 0
     case "$_first_lang" in 2) set_lang en ;; *) set_lang zh ;; esac
 }
 
@@ -155,11 +188,11 @@ confirm() {
         [ "$def" = "y" ] && return 0 || return 1
     fi
     if [ "$def" = "y" ]; then
-        read -rp "$(L "$prompt") [Y/n]: " ans || { [ -n "$ans" ] || return 1; }
+        prompt_read "$(L "$prompt") [Y/n]: " ans || { [ -n "$ans" ] || return 1; }
         ans="${ans//[[:space:]]/}"
         [[ ! "${ans,,}" =~ ^(n|no)$ ]]
     else
-        read -rp "$(L "$prompt") [y/N]: " ans || { [ -n "$ans" ] || return 1; }
+        prompt_read "$(L "$prompt") [y/N]: " ans || { [ -n "$ans" ] || return 1; }
         ans="${ans//[[:space:]]/}"
         [[ "${ans,,}" =~ ^(y|yes)$ ]]
     fi
@@ -167,7 +200,7 @@ confirm() {
 
 pause_return() {
     echo ""
-    read -rp "$(L '按回车返回菜单...') " _ || true
+    prompt_read "$(L '按回车返回菜单...') " _ || true
 }
 
 # 在子 shell 中执行一个菜单动作：动作里的 error/exit、set -e 触发的中止、Ctrl+C

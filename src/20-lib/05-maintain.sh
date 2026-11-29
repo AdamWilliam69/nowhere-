@@ -397,9 +397,9 @@ maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志
         return 0
     fi
     if command -v flock >/dev/null 2>&1; then
-        exec 9> "$MAINT_LOCK" 2>/dev/null || return 0
+        { exec 9> "$MAINT_LOCK"; } 2>/dev/null || return 0
         if ! _flock_acquire "$wait_s" 9; then
-            exec 9>&- 2>/dev/null || true
+            { exec 9>&-; } 2>/dev/null || true
             maint_log "$(L '另一个维护任务仍在运行，本次跳过')"
             return 1
         fi
@@ -702,7 +702,7 @@ maint_daily() {
         if script_self_update_auto; then
             # 换成新脚本继续跑后面的步骤，让新逻辑当天就生效（exec 前显式清理临时目录）
             _cleanup
-            exec 9>&- 2>/dev/null || true
+            { exec 9>&-; } 2>/dev/null || true
             _MAINT_LOCK_PID=""
             _MAINT_LOCK_DIR=""
             ADAM_REEXEC=1 exec "$MANAGER_PATH" maintain
@@ -820,7 +820,7 @@ maint_run_now() {
     ( maint_daily )
     echo ""
     info "$(L '立即执行一次保活巡检...')"
-    exec 9>&- 2>/dev/null || true
+    { exec 9>&-; } 2>/dev/null || true
     _MAINT_LOCK_PID=""
     maint_watchdog
     success "$(L '执行完毕')"
