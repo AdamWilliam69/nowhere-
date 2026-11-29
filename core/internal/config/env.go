@@ -137,6 +137,76 @@ func ParseSafeEnvFile(path string, allowedKeys map[string]bool) (map[string]stri
 	return ParseEnvBytes(data, allowedKeys)
 }
 
+// ParseProfileBytes parses a declarative apply profile without shell execution,
+// accepting both double-quoted KEY="VALUE" and safe unquoted KEY=VALUE (matching Bash _apply_parse_profile).
+func ParseProfileBytes(data []byte, allowedKeys map[string]bool) (map[string]string, error) {
+	if len(data) > MaxEnvBytes || bytes.IndexByte(data, 0) >= 0 {
+		return nil, fmt.Errorf("invalid profile file (binary or oversized)")
+	}
+	out := make(map[string]string)
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 0, 64*1024), MaxEnvBytes)
+	lineNo := 0
+	for sc.Scan() {
+		lineNo++
+		line := strings.TrimSuffix(sc.Text(), "\r")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		eq := strings.IndexByte(line, '=')
+		if eq <= 0 {
+			return nil, fmt.Errorf("invalid profile syntax at line %d", lineNo)
+		}
+		k := line[:eq]
+		rest := line[eq+1:]
+		if !EnvKeyRe.MatchString(k) {
+			return nil, fmt.Errorf("invalid profile key %q at line %d", k, lineNo)
+		}
+		if allowedKeys != nil && !allowedKeys[k] {
+			return nil, fmt.Errorf("disallowed profile key %q at line %d", k, lineNo)
+		}
+		var val string
+		if len(rest) >= 2 && rest[0] == '"' && rest[len(rest)-1] == '"' {
+			inner := rest[1 : len(rest)-1]
+			if !ValidateDoubleQuotedInner(inner) {
+				return nil, fmt.Errorf("unsafe shell metacharacter at line %d (%s)", lineNo, k)
+			}
+			val = unescapeDQ(inner)
+		} else {
+			if strings.ContainsAny(rest, "$`;|&<>\"'\\") {
+				return nil, fmt.Errorf("unsafe shell metacharacter at line %d (%s)", lineNo, k)
+			}
+			for i := 0; i < len(rest); i++ {
+				if rest[i] < 32 || rest[i] == 127 {
+					return nil, fmt.Errorf("invalid control character at line %d (%s)", lineNo, k)
+				}
+			}
+			val = rest
+		}
+		out[k] = val
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ParseSafeProfileFile refuses symlinks and safely parses a declarative apply profile on disk.
+func ParseSafeProfileFile(path string, allowedKeys map[string]bool) (map[string]string, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("refusing non-regular or symlink profile file: %s", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProfileBytes(data, allowedKeys)
+}
+
 // WriteSafeEnvAtomic writes key/value pairs sorted deterministically with strict permissions.
 func WriteSafeEnvAtomic(path string, kv map[string]string, dirMode, fileMode os.FileMode) error {
 	dir := filepath.Dir(path)

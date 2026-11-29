@@ -373,6 +373,7 @@ PREV_VERSION_FILE="${CONFIG_DIR}/version.previous.txt"
 SERVICE_FILE="/etc/systemd/system/nowhere.service"
 ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
 MANAGER_PATH="/usr/local/bin/adam-nowhere-manager.sh"
+CORE_BIN="/usr/local/bin/adam-core"
 
 DEFAULT_MORPH="1"
 DEFAULT_MORPH_GRADE="full"

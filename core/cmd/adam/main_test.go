@@ -39,10 +39,14 @@ func TestCLI_VersionLangDoctorApplyCertsPorts(t *testing.T) {
 		t.Fatalf("--lang en --help failed: %q", out.String())
 	}
 
-	// generate-key
+	// generate-key (line 1 = 32-char lowercase hex, line 2 = explanatory note)
 	out.Reset()
-	if rc := run([]string{"generate-key"}, &out, &errBuf); rc != 0 || len(strings.TrimSpace(out.String())) != 32 {
-		t.Fatalf("generate-key invalid: %q", out.String())
+	if rc := run([]string{"generate-key"}, &out, &errBuf); rc != 0 {
+		t.Fatalf("generate-key failed: rc=%d err=%q", rc, errBuf.String())
+	}
+	gkLines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(gkLines) != 2 || len(gkLines[0]) != 32 || !strings.Contains(gkLines[1], "NW3") {
+		t.Fatalf("generate-key unexpected output: %q", out.String())
 	}
 
 	// doctor --json matches schema
@@ -176,3 +180,176 @@ func TestCLI_VersionLangDoctorApplyCertsPorts(t *testing.T) {
 	}
 }
 
+func TestCLI_BareAdamMenuAndDelegation(t *testing.T) {
+	dir := t.TempDir()
+	missingMgr := filepath.Join(dir, "missing-adam-nowhere-manager.sh")
+	t.Setenv("ADAM_LANG_FILE", filepath.Join(dir, "etc/adam/lang"))
+	t.Setenv("ADAM_LEGACY_SCRIPT", missingMgr)
+
+	// Bare adam without Bash manager prints Go help (exit 0)
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{}, &out, &errBuf); rc != 0 || !strings.Contains(out.String(), "menu") {
+		t.Fatalf("bare adam without manager expected help exit 0, got rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
+	}
+
+	// Missing Bash manager errors for menu, shortcuts, ports sync, backup, backup --encrypt, migrate-tls2
+	delegated := [][]string{
+		{"menu"},
+		{"status"},
+		{"config"},
+		{"reconfig"},
+		{"restart"},
+		{"ports", "sync"},
+		{"backup"},
+		{"backup", "--encrypt"},
+		{"migrate-tls2"},
+		{"certs", "renew"},
+	}
+	for _, argv := range delegated {
+		out.Reset()
+		errBuf.Reset()
+		rc := run(argv, &out, &errBuf)
+		if rc == 0 {
+			t.Fatalf("expected %v without Bash manager to fail, got rc=0 out=%q", argv, out.String())
+		}
+		errStr := errBuf.String()
+		if !strings.Contains(errStr, missingMgr) || !strings.Contains(errStr, "nowhereV8.8") || !strings.Contains(errStr, "Bash manager") {
+			t.Fatalf("expected helpful bilingual missing-manager error for %v, got:\n%s", argv, errStr)
+		}
+	}
+
+	// Malformed pure-Go backup --in without --out prints usage error (does not silently delegate)
+	out.Reset()
+	errBuf.Reset()
+	if rc := run([]string{"backup", "--in", "/tmp/a.tgz"}, &out, &errBuf); rc == 0 || !strings.Contains(errBuf.String(), "usage:") {
+		t.Fatalf("expected usage error for backup --in without --out, got rc=%d err=%q", rc, errBuf.String())
+	}
+
+	// Install stub Bash manager -> bare adam, menu, shortcuts, ports sync, backup, migrate-tls2 all delegate cleanly
+	stubMgr := filepath.Join(dir, "adam-nowhere-manager.sh")
+	_ = os.WriteFile(stubMgr, []byte("#!/usr/bin/env bash\nprintf 'DELEGATED:%s\\n' \"$*\"\n"), 0o755)
+	t.Setenv("ADAM_LEGACY_SCRIPT", stubMgr)
+
+	out.Reset()
+	errBuf.Reset()
+	if rc := run([]string{}, &out, &errBuf); rc != 0 || strings.TrimSpace(out.String()) != "DELEGATED:" {
+		t.Fatalf("bare adam with manager should delegate, got rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
+	}
+
+	for _, argv := range delegated {
+		out.Reset()
+		errBuf.Reset()
+		rc := run(argv, &out, &errBuf)
+		want := "DELEGATED:" + strings.Join(argv, " ")
+		if rc != 0 || strings.TrimSpace(out.String()) != want {
+			t.Fatalf("delegation for %v failed: rc=%d got=%q want=%q err=%q", argv, rc, out.String(), want, errBuf.String())
+		}
+	}
+}
+
+func TestCLI_ApplyUnquotedProfileAndDryRunPlan(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ADAM_ROOT_PREFIX", dir)
+	t.Setenv("ADAM_LANG_FILE", filepath.Join(dir, "etc/adam/lang"))
+	t.Setenv("ADAM_NOWHERE_DIR", filepath.Join(dir, "etc/nowhere"))
+	t.Setenv("ADAM_SNELL_DIR", filepath.Join(dir, "etc/snell"))
+	t.Setenv("SVC_INIT_OVERRIDE", "systemd")
+
+	unquotedProf := filepath.Join(dir, "unquoted.env")
+	_ = os.WriteFile(unquotedProf, []byte(
+		"# Unquoted KEY=VAL profile matching Bash format\n"+
+			"APPLY_LANG=en\n"+
+			"APPLY_NOWHERE_ENABLE=1\n"+
+			"APPLY_NOWHERE_ROLE=portal\n"+
+			"APPLY_NOWHERE_TLS_MODE=1\n"+
+			"APPLY_NOWHERE_PORT=9443\n"+
+			"APPLY_NOWHERE_NET=mix\n"+
+			"APPLY_NOWHERE_MORPH=1\n"+
+			"APPLY_NOWHERE_MORPH_GRADE=core\n"+
+			"APPLY_NOWHERE_MORPH_CIPHER=aes\n",
+	), 0o600)
+
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"--lang", "en", "apply", unquotedProf, "--dry-run"}, &out, &errBuf); rc != 0 {
+		t.Fatalf("unquoted apply --dry-run failed: rc=%d err=%q", rc, errBuf.String())
+	}
+	plan := out.String()
+	if !strings.Contains(plan, "morph=1") || !strings.Contains(plan, "grade=core") || !strings.Contains(plan, "cipher=aes") {
+		t.Fatalf("expected morph/grade/cipher in --dry-run plan, got:\n%s", plan)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "etc/nowhere/nowhere.env")); err == nil {
+		t.Fatalf("--dry-run must not write nowhere.env")
+	}
+
+	// Unquoted shell injection must still be rejected
+	badUnquoted := filepath.Join(dir, "bad_unquoted.env")
+	_ = os.WriteFile(badUnquoted, []byte("APPLY_NOWHERE_DOMAIN=evil$(id)\n"), 0o600)
+	out.Reset()
+	errBuf.Reset()
+	if rc := run([]string{"apply", badUnquoted, "--dry-run"}, &out, &errBuf); rc == 0 {
+		t.Fatalf("expected unquoted shell injection to be rejected")
+	}
+}
+
+func TestCLI_DoctorPlainTextAndCompleteI18n(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ADAM_ROOT_PREFIX", dir)
+	t.Setenv("ADAM_LANG_FILE", filepath.Join(dir, "etc/adam/lang"))
+
+	// Plain-text doctor shows timers + all 6 services
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"--lang", "en", "doctor"}, &out, &errBuf); rc != 0 {
+		t.Fatalf("doctor plain-text failed: rc=%d err=%q", rc, errBuf.String())
+	}
+	docStr := out.String()
+	for _, want := range []string{"Timers:", "Services:", "nowhere", "role=", "snell", "xray", "nodes=", "realm", "caddy", "cloudflared"} {
+		if !strings.Contains(docStr, want) {
+			t.Fatalf("doctor plain-text missing %q:\n%s", want, docStr)
+		}
+	}
+
+	// Default zh help: completely translated (no leftover English descriptions) + documents menu & Nowhere-only certs
+	out.Reset()
+	if rc := run([]string{"--lang", "zh", "help"}, &out, &errBuf); rc != 0 {
+		t.Fatalf("zh help failed: rc=%d", rc)
+	}
+	zhHelp := out.String()
+	for _, must := range []string{"用法:", "全局选项:", "命令:", "menu", "仅限 Nowhere", "ports sync", "zt/pz/cxpz/cq"} {
+		if !strings.Contains(zhHelp, must) {
+			t.Fatalf("zh help missing %q:\n%s", must, zhHelp)
+		}
+	}
+	for _, forbid := range []string{"Print adam-core version", "Detect distro", "[command]"} {
+		if strings.Contains(zhHelp, forbid) {
+			t.Fatalf("zh help still contains untranslated English %q:\n%s", forbid, zhHelp)
+		}
+	}
+
+	// English help: complete English + documents menu & Nowhere-only certs
+	out.Reset()
+	if rc := run([]string{"--lang", "en", "help"}, &out, &errBuf); rc != 0 {
+		t.Fatalf("en help failed: rc=%d", rc)
+	}
+	enHelp := out.String()
+	for _, must := range []string{"Usage:", "Global options:", "Commands:", "menu", "Nowhere certs only", "'ports sync' delegates to Bash"} {
+		if !strings.Contains(enHelp, must) {
+			t.Fatalf("en help missing %q:\n%s", must, enHelp)
+		}
+	}
+	// Verify no CJK runes leaked into English help
+	for _, r := range enHelp {
+		if r >= 0x4e00 && r <= 0x9fff {
+			t.Fatalf("en help contains untranslated Chinese character %q:\n%s", r, enHelp)
+		}
+	}
+
+	// generate-key in English outputs 32-hex + English note
+	out.Reset()
+	if rc := run([]string{"--lang", "en", "generate-key"}, &out, &errBuf); rc != 0 {
+		t.Fatalf("en generate-key failed: rc=%d", rc)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || len(lines[0]) != 32 || !strings.Contains(lines[1], "Nowhere v3 (NW3)") {
+		t.Fatalf("unexpected en generate-key output: %q", out.String())
+	}
+}

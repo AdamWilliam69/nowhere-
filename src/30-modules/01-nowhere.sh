@@ -1209,15 +1209,21 @@ install_shortcuts() {
         return 1
     fi
 
-    # 快捷命令原子写入（mktemp + chmod + mv），缺失时给出中英双语修复提示
-    local spec name args stmp
+    # 快捷命令原子写入（mktemp + chmod + mv）；若存在 adam-core 则优先通过 adam-core 统一入口分发（不覆盖互斥），缺失时给出中英双语修复提示
+    local spec name args stmp core_bin
+    core_bin="${CORE_BIN:-/usr/local/bin/adam-core}"
     install -d -m 755 /usr/local/bin 2>/dev/null || true
     for spec in "adam:" "zt:status" "pz:config" "cxpz:reconfig" "cq:restart"; do
         name="${spec%%:*}"; args="${spec#*:}"
         stmp="$(mktemp "/usr/local/bin/.${name}.XXXXXX" 2>/dev/null || true)"
         [ -n "$stmp" ] || continue
-        cat > "$stmp" << SHORTEOF
+        if [ -n "$args" ]; then
+            cat > "$stmp" << SHORTEOF
 #!/bin/bash
+# Shortcut: ${name} -> adam ${args}
+if [ -x "${core_bin}" ]; then
+    exec "${core_bin}" ${args} "\$@"
+fi
 if [ ! -x "${MANAGER_PATH}" ]; then
     echo "Manager script missing / 管理脚本副本缺失: ${MANAGER_PATH}" >&2
     echo "Fix / 修复: curl -fsSL ${SCRIPT_URL} -o ${MANAGER_PATH} && chmod +x ${MANAGER_PATH} && ${MANAGER_PATH} shortcuts" >&2
@@ -1225,6 +1231,21 @@ if [ ! -x "${MANAGER_PATH}" ]; then
 fi
 exec "${MANAGER_PATH}" ${args} "\$@"
 SHORTEOF
+        else
+            cat > "$stmp" << SHORTEOF
+#!/bin/bash
+# Unified adam entrypoint: prefers adam-core when present, otherwise runs Bash manager directly
+if [ -x "${core_bin}" ]; then
+    exec "${core_bin}" "\$@"
+fi
+if [ ! -x "${MANAGER_PATH}" ]; then
+    echo "Manager script missing / 管理脚本副本缺失: ${MANAGER_PATH}" >&2
+    echo "Fix / 修复: curl -fsSL ${SCRIPT_URL} -o ${MANAGER_PATH} && chmod +x ${MANAGER_PATH} && ${MANAGER_PATH} shortcuts" >&2
+    exit 1
+fi
+exec "${MANAGER_PATH}" "\$@"
+SHORTEOF
+        fi
         chmod 755 "$stmp" && mv -f "$stmp" "/usr/local/bin/${name}" || rm -f "$stmp"
     done
 

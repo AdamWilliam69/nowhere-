@@ -17,32 +17,32 @@ import (
 )
 
 var allowedProfileKeys = map[string]bool{
-	"APPLY_LANG":                true,
-	"APPLY_NOWHERE_ENABLE":      true,
-	"APPLY_NOWHERE_ROLE":        true,
-	"APPLY_NOWHERE_TLS_MODE":    true,
-	"APPLY_NOWHERE_CERT_METHOD": true,
-	"APPLY_NOWHERE_DOMAIN":      true,
-	"APPLY_NOWHERE_EMAIL":       true,
-	"APPLY_NOWHERE_PUBLIC_HOST": true,
-	"APPLY_NOWHERE_PORT":        true,
-	"APPLY_NOWHERE_NET":         true,
-	"APPLY_NOWHERE_KEY":         true,
-	"APPLY_NOWHERE_CRT":         true,
-	"APPLY_NOWHERE_KEY_PEM":     true,
+	"APPLY_LANG":                 true,
+	"APPLY_NOWHERE_ENABLE":       true,
+	"APPLY_NOWHERE_ROLE":         true,
+	"APPLY_NOWHERE_TLS_MODE":     true,
+	"APPLY_NOWHERE_CERT_METHOD":  true,
+	"APPLY_NOWHERE_DOMAIN":       true,
+	"APPLY_NOWHERE_EMAIL":        true,
+	"APPLY_NOWHERE_PUBLIC_HOST":  true,
+	"APPLY_NOWHERE_PORT":         true,
+	"APPLY_NOWHERE_NET":          true,
+	"APPLY_NOWHERE_KEY":          true,
+	"APPLY_NOWHERE_CRT":          true,
+	"APPLY_NOWHERE_KEY_PEM":      true,
 	"APPLY_NOWHERE_MORPH":        true,
 	"APPLY_NOWHERE_MORPH_GRADE":  true,
 	"APPLY_NOWHERE_MORPH_CIPHER": true,
 	"APPLY_NOWHERE_OUT_TYPE":     true,
-	"APPLY_SNELL_ENABLE":        true,
-	"APPLY_SNELL_PORT":          true,
-	"APPLY_SNELL_PSK":           true,
-	"APPLY_SNELL_MODE":          true,
-	"APPLY_SNELL_DNS_PREF":      true,
-	"APPLY_MAINT_WATCHDOG":      true,
-	"APPLY_MAINT_SCRIPT_AUTO":   true,
-	"APPLY_MAINT_DAILY_RESTART": true,
-	"APPLY_FIREWALL_SYNC":       true,
+	"APPLY_SNELL_ENABLE":         true,
+	"APPLY_SNELL_PORT":           true,
+	"APPLY_SNELL_PSK":            true,
+	"APPLY_SNELL_MODE":           true,
+	"APPLY_SNELL_DNS_PREF":       true,
+	"APPLY_MAINT_WATCHDOG":       true,
+	"APPLY_MAINT_SCRIPT_AUTO":    true,
+	"APPLY_MAINT_DAILY_RESTART":  true,
+	"APPLY_FIREWALL_SYNC":        true,
 }
 
 // TargetPaths allows running Execute against real "/" or an isolated sandbox/test root.
@@ -70,9 +70,10 @@ func DefaultPaths() TargetPaths {
 	}
 }
 
-// ParseProfileFile strictly parses an adam apply profile without shell execution.
+// ParseProfileFile strictly parses an adam apply profile without shell execution
+// (accepting both KEY="VALUE" and safe unquoted KEY=VALUE, matching Bash _apply_parse_profile).
 func ParseProfileFile(path string) (map[string]string, error) {
-	return config.ParseSafeEnvFile(path, allowedProfileKeys)
+	return config.ParseSafeProfileFile(path, allowedProfileKeys)
 }
 
 // ParseProfileEnv collects allowed APPLY_* keys from process environment variables.
@@ -203,11 +204,14 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 		actions = append(actions, fmt.Sprintf("lang=%s", lang))
 	}
 	if kv["APPLY_NOWHERE_ENABLE"] == "1" {
-		actions = append(actions, fmt.Sprintf("nowhere role=%s tls=%s port=%s/%s",
+		actions = append(actions, fmt.Sprintf("nowhere role=%s tls=%s port=%s/%s morph=%s grade=%s cipher=%s",
 			def(kv["APPLY_NOWHERE_ROLE"], "portal"),
 			def(kv["APPLY_NOWHERE_TLS_MODE"], "1"),
 			def(kv["APPLY_NOWHERE_PORT"], "443"),
-			def(kv["APPLY_NOWHERE_NET"], "mix")))
+			def(kv["APPLY_NOWHERE_NET"], "mix"),
+			def(kv["APPLY_NOWHERE_MORPH"], "1"),
+			def(kv["APPLY_NOWHERE_MORPH_GRADE"], "full"),
+			def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "chacha")))
 	}
 	if kv["APPLY_SNELL_ENABLE"] == "1" {
 		actions = append(actions, fmt.Sprintf("snell port=%s/tcp mode=%s", kv["APPLY_SNELL_PORT"], def(kv["APPLY_SNELL_MODE"], "default")))

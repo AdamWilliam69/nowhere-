@@ -373,6 +373,7 @@ PREV_VERSION_FILE="${CONFIG_DIR}/version.previous.txt"
 SERVICE_FILE="/etc/systemd/system/nowhere.service"
 ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
 MANAGER_PATH="/usr/local/bin/adam-nowhere-manager.sh"
+CORE_BIN="/usr/local/bin/adam-core"
 
 DEFAULT_MORPH="1"
 DEFAULT_MORPH_GRADE="full"
@@ -8252,7 +8253,7 @@ do_apply() {
     info "$(L '运行环境:') distro=$(svc_distro_family) init=$(svc_init_backend) fw=$(port_reg_backend)"
     [ -n "${APPLY_LANG:-}" ] && info "  lang       = ${APPLY_LANG}"
     if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ]; then
-        info "  nowhere    = role=${APPLY_NOWHERE_ROLE:-portal} tls=${APPLY_NOWHERE_TLS_MODE:-1} port=${APPLY_NOWHERE_PORT:-443}/${APPLY_NOWHERE_NET:-mix} domain=${APPLY_NOWHERE_DOMAIN:-none}"
+        info "  nowhere    = role=${APPLY_NOWHERE_ROLE:-portal} tls=${APPLY_NOWHERE_TLS_MODE:-1} port=${APPLY_NOWHERE_PORT:-443}/${APPLY_NOWHERE_NET:-mix} morph=${APPLY_NOWHERE_MORPH:-1} grade=${APPLY_NOWHERE_MORPH_GRADE:-$DEFAULT_MORPH_GRADE} cipher=${APPLY_NOWHERE_MORPH_CIPHER:-$DEFAULT_MORPH_CIPHER} domain=${APPLY_NOWHERE_DOMAIN:-none}"
     fi
     if [ "${APPLY_SNELL_ENABLE:-0}" = "1" ]; then
         info "  snell      = port=${APPLY_SNELL_PORT}/tcp mode=${APPLY_SNELL_MODE:-default}"
@@ -9595,15 +9596,21 @@ install_shortcuts() {
         return 1
     fi
 
-    # 快捷命令原子写入（mktemp + chmod + mv），缺失时给出中英双语修复提示
-    local spec name args stmp
+    # 快捷命令原子写入（mktemp + chmod + mv）；若存在 adam-core 则优先通过 adam-core 统一入口分发（不覆盖互斥），缺失时给出中英双语修复提示
+    local spec name args stmp core_bin
+    core_bin="${CORE_BIN:-/usr/local/bin/adam-core}"
     install -d -m 755 /usr/local/bin 2>/dev/null || true
     for spec in "adam:" "zt:status" "pz:config" "cxpz:reconfig" "cq:restart"; do
         name="${spec%%:*}"; args="${spec#*:}"
         stmp="$(mktemp "/usr/local/bin/.${name}.XXXXXX" 2>/dev/null || true)"
         [ -n "$stmp" ] || continue
-        cat > "$stmp" << SHORTEOF
+        if [ -n "$args" ]; then
+            cat > "$stmp" << SHORTEOF
 #!/bin/bash
+# Shortcut: ${name} -> adam ${args}
+if [ -x "${core_bin}" ]; then
+    exec "${core_bin}" ${args} "\$@"
+fi
 if [ ! -x "${MANAGER_PATH}" ]; then
     echo "Manager script missing / 管理脚本副本缺失: ${MANAGER_PATH}" >&2
     echo "Fix / 修复: curl -fsSL ${SCRIPT_URL} -o ${MANAGER_PATH} && chmod +x ${MANAGER_PATH} && ${MANAGER_PATH} shortcuts" >&2
@@ -9611,6 +9618,21 @@ if [ ! -x "${MANAGER_PATH}" ]; then
 fi
 exec "${MANAGER_PATH}" ${args} "\$@"
 SHORTEOF
+        else
+            cat > "$stmp" << SHORTEOF
+#!/bin/bash
+# Unified adam entrypoint: prefers adam-core when present, otherwise runs Bash manager directly
+if [ -x "${core_bin}" ]; then
+    exec "${core_bin}" "\$@"
+fi
+if [ ! -x "${MANAGER_PATH}" ]; then
+    echo "Manager script missing / 管理脚本副本缺失: ${MANAGER_PATH}" >&2
+    echo "Fix / 修复: curl -fsSL ${SCRIPT_URL} -o ${MANAGER_PATH} && chmod +x ${MANAGER_PATH} && ${MANAGER_PATH} shortcuts" >&2
+    exit 1
+fi
+exec "${MANAGER_PATH}" "\$@"
+SHORTEOF
+        fi
         chmod 755 "$stmp" && mv -f "$stmp" "/usr/local/bin/${name}" || rm -f "$stmp"
     done
 

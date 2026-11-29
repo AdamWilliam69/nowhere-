@@ -25,6 +25,8 @@ import (
 const (
 	CoreVersion     = "8.8-core"
 	TargetNWVersion = "v3.5.0"
+	DefaultRepo     = "AdamWilliam69/nowhere-"
+	DefaultTag      = "nowhereV8.8"
 )
 
 type cliOpts struct {
@@ -61,6 +63,65 @@ func parseGlobalFlags(argv []string) (cliOpts, error) {
 	return o, nil
 }
 
+func legacyManagerPath() string {
+	if mgr := os.Getenv("ADAM_LEGACY_SCRIPT"); mgr != "" {
+		return mgr
+	}
+	if exe, err := os.Executable(); err == nil {
+		sibling := filepath.Join(filepath.Dir(exe), "adam-nowhere-manager.sh")
+		if legacyManagerExists(sibling) {
+			return sibling
+		}
+	}
+	return "/usr/local/bin/adam-nowhere-manager.sh"
+}
+
+func legacyManagerExists(mgr string) bool {
+	fi, err := os.Stat(mgr)
+	return err == nil && !fi.IsDir()
+}
+
+func execLegacyManager(mgr string, argv []string, stdout, stderr io.Writer) int {
+	cmd := exec.Command("bash", append([]string{mgr}, argv...)...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode()
+		}
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func printMissingLegacyError(stderr io.Writer, cmdLabel, mgr string, loc i18n.Localizer) {
+	dlURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/nowhere-install.sh", DefaultRepo, DefaultTag)
+	if loc.Lang == "en" {
+		fmt.Fprintf(stderr, "Error: command %q requires the Bash manager script, which is missing: %s\n", cmdLabel, mgr)
+		fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), 'ports sync', full 'backup', and protocol wizards are provided by the Bash manager.")
+		fmt.Fprintf(stderr, "Install it with:\n  curl -fsSL %s -o %s && chmod 755 %s\n", dlURL, mgr, mgr)
+		fmt.Fprintf(stderr, "Or re-run: adam-bootstrap.sh --tag %s\n", DefaultTag)
+		return
+	}
+	// Default zh mode includes bilingual English guidance so non-Chinese users also understand immediately.
+	fmt.Fprintf(stderr, "错误：命令 %q 需要 Bash 管理脚本，但文件不存在 / Command %q requires the Bash manager script (missing): %s\n", cmdLabel, cmdLabel, mgr)
+	fmt.Fprintln(stderr, "说明：交互菜单、快捷命令 zt(status) / pz(config) / cxpz(reconfig) / cq(restart)、ports sync、完整 backup 及协议向导均由 Bash 管理脚本提供。")
+	fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), 'ports sync', full 'backup', and wizards require the Bash manager.")
+	fmt.Fprintf(stderr, "修复 / Install:\n  curl -fsSL %s -o %s && chmod 755 %s\n", dlURL, mgr, mgr)
+	fmt.Fprintf(stderr, "或重新运行 / Or run: adam-bootstrap.sh --tag %s\n", DefaultTag)
+}
+
+func delegateOrMissing(cmdLabel string, argv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+	mgr := legacyManagerPath()
+	if legacyManagerExists(mgr) {
+		return execLegacyManager(mgr, argv, stdout, stderr)
+	}
+	printMissingLegacyError(stderr, cmdLabel, mgr, loc)
+	return 1
+}
+
 func run(argv []string, stdout, stderr io.Writer) int {
 	opts, err := parseGlobalFlags(argv)
 	if err != nil {
@@ -75,12 +136,19 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		Lang: i18n.ResolveLang(opts.Lang, os.Getenv("ADAM_LANG"), langFile),
 	}
 
-	action := "help"
-	var rest []string
-	if len(opts.Args) > 0 {
-		action = opts.Args[0]
-		rest = opts.Args[1:]
+	// Bare 'adam' (no subcommand): open interactive Bash menu when Bash manager exists;
+	// fall back to printing Go help only when it is not installed.
+	if len(opts.Args) == 0 {
+		mgr := legacyManagerPath()
+		if legacyManagerExists(mgr) {
+			return execLegacyManager(mgr, argv, stdout, stderr)
+		}
+		printUsage(stdout, loc)
+		return 0
 	}
+
+	action := opts.Args[0]
+	rest := opts.Args[1:]
 
 	switch action {
 	case "--version", "-V", "version":
@@ -90,6 +158,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	case "help", "-h", "--help":
 		printUsage(stdout, loc)
 		return 0
+
+	case "menu":
+		return delegateOrMissing("menu", argv, stdout, stderr, loc)
 
 	case "lang":
 		if len(rest) == 0 {
@@ -112,6 +183,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintln(stdout, hex.EncodeToString(b[:]))
+		fmt.Fprintln(stdout, loc.T("说明：32 位小写十六进制 Nowhere v3 (NW3) 共享密钥（16 字节 CSPRNG），Portal / Vector / Egress / Anywhere 四端须填完全相同的值。"))
 		return 0
 
 	case "caps":
@@ -141,16 +213,14 @@ func run(argv []string, stdout, stderr io.Writer) int {
 			fmt.Fprint(stdout, js)
 			return 0
 		}
-		fmt.Fprintf(stdout, "=== %s (adam-core %s) ===\n", loc.T("一键诊断"), rep.ScriptVersion)
-		fmt.Fprintf(stdout, "host=%s lang=%s ntp=%s disk_mb=%d firewall=%s perm_issues=%d\n",
-			rep.Hostname, rep.Lang, rep.NTPSync, rep.DiskAvailMB, rep.Firewall, rep.PermIssueCount)
+		printDoctorText(stdout, rep, loc)
 		return 0
 
 	case "cert-status", "certs":
-		return handleCerts(rest, stdout, stderr, loc)
+		return handleCerts(action, rest, argv, stdout, stderr, loc)
 
 	case "ports":
-		return handlePorts(rest, stdout, stderr, loc)
+		return handlePorts(rest, argv, stdout, stderr, loc)
 
 	case "apply":
 		return handleApply(rest, stdout, stderr, loc)
@@ -159,38 +229,46 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleRestore(rest, stdout, stderr, loc)
 
 	case "backup":
-		return handleBackup(rest, stdout, stderr, loc)
+		return handleBackup(rest, argv, stdout, stderr, loc)
 
 	default:
-		// Seamless compatibility fallback to Bash manager for interactive wizards / legacy modules.
-		mgr := os.Getenv("ADAM_LEGACY_SCRIPT")
-		if mgr == "" {
-			mgr = "/usr/local/bin/adam-nowhere-manager.sh"
-		}
-		if fi, err := os.Stat(mgr); err == nil && !fi.IsDir() {
-			cmd := exec.Command("bash", append([]string{mgr}, argv...)...)
-			cmd.Stdin = os.Stdin
-			cmd.Stdout = stdout
-			cmd.Stderr = stderr
-			if err := cmd.Run(); err != nil {
-				if ee, ok := err.(*exec.ExitError); ok {
-					return ee.ExitCode()
-				}
-				fmt.Fprintln(stderr, err)
-				return 1
-			}
-			return 0
-		}
-		fmt.Fprintf(stderr, "%s %s\n", loc.T("未知命令:"), action)
-		printUsage(stderr, loc)
-		return 1
+		return delegateOrMissing(action, argv, stdout, stderr, loc)
 	}
 }
 
-func handleCerts(args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+func printDoctorText(w io.Writer, rep doctor.Report, loc i18n.Localizer) {
+	fmt.Fprintf(w, "=== %s (adam-core %s) ===\n", loc.T("一键诊断"), rep.ScriptVersion)
+	fmt.Fprintf(w, "host=%s lang=%s ntp=%s disk_mb=%d firewall=%s perm_issues=%d\n",
+		rep.Hostname, rep.Lang, rep.NTPSync, rep.DiskAvailMB, rep.Firewall, rep.PermIssueCount)
+	fmt.Fprintf(w, "%s watchdog=%s maintain=%s\n", loc.T("定时任务:"), rep.Timers.Watchdog, rep.Timers.Maintain)
+	fmt.Fprintln(w, loc.T("服务状态:"))
+	fmt.Fprintf(w, "  %-12s state=%-14s installed=%-5t role=%s\n",
+		"nowhere", rep.Services.Nowhere.State, rep.Services.Nowhere.Installed, rep.Services.Nowhere.Role)
+	fmt.Fprintf(w, "  %-12s state=%-14s installed=%t\n",
+		"snell", rep.Services.Snell.State, rep.Services.Snell.Installed)
+	fmt.Fprintf(w, "  %-12s state=%-14s installed=%-5t nodes=%d\n",
+		"xray", rep.Services.Xray.State, rep.Services.Xray.Installed, rep.Services.Xray.Nodes)
+	fmt.Fprintf(w, "  %-12s state=%-14s installed=%t\n",
+		"realm", rep.Services.Realm.State, rep.Services.Realm.Installed)
+	fmt.Fprintf(w, "  %-12s state=%-14s installed=%t\n",
+		"caddy", rep.Services.Caddy.State, rep.Services.Caddy.Installed)
+	fmt.Fprintf(w, "  %-12s state=%-14s installed=%t\n",
+		"cloudflared", rep.Services.Cloudflared.State, rep.Services.Cloudflared.Installed)
+	if rep.PermIssueCount > 0 {
+		fmt.Fprintln(w, loc.T("权限告警项:"))
+		for _, p := range rep.PermIssues {
+			fmt.Fprintf(w, "  - %s\n", p)
+		}
+	}
+}
+
+func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
 	sub := "list"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub = args[0]
+	}
+	if action == "certs" && sub != "list" && sub != "check" && sub != "sync" {
+		return delegateOrMissing("certs "+sub, fullArgv, stdout, stderr, loc)
 	}
 	jsonOut := false
 	for _, a := range args {
@@ -209,7 +287,7 @@ func handleCerts(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 			fmt.Fprintln(stdout, "[]")
 			return 0
 		}
-		fmt.Fprintln(stdout, loc.T("当前没有已登记的受管 TLS 证书"))
+		fmt.Fprintln(stdout, loc.T("当前未登记 Nowhere 受管 TLS 证书"))
 		return 0
 	}
 	st := cert.InspectStatus(
@@ -234,7 +312,7 @@ func handleCerts(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 				return 1
 			}
 		}
-		fmt.Fprintln(stdout, loc.T("全部受管 TLS 证书状态正常"))
+		fmt.Fprintln(stdout, loc.T("Nowhere 受管 TLS 证书状态正常"))
 		return 0
 	}
 	fmt.Fprintf(stdout, "%-12s %-24s tls=%-2s days=%-4d sync=%s fp=%s\n",
@@ -245,7 +323,7 @@ func handleCerts(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 	return 0
 }
 
-func handlePorts(args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+func handlePorts(args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
 	sub := "list"
 	if len(args) > 0 {
 		sub = args[0]
@@ -294,8 +372,8 @@ func handlePorts(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 		fmt.Fprintf(stdout, "%s %d/%s\n", loc.T("端口可用，无冲突:"), port, proto)
 		return 0
 	default:
-		fmt.Fprintln(stderr, "usage: adam-core ports [list|check <port/proto>]")
-		return 1
+		// Hand off unimplemented port subcommands (e.g. 'ports sync') to the Bash manager.
+		return delegateOrMissing("ports "+sub, fullArgv, stdout, stderr, loc)
 	}
 }
 
@@ -421,25 +499,29 @@ func handleRestore(args []string, stdout, stderr io.Writer, loc i18n.Localizer) 
 	return 0
 }
 
-func handleBackup(args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+func handleBackup(args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
 	var src, dst string
 	encrypt := false
+	hasInOut := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--encrypt", "-e":
 			encrypt = true
 		case "--in":
+			hasInOut = true
 			if i+1 < len(args) {
 				i++
 				src = args[i]
 			}
 		case "--out":
+			hasInOut = true
 			if i+1 < len(args) {
 				i++
 				dst = args[i]
 			}
 		}
 	}
+	// Pure-Go archive encryption mode is explicitly triggered via --in and --out.
 	if encrypt && src != "" && dst != "" {
 		pass := os.Getenv("ADAM_BACKUP_PASSPHRASE")
 		if pass == "" {
@@ -453,28 +535,35 @@ func handleBackup(args []string, stdout, stderr io.Writer, loc i18n.Localizer) i
 		fmt.Fprintf(stdout, "%s: %s\n", loc.T("备份完成"), dst)
 		return 0
 	}
-	fmt.Fprintln(stderr, "usage: adam-core backup --encrypt --in <file.tgz> --out <file.tgz.enc>")
-	return 1
+	if hasInOut {
+		fmt.Fprintln(stderr, "usage: adam-core backup --encrypt --in <file.tgz> --out <file.tgz.enc>")
+		return 1
+	}
+	// 'backup' without --in/--out (e.g. 'adam backup' or 'adam backup --encrypt') delegates
+	// to the Bash manager's full backup creation flow.
+	return delegateOrMissing("backup", fullArgv, stdout, stderr, loc)
 }
 
 func printUsage(w io.Writer, loc i18n.Localizer) {
-	fmt.Fprintf(w, "%s: adam [--lang zh|en] [--yes|-y] [--non-interactive] <command>\n\n", loc.T("用法"))
-	fmt.Fprintf(w, "%s\n", loc.T("全局选项:"))
-	fmt.Fprintln(w, "  --lang zh|en               Override UI language for this run")
-	fmt.Fprintln(w, "  --yes | -y                 Auto-confirm non-dangerous prompts")
-	fmt.Fprintln(w, "  --non-interactive          Run without interactive prompts")
-	fmt.Fprintln(w, "  --version | -V             Print adam-core version")
-	fmt.Fprintln(w, "\nCommands:")
-	fmt.Fprintln(w, "  caps [--json]              Detect distro, init, firewall & kernel capabilities")
-	fmt.Fprintln(w, "  certs [list|check|sync]    Inspect/sync managed TLS certificates")
-	fmt.Fprintln(w, "  cert-status [--json]       Inspect Nowhere tls=1/tls=2 certificate status")
-	fmt.Fprintln(w, "  ports [list|check <spec>]  Unified TCP/UDP port registry")
-	fmt.Fprintln(w, "  apply <file|--env> [--dry-run]  Declarative headless deployment")
-	fmt.Fprintln(w, "  doctor [--json]            System & permission diagnostics")
-	fmt.Fprintln(w, "  restore <file> [--validate-only] [--root <dir>]  C1/C2 hardened archive restore")
-	fmt.Fprintln(w, "  backup --encrypt --in <f> --out <f.enc>  OpenSSL PBKDF2-SHA256 encrypt")
-	fmt.Fprintln(w, "  lang [zh|en]               Show or switch persisted language")
-	fmt.Fprintln(w, "  generate-key               Generate CSPRNG 32-hex Nowhere key")
+	fmt.Fprintf(w, "%s: adam [--lang zh|en] [--yes|-y] [--non-interactive] [%s]\n\n", loc.T("用法"), loc.T("命令"))
+	fmt.Fprintln(w, loc.T("全局选项:"))
+	fmt.Fprintf(w, "  %-26s %s\n", "--lang zh|en", loc.T("指定本次运行界面语言（zh 或 en）"))
+	fmt.Fprintf(w, "  %-26s %s\n", "--yes | -y", loc.T("自动确认非高风险交互提示"))
+	fmt.Fprintf(w, "  %-26s %s\n", "--non-interactive", loc.T("以非交互模式运行"))
+	fmt.Fprintf(w, "  %-26s %s\n", "--version | -V", loc.T("打印 adam-core 版本号"))
+	fmt.Fprintf(w, "\n%s\n", loc.T("命令:"))
+	fmt.Fprintf(w, "  %-46s %s\n", "menu", loc.T("打开交互式主菜单（直接输入 adam 也可打开；委派给 Bash 管理脚本）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "caps [--json]", loc.T("检测发行版、init 后端、防火墙与内核能力"))
+	fmt.Fprintf(w, "  %-46s %s\n", "certs [list|check|sync]", loc.T("检查/同步 Nowhere 证书（仅限 Nowhere；ACME 签发续期及 Caddy/Xray 走 Bash 版）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "cert-status [--json]", loc.T("查看 Nowhere tls=1/tls=2 证书状态（ACME 续期走 Bash 版）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "ports [list|check <spec>|sync]", loc.T("统一 TCP/UDP 端口注册表（ports sync 委派给 Bash 版）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "apply <file|--env> [--dry-run]", loc.T("声明式无头部署（支持 KEY=VAL 或 KEY=\"VAL\" 配置档）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "doctor [--json]", loc.T("系统、服务与权限一键诊断"))
+	fmt.Fprintf(w, "  %-46s %s\n", "restore <file> [--validate-only] [--root <d>]", loc.T("C1/C2 加固归档安全校验与恢复"))
+	fmt.Fprintf(w, "  %-46s %s\n", "backup [--encrypt [--in <f> --out <f.enc>]]", loc.T("纯 Go 加密已有 .tgz（不带 --in/--out 时委派给 Bash 创建备份）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "lang [zh|en]", loc.T("查看或切换持久化界面语言"))
+	fmt.Fprintf(w, "  %-46s %s\n", "generate-key", loc.T("生成 32 位十六进制 Nowhere v3 共享密钥"))
+	fmt.Fprintf(w, "\n%s\n", loc.T("其他交互向导、协议子命令（status/config/migrate-tls2 等）及快捷命令（zt/pz/cxpz/cq）均自动委派给 Bash 管理脚本。"))
 }
 
 func main() {

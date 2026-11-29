@@ -131,7 +131,7 @@ do_apply() {
     info "$(L '运行环境:') distro=$(svc_distro_family) init=$(svc_init_backend) fw=$(port_reg_backend)"
     [ -n "${APPLY_LANG:-}" ] && info "  lang       = ${APPLY_LANG}"
     if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ]; then
-        info "  nowhere    = role=${APPLY_NOWHERE_ROLE:-portal} tls=${APPLY_NOWHERE_TLS_MODE:-1} port=${APPLY_NOWHERE_PORT:-443}/${APPLY_NOWHERE_NET:-mix} domain=${APPLY_NOWHERE_DOMAIN:-none}"
+        info "  nowhere    = role=${APPLY_NOWHERE_ROLE:-portal} tls=${APPLY_NOWHERE_TLS_MODE:-1} port=${APPLY_NOWHERE_PORT:-443}/${APPLY_NOWHERE_NET:-mix} morph=${APPLY_NOWHERE_MORPH:-1} grade=${APPLY_NOWHERE_MORPH_GRADE:-$DEFAULT_MORPH_GRADE} cipher=${APPLY_NOWHERE_MORPH_CIPHER:-$DEFAULT_MORPH_CIPHER} domain=${APPLY_NOWHERE_DOMAIN:-none}"
     fi
     if [ "${APPLY_SNELL_ENABLE:-0}" = "1" ]; then
         info "  snell      = port=${APPLY_SNELL_PORT}/tcp mode=${APPLY_SNELL_MODE:-default}"

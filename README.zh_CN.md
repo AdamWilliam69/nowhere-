@@ -29,7 +29,7 @@ curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8
 sha256sum -c nowhere-install.sh.sha256 && bash nowhere-install.sh
 ```
 
-首次打开主菜单或安装任意组件后，脚本会自动把自己安装为 `/usr/local/bin/adam-nowhere-manager.sh`（快捷命令 `/usr/local/bin/adam`），之后直接输入：
+首次打开主菜单或安装任意组件后，脚本会自动把自己安装为 `/usr/local/bin/adam-nowhere-manager.sh` 并生成统一快捷入口 `/usr/local/bin/{adam,zt,pz,cxpz,cq}`（若已装 `/usr/local/bin/adam-core` 会自动保留，不再互斥），之后直接输入：
 
 ```bash
 adam
@@ -43,7 +43,7 @@ adam
 bash <(curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.8/adam-bootstrap.sh)
 ```
 
-`adam-bootstrap.sh` 会从 [v8.8 发布页](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.8) 拉取 `adam-core-linux-{amd64,arm64}` 与 `.sha256`，校验 SHA-256 及本机 ELF 架构头后安装 `/usr/local/bin/{adam-core,adam,zt,pz,cxpz,cq}`；在不支持的架构或交互向导场景下自动回退至 `nowhere-install.sh`。
+`adam-bootstrap.sh` 默认按**固定版本标签**下载（默认 `nowhereV8.8`，可通过 `--tag <tag>` 或 `--version <ver>` 指定，不再拉取 `releases/latest` 或 `main`），校验 SHA-256 及本机 ELF 架构头后**同时安装** `/usr/local/bin/adam-core` 与配套 Bash 管理脚本 `/usr/local/bin/adam-nowhere-manager.sh`，并创建统一入口 `/usr/local/bin/{adam,zt,pz,cxpz,cq}`——装完立即可用 `adam`（或 `adam menu`）、快捷命令、`ports sync`、完整 `backup` 及全部协议向导。使用 `--legacy-bash` 可仅安装同一固定标签的 Bash 管理脚本。
 
 ### 已有安装升级方式
 
@@ -79,8 +79,8 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
   - **统一端口注册表（`adam ports [list|check|sync]`）**：汇总 SSH、Nowhere、Snell、Xray、Realm、Caddy 全部 TCP/UDP 端口作为单一真相源，支持冲突检测、UFW / `firewalld` 同步（含 SSH 防锁死保护）及 `net.ipv4.ip_local_reserved_ports` 持久化。
   - **声明式无头部署（`adam apply`）**：非 `source` 安全解析配置档或 `--env`，支持 `--dry-run`、`--lang`、`--yes`、`--non-interactive`，一键复现 Nowhere（`tls=1`/`tls=2`）、Snell、自动维护与防火墙同步。
 - **第三步：Go 单二进制核心（`adam-core` 与 `adam-bootstrap.sh`）**：
-  - 零外部依赖的 Go 1.24 标准库（`CGO_ENABLED=0`）静态裁剪 ELF 二进制（`adam-core-linux-amd64` / `adam-core-linux-arm64`，`8.8-core`），原生实现 C1/C2 归档校验与 OpenSSL 兼容的 AES-256-CBC PBKDF2-HMAC-SHA256（60 万次迭代）加解密备份、`crypto/x509` 证书同步、多发行版能力检测、统一证书/端口/apply 引擎、与 Bash 同构的 `doctor --json` 以及交互菜单回退委派（详见 [ADR-001](docs/adr-single-binary-core.md)）。
-  - 轻量引导脚本 `adam-bootstrap.sh`，校验 HTTPS + SHA-256 + 本机 ELF 架构并支持无缝回退至 `nowhere-install.sh`。
+  - 零外部依赖的 Go 1.24 标准库（`CGO_ENABLED=0`）静态裁剪 ELF 二进制（`adam-core-linux-amd64` / `adam-core-linux-arm64`，`8.8-core`），原生实现 C1/C2 归档校验与 `restore`、OpenSSL 兼容的 AES-256-CBC PBKDF2-HMAC-SHA256（60 万次迭代）归档加密（`backup --encrypt --in/--out`）、`crypto/x509` Nowhere 证书检查/同步、`caps`、`ports [list|check]`、声明式 `apply`（支持 `KEY=VAL` 与 `KEY="VAL"` 配置档）及与 Bash 同构的 `doctor [--json]`；交互 `menu` / 裸 `adam`、快捷命令（`zt`/`pz`/`cxpz`/`cq`）、`ports sync`、完整 `backup`、`migrate-tls2`、ACME 证书签发续期与全部协议向导透明委派给 `/usr/local/bin/adam-nowhere-manager.sh`（详见 [ADR-001](docs/adr-single-binary-core.md)）。
+  - 固定标签轻量引导脚本 `adam-bootstrap.sh`（`--tag`/`--version`，默认 `nowhereV8.8`），校验 HTTPS + SHA-256 + 本机 ELF 架构并同时安装 `adam-core` 与 `/usr/local/bin/adam-nowhere-manager.sh` 及统一快捷入口。
 - **Nowhere `v3.5.0` 模块更新（`TARGET_NW_VERSION="v3.5.0"`）**：
   - 新增 Morph 档位 `grade`（默认 `full` / `core`）与掩码算法 `cipher`（默认 `chacha` / `aes`），贯通 Portal / Egress 安装向导、配置/草稿持久化、`nowhere_env_safe`、独立参数校验、Portal / Vector / Egress / Anywhere 分享链接 / Probe URL 生成、`nowhere fingerprint`（携带 `NOW_MORPH_TCP_PRELUDE`）及 `adam apply`（`APPLY_NOWHERE_MORPH_GRADE`、`APPLY_NOWHERE_MORPH_CIPHER`）。
   - 默认保持 `grade=full` + `cipher=chacha`（默认 URL 不附加冗余参数），现有 URL、密钥与证书保持不变，旧版 `v3.3.0` 配置可直接兼容加载。
@@ -117,7 +117,7 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
 ## 命令行用法
 
 ```bash
-adam                                       # 打开主菜单
+adam                                       # 打开主菜单（也可用 adam menu；未装 Bash 管理脚本时输出 Go 帮助）
 adam --version                             # 查看脚本 / 核心版本（无需 root）
 adam [--lang zh|en] [--yes] help           # 查看全部子命令
 ```
@@ -128,10 +128,10 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 | Snell | `adam snell` · `adam snell install` · `adam snell add-port` · `adam snell del-port 30002` · `adam snell health` · `adam snell repair` |
 | Xray | `adam xray` · `adam xray add` · `adam xray edit [tag]` · `adam xray links` · `adam xray health` · `adam xray repair` · `adam xray fwd` |
 | Realm 与反代 | `adam realm` · `adam proxy` · `adam caddy` · `adam tunnel` |
-| 统一子系统 | `adam certs [list\|check\|sync]` · `adam ports [list\|check\|sync]` · `adam caps [--json]` · `adam apply <profile.env\|--env> [--dry-run]` |
+| 统一子系统 | `adam certs [list\|check\|sync]`（`adam-core` 仅检查/同步 Nowhere 证书；ACME 及 Caddy/Xray 走 Bash 版）· `adam ports [list\|check\|sync]`（`sync` 委派给 Bash 版）· `adam caps [--json]` · `adam apply <profile.env\|--env> [--dry-run]` |
 | 防火墙与 Fail2ban | `adam fw allow 443/tcp,8000-8100` · `adam fw sync` · `adam f2b bantime 1h` · `adam f2b banned` |
 | 系统调优 | `adam tune tcp` · `adam tune xanmod` · `adam tune dns set` · `adam tune prefer ipv4` · `adam tune ipv6 off` |
-| 运维与维护 | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]` · `adam restore <文件>` · `adam update-script` · `adam lang [zh\|en]` |
+| 运维与维护 | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]`（完整备份委派给 Bash 版；纯 Go 加密用 `--encrypt --in <tgz> --out <enc>`）· `adam restore <文件>` · `adam update-script` · `adam lang [zh\|en]` |
 
 **Nowhere 快捷命令**：`zt`（状态）· `pz`（配置）· `cxpz`（重新配置）· `cq`（重启）
 

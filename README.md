@@ -29,7 +29,7 @@ curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8
 sha256sum -c nowhere-install.sh.sha256 && bash nowhere-install.sh
 ```
 
-On first run (or after installing any component), the script installs itself as `/usr/local/bin/adam-nowhere-manager.sh` with shortcut `/usr/local/bin/adam`. From then on, run:
+On first run (or after installing any component), the script installs itself as `/usr/local/bin/adam-nowhere-manager.sh` with unified shortcuts `/usr/local/bin/{adam,zt,pz,cxpz,cq}` (preserving `/usr/local/bin/adam-core` if installed). From then on, run:
 
 ```bash
 adam
@@ -41,7 +41,7 @@ adam
 bash <(curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.8/adam-bootstrap.sh)
 ```
 
-`adam-bootstrap.sh` fetches `adam-core-linux-{amd64,arm64}` + `.sha256` from the [v8.8 release](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.8), verifies SHA-256 and native ELF headers, installs `/usr/local/bin/{adam-core,adam,zt,pz,cxpz,cq}`, and falls back cleanly to `nowhere-install.sh` on unsupported architectures or for interactive menu flows.
+`adam-bootstrap.sh` downloads from a **pinned release tag** (default `nowhereV8.8`, configurable via `--tag <tag>` or `--version <ver>`, never `releases/latest` or `main`), verifies SHA-256 and native ELF headers, and installs **both** `/usr/local/bin/adam-core` and the companion Bash manager `/usr/local/bin/adam-nowhere-manager.sh` together with unified `/usr/local/bin/{adam,zt,pz,cxpz,cq}` entrypoints — so `adam` (or `adam menu`), shortcuts, `ports sync`, full `backup`, and all protocol wizards work right after install. Use `--legacy-bash` to install only the pinned Bash manager.
 
 ### Upgrading an Existing Installation
 
@@ -79,8 +79,8 @@ The XanMod kernel is `x86_64` only and cannot be used in container-based virtual
   - **Unified Port Registry (`adam ports [list|check|sync]`)**: Single TCP/UDP port truth table across SSH, Nowhere, Snell, Xray, Realm, and Caddy with conflict checks, UFW & `firewalld` synchronization (with SSH lockout guard), and `net.ipv4.ip_local_reserved_ports` persistence.
   - **Declarative / Headless `adam apply`**: Non-`source` answer-file / `--env` deployment engine supporting `--dry-run`, `--lang`, `--yes`, and `--non-interactive` across Nowhere (`tls=1` & `tls=2`), Snell, maintenance timers, and firewall sync.
 - **Step 3 — Go Single-Binary Core (`adam-core`, `adam-bootstrap.sh`)**:
-  - Zero-dependency Go 1.24 stdlib (`CGO_ENABLED=0`) static stripped ELF binaries for `linux/amd64` and `linux/arm64` (`adam-core 8.8-core`) implementing native C1/C2 tar validation, OpenSSL-interoperable AES-256-CBC PBKDF2-HMAC-SHA256 (600,000-iter) backups, native `crypto/x509` cert sync, unified cert/port/service/apply engines, `doctor --json` schema parity, and Bash fallback delegation (see [ADR-001](docs/adr-single-binary-core.md)).
-  - Verified thin bootstrapper (`adam-bootstrap.sh`) with HTTPS + SHA-256 + ELF arch checks and automatic fallback to `nowhere-install.sh`.
+  - Zero-dependency Go 1.24 stdlib (`CGO_ENABLED=0`) static stripped ELF binaries for `linux/amd64` and `linux/arm64` (`adam-core 8.8-core`) implementing native C1/C2 tar validation, OpenSSL-interoperable AES-256-CBC PBKDF2-HMAC-SHA256 (600,000-iter) archive encryption (`backup --encrypt --in/--out`) & `restore`, native `crypto/x509` Nowhere cert inspection/sync, `caps`, `ports [list|check]`, declarative `apply` (accepting `KEY=VAL` and `KEY="VAL"` profiles), `doctor [--json]`, and transparent delegation to `/usr/local/bin/adam-nowhere-manager.sh` for interactive `menu` / bare `adam`, shortcuts (`zt`/`pz`/`cxpz`/`cq`), `ports sync`, full `backup`, `migrate-tls2`, ACME cert flows, and protocol wizards (see [ADR-001](docs/adr-single-binary-core.md)).
+  - Pinned thin bootstrapper (`adam-bootstrap.sh`, `--tag`/`--version`, default `nowhereV8.8`) with HTTPS + SHA-256 + ELF arch checks that installs both `adam-core` and `/usr/local/bin/adam-nowhere-manager.sh` with unified shortcuts.
 - **Nowhere `v3.5.0` Module Update (`TARGET_NW_VERSION="v3.5.0"`)**:
   - Added Morph `grade` (`full` default / `core`) and `cipher` (`chacha` default / `aes`) across Portal & Egress wizards, saved config/draft files, `nowhere_env_safe`, independent sanitization, Portal / Vector / Egress / Anywhere share-link / Probe URL builders, `nowhere fingerprint` calls (with `NOW_MORPH_TCP_PRELUDE`), and declarative `adam apply` (`APPLY_NOWHERE_MORPH_GRADE`, `APPLY_NOWHERE_MORPH_CIPHER`).
   - Defaults remain `grade=full` + `cipher=chacha` (omitted from default URLs), keeping existing URLs, keys, and certificates unchanged and ensuring legacy `v3.3.0` configs load cleanly.
@@ -120,7 +120,7 @@ The XanMod kernel is `x86_64` only and cannot be used in container-based virtual
 ## Command-line Usage
 
 ```bash
-adam                                       # open the main menu
+adam                                       # open the main menu (or 'adam menu'; shows help if Bash manager is absent)
 adam --version                             # show script / core version (non-root OK)
 adam [--lang zh|en] [--yes] help           # list every subcommand
 ```
@@ -131,10 +131,10 @@ adam [--lang zh|en] [--yes] help           # list every subcommand
 | Snell | `adam snell` · `adam snell install` · `adam snell add-port` · `adam snell del-port 30002` · `adam snell health` · `adam snell repair` |
 | Xray | `adam xray` · `adam xray add` · `adam xray edit [tag]` · `adam xray links` · `adam xray health` · `adam xray repair` · `adam xray fwd` |
 | Realm & Proxy | `adam realm` · `adam proxy` · `adam caddy` · `adam tunnel` |
-| Unified Subsystems | `adam certs [list\|check\|sync]` · `adam ports [list\|check\|sync]` · `adam caps [--json]` · `adam apply <profile.env\|--env> [--dry-run]` |
+| Unified Subsystems | `adam certs [list\|check\|sync]` (in `adam-core`: Nowhere certs only; ACME & Caddy/Xray use Bash) · `adam ports [list\|check\|sync]` (`sync` delegates to Bash) · `adam caps [--json]` · `adam apply <profile.env\|--env> [--dry-run]` |
 | Firewall & Fail2ban | `adam fw allow 443/tcp,8000-8100` · `adam fw sync` · `adam f2b bantime 1h` · `adam f2b banned` |
 | Tuning | `adam tune tcp` · `adam tune xanmod` · `adam tune dns set` · `adam tune prefer ipv4` · `adam tune ipv6 off` |
-| Ops & Maintenance | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]` · `adam restore <file>` · `adam update-script` · `adam lang [zh\|en]` |
+| Ops & Maintenance | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]` (full backup delegates to Bash; pure-Go encrypt via `--encrypt --in <tgz> --out <enc>`) · `adam restore <file>` · `adam update-script` · `adam lang [zh\|en]` |
 
 **Nowhere shortcuts**: `zt` (status) · `pz` (config) · `cxpz` (reconfigure) · `cq` (restart)
 

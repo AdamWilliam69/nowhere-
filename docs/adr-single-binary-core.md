@@ -47,17 +47,17 @@ We select **Go (`go 1.24+`, `CGO_ENABLED=0`)** for `adam-core`.
 ## 4. Architecture & Compatibility Strategy
 
 - **Binary layout (`core/`):**
-  - `core/cmd/adam`: CLI entrypoint supporting `--lang zh|en`, `--yes`/`-y`, `--non-interactive`, `--version`/`-V`, `help`, `lang`, `caps`, `certs`, `cert-status`, `ports`, `doctor [--json]`, `generate-key`, `apply`, `backup [--encrypt]`, `restore`, `migrate-tls2`, and transparent delegation to `/usr/local/bin/adam-nowhere-manager.sh` for legacy interactive menu flows.
+  - `core/cmd/adam`: CLI entrypoint supporting `--lang zh|en`, `--yes`/`-y`, `--non-interactive`, `--version`/`-V`, `help`, `lang`, `caps`, `certs [list|check|sync]` (Nowhere certs only), `cert-status`, `ports [list|check]`, `doctor [--json]`, `generate-key`, `apply`, `restore`, and pure-Go archive encryption `backup --encrypt --in <tgz> --out <enc>`. Bare `adam` (when `/usr/local/bin/adam-nowhere-manager.sh` is present), `menu`, `migrate-tls2`, `ports sync`, full `backup` / `backup --encrypt` (without `--in`/`--out`), ACME issuance/renewal (and Caddy/Xray certs), shortcuts (`zt`/`pz`/`cxpz`/`cq`), and all interactive protocol wizards delegate transparently to `/usr/local/bin/adam-nowhere-manager.sh` (printing an actionable bilingual install hint if the Bash manager is absent).
   - `core/internal/i18n`: bilingual `zh`/`en` resolver (`--lang` > `ADAM_LANG` > `/etc/adam/lang` > `zh`).
-  - `core/internal/config`: non-shell `.env` parser/validator and atomic `0600` writer matching `nowhere_env_safe`.
-  - `core/internal/cert`: native `crypto/x509` verification, keypair matching, expiry/drift checks, atomic `0640` cert sync (no `0600` fallback), and `$RENEWED_LINEAGE`-scoped deploy hook generator.
+  - `core/internal/config`: non-shell `.env` parser/validator (strict double-quoted for `/etc/nowhere/nowhere.env`, plus safe unquoted `KEY=VAL` profile parser for `adam apply`) and atomic `0600` writer matching `nowhere_env_safe`.
+  - `core/internal/cert`: native `crypto/x509` verification, keypair matching, expiry/drift checks, atomic `0640` cert sync (no `0600` fallback), and `$RENEWED_LINEAGE`-scoped deploy hook generator for Nowhere certs.
   - `core/internal/backup`: C1/C2 hardened tar validator & extractor + OpenSSL-interoperable AES-256-CBC PBKDF2-HMAC-SHA256 encrypt/decrypt.
   - `core/internal/service`: multi-distro/init (`systemd`/`openrc`/`none`) capability detection, minimal sandbox unit generation, and atomic binary upgrade with automatic rollback.
-  - `core/internal/ports`: unified TCP/UDP port registry, conflict checker, UFW & `firewalld` command sync with SSH lockout protection, and `ip_local_reserved_ports` writer.
-  - `core/internal/apply`: declarative headless `adam apply <profile.env|--env> [--dry-run]` compatible with Bash v8.8 profiles and `/etc/nowhere`, `/etc/snell`, `/etc/adam` paths.
-  - `core/internal/doctor`: structured diagnostics emitting the same JSON schema as Bash `adam doctor --json`.
+  - `core/internal/ports`: unified TCP/UDP port registry, conflict checker, UFW & `firewalld` command planner with SSH lockout protection, and `ip_local_reserved_ports` writer (live `ports sync` delegates to Bash).
+  - `core/internal/apply`: declarative headless `adam apply <profile.env|--env> [--dry-run]` compatible with Bash v8.8 profiles (including Nowhere v3.5.0 `morph`/`grade`/`cipher`) and `/etc/nowhere`, `/etc/snell`, `/etc/adam` paths.
+  - `core/internal/doctor`: structured diagnostics emitting the same JSON schema as Bash `adam doctor --json`, plus per-service plain-text status output.
 - **Thin bootstrapper (`adam-bootstrap.sh`):**
-  - Verifies HTTPS download + SHA-256 + ELF architecture header, installs `/usr/local/bin/adam-core` and shortcuts (`/usr/local/bin/{adam,zt,pz,cxpz,cq}`), supports `--from-local` and `--build-from-source`, and falls back safely to `nowhere-install.sh` when a prebuilt release binary is not yet published for the target architecture.
+  - Pins a tagged GitHub release by default (`--tag` / `--version`, default `nowhereV8.8`; never uses `releases/latest` or `main`), verifies HTTPS download + SHA-256 + ELF architecture header, installs **both** `/usr/local/bin/adam-core` and the companion Bash manager `/usr/local/bin/adam-nowhere-manager.sh` from the same pinned tag, and writes unified `/usr/local/bin/{adam,zt,pz,cxpz,cq}` wrappers (shared with `nowhere-install.sh` so neither installer clobbers the other). Supports `--from-local`, `--legacy-local`, `--build-from-source`, and `--legacy-bash` (pinned to the same tag), returning a clear error if the requested tagged asset is missing.
 
 ---
 
