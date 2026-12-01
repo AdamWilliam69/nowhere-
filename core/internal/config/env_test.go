@@ -41,3 +41,18 @@ func TestParseEnvStrictVsProfileUnquoted(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileAndEnvironmentValueSafetyAgree(t *testing.T) {
+	for _, value := range []string{"foo;bar", "foo|bar", "foo\tbar", "foo\\bar"} {
+		if SafeProfileValue(value) {
+			t.Fatalf("accepted profile value %q", value)
+		}
+		if _, err := ParseProfileBytes([]byte("APPLY_LANG=\""+value+"\"\n"), nil); err == nil {
+			t.Fatalf("profile file accepted %q", value)
+		}
+	}
+	values, err := ParseEnvBytes([]byte("PSK=\"literal\\$secret\"\n"), nil)
+	if err != nil || values["PSK"] != "literal$secret" {
+		t.Fatalf("persisted env = %v, %v", values, err)
+	}
+}

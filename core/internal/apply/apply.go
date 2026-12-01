@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,8 @@ import (
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
+
+var dnsPlugin = regexp.MustCompile(`^dns_[a-zA-Z0-9_]+$`)
 
 var allowedProfileKeys = map[string]bool{
 	"APPLY_LANG":                 true,
@@ -86,7 +89,7 @@ func ParseProfileEnv() (map[string]string, error) {
 	kv := make(map[string]string)
 	for k := range allowedProfileKeys {
 		if v, ok := os.LookupEnv(k); ok {
-			if strings.ContainsAny(v, "$`;|&<>\"\\\n\r") {
+			if !config.SafeProfileValue(v) {
 				return nil, fmt.Errorf("forbidden character in env %s", k)
 			}
 			kv[k] = v
@@ -168,6 +171,9 @@ func Validate(kv map[string]string, p TargetPaths) error {
 			case "letsencrypt-http", "cloudflare-dns", "letsencrypt-dns":
 				if !config.IsValidEmail(kv["APPLY_NOWHERE_EMAIL"]) {
 					return fmt.Errorf("ACME method %s requires valid APPLY_NOWHERE_EMAIL", method)
+				}
+				if method == "letsencrypt-dns" && !dnsPlugin.MatchString(kv["APPLY_NOWHERE_DNS_API"]) {
+					return fmt.Errorf("APPLY_NOWHERE_DNS_API is required for letsencrypt-dns (for example, dns_cf)")
 				}
 			default:
 				return fmt.Errorf("unsupported APPLY_NOWHERE_CERT_METHOD %q", method)
