@@ -474,7 +474,7 @@ stable - 只安装和跟随正式版	stable - install and follow stable releases
 systemd 显示服务 active，但未检测到端口实际在监听	systemd shows the service as active, but no port is actually listening
 tcp - 仅 TLS/TCP（HOST/tcp:PORT）	tcp - TLS/TCP only (HOST/tcp:PORT)
 tcp / TLS        - 每条 Flow 独占一条 TLS 连接，自动维护预建连接池（Hydra）；UDP 被限制的网络选这个	tcp / TLS        - each Flow uses its own TLS connection; pre-built connection pool maintained automatically (Hydra); pick this on networks where UDP is restricted
-tcp / TLS  - 每条 Flow 独占一条 TLS 连接，出口机自动维护预建连接池；UDP 被限制的网络选这个（出口机需	tcp / TLS  - each Flow uses its own TLS connection; the exit machine maintains a pre-built connection pool automatically; pick this on networks where UDP is restricted (exit machines need 
+tcp / TLS  - 每条 Flow 独占一条 TLS 连接，出口机自动维护预建连接池；UDP 被限制的网络选这个（出口机需	tcp / TLS  - each Flow uses its own TLS connection; the exit machine maintains a pre-built connection pool automatically; pick this on networks where UDP is restricted (exit machines need
 tcp:端口	tcp:port
 tcpfit 以非 0 状态退出（如果是你主动退出菜单可忽略）	tcpfit exited with a non-zero status (ignore this if you exited the menu yourself)
 tcpfit 会按本机实测结果推导缓冲区、BBR/fq、限速器拐点与整形参数，而不是套固定值。	tcpfit derives buffer, BBR/fq, limiter inflection points and shaping parameters from measurements on this machine, instead of applying fixed values.
@@ -510,7 +510,7 @@ v3.2.0 起 Portal 强制 Authenticated Prelude、不再有回退：仍停留在 
 v3.2.0 起 Portal 强制 Authenticated Prelude：morph=1 且走 TLS/TCP 的对端	Since v3.2.0 the Portal enforces Authenticated Prelude: peers with morph=1 on TLS/TCP
 v3.3.0 新增：Egress 可走 TLS/TCP（egress://KEY	New in v3.3.0: Egress can use TLS/TCP (egress://KEY
 v3.3.0 起同一 Portal 可同时接受多台 Egress（TLS / QUIC 可混用，Portal 按先进先出轮转，不保证均衡）。	Since v3.3.0 one Portal can accept multiple Egress machines at once (TLS / QUIC can be mixed; the Portal rotates FIFO with no balance guarantee).
-v3.3.0 起同一 Portal 可同时接受多台 Egress（TLS / QUIC 可混用，Portal 按先进先出轮转，不保证均衡）；使用 tcp 载体的出口机需	Since v3.3.0 one Portal can accept multiple Egress machines at once (TLS / QUIC can be mixed; the Portal rotates FIFO with no balance guarantee); exit machines using the tcp carrier need 
+v3.3.0 起同一 Portal 可同时接受多台 Egress（TLS / QUIC 可混用，Portal 按先进先出轮转，不保证均衡）；使用 tcp 载体的出口机需	Since v3.3.0 one Portal can accept multiple Egress machines at once (TLS / QUIC can be mixed; the Portal rotates FIFO with no balance guarantee); exit machines using the tcp carrier need
 v3.3.0，本机现有二进制为	v3.3.0; the binary currently on this machine is 
 watchdog        立即执行一次每日维护 / 保活巡检（定时器调用的就是这两个）	watchdog        Run one daily maintenance / keepalive check now (these are what the timers call)
 xray                       打开 Xray 菜单	xray                       Open the Xray menu
@@ -841,7 +841,7 @@ xray vlessenc 生成失败（当前内核版本可能不支持 VLESS Encryption�
 开启自动更新？（每日检查官方发布；先用新内核校验配置，失败不换，启动失败自动回滚）	Enable auto-update? (checks official releases daily; validates the config with the new core first, does not switch on failure, auto-rolls back on startup failure)
 当前 DNS：	Current DNS:
 当前 Portal 仅 QUIC/UDP，Vector 载体自动选 udp	Current Portal is QUIC/UDP only; the Vector carrier is auto-selected as udp
-当前 Portal 仅 TLS/TCP，Egress 载体自动选 tcp（出口机需	Current Portal is TLS/TCP only; the Egress carrier is auto-selected as tcp (exit machines need 
+当前 Portal 仅 TLS/TCP，Egress 载体自动选 tcp（出口机需	Current Portal is TLS/TCP only; the Egress carrier is auto-selected as tcp (exit machines need
 当前 Portal 仅 TLS/TCP，Vector 载体自动选 tcp	Current Portal is TLS/TCP only; the Vector carrier is auto-selected as tcp
 当前 tcpfit 版本:	Current tcpfit version:
 当前 tls=2 证书 SHA-256 指纹（续期后会变化）：	Current tls=2 certificate SHA-256 fingerprint (changes after renewal):
@@ -1017,7 +1017,7 @@ xray vlessenc 生成失败（当前内核版本可能不支持 VLESS Encryption�
 未运行	Not running
 未运行或没有在监听	Not running or not listening
 本 Portal 已固定 out=egress：没有可用的 Egress 时，新连接会在 Flow 建立超时（NOW_FLOW_SETUP_TIMEOUT，默认 20s）内等待注册，超时即失败，不会回退直连	This Portal has out=egress pinned: with no Egress available, new connections wait for registration within the Flow setup timeout (NOW_FLOW_SETUP_TIMEOUT, default 20s); on timeout they fail and do not fall back to direct
-本地 SOCKS5 监听 in=（回车默认	Local SOCKS5 listener in= (Enter = default 
+本地 SOCKS5 监听 in=（回车默认	Local SOCKS5 listener in= (Enter = default
 本地 Vector 客户端连接信息	Local Vector client connection info
 本地监听 in=	Local listener in=
 本机	This machine
@@ -1154,7 +1154,7 @@ xray vlessenc 生成失败（当前内核版本可能不支持 VLESS Encryption�
 的配置格式管理，不自动跨大版本	config format; no automatic cross-major-version upgrade
 监听地址      :	Listen address      :
 监听地址格式不合法，已改为	Invalid listen address format; changed to 
-监听地址（回车=	Listen address (Enter = 
+监听地址（回车=	Listen address (Enter =
 监听端口（ss）：	Listening ports (ss):
 监听端口（回车使用	Listening port (Enter = use 
 监听端口（回车默认443）:	Listening port (Enter = 443):
@@ -1406,7 +1406,7 @@ xray vlessenc 生成失败（当前内核版本可能不支持 VLESS Encryption�
 （NOW_HANDSHAKE_TIMEOUT，v3.3.0 起未设置时从 Shared Key 派生 3s–30s）	 (NOW_HANDSHAKE_TIMEOUT; since v3.3.0, when unset it is derived from the Shared Key, 3s–30s)
 （NOW_HANDSHAKE_TIMEOUT；v3.3.0 起未设置时从 Shared Key 派生 3s–30s，显式设置可固定）	 (NOW_HANDSHAKE_TIMEOUT; since v3.3.0, when unset it is derived from the Shared Key, 3s–30s; setting it explicitly pins it)
 （NOW_MORPH_TCP_PRELUDE / NOW_MORPH_UDP_PRELUDE，只在发起端 Vector / Egress 上设置，Portal 不使用；接收端通吃、两端无需一致）	 (NOW_MORPH_TCP_PRELUDE / NOW_MORPH_UDP_PRELUDE; only set on the initiating Vector / Egress side, the Portal does not use them; the receiver accepts all, both ends need not match)
-（Vector / Egress / Anywhere）必须	(Vector / Egress / Anywhere) must 
+（Vector / Egress / Anywhere）必须	(Vector / Egress / Anywhere) must
 （Vector/Egress 的 pin= 请同步改为新值）	 (please sync the Vector/Egress pin= to the new value)
 （tcpfit：按本机实测推导参数，可回滚）	 (tcpfit: derives parameters from measurements on this machine; can be rolled back)
 （zh=中文 / en=English）	 (zh=Chinese / en=English)

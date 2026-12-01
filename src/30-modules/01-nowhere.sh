@@ -2552,6 +2552,12 @@ _nw_prompt_cert_and_net() {
     return 0
 }
 
+_nw_prompt_confirmation() {
+    local separator=""
+    if [ "${ADAM_LANG:-zh}" = "en" ]; then separator=" "; fi
+    prompt_read "$1${separator}[$2]: " "$3"
+}
+
 _nw_prompt_listen() {
     step "$(L '第 3 步：监听参数')"
     divider
@@ -2606,7 +2612,7 @@ _nw_prompt_listen() {
     fi
 
     TCP_FAMILY=""; UDP_FAMILY=""
-    prompt_read "$(L '是否限制监听地址族？（默认不限；IPv6 未真正开通的 VPS 可选仅 IPv4）')[y/N]: " FAM_CHOICE || { [ -n "$FAM_CHOICE" ] || return 1; }
+    _nw_prompt_confirmation "$(L '是否限制监听地址族？（默认不限；IPv6 未真正开通的 VPS 可选仅 IPv4）')" y/N FAM_CHOICE || { [ -n "$FAM_CHOICE" ] || return 1; }
     if [[ "$FAM_CHOICE" =~ ^[Yy]$ ]]; then
         if has_tcp; then
             prompt_read "  $(L 'TCP 地址族') [$(L '4=仅IPv4 / 6=仅IPv6 / 回车=不限')]: " TCP_FAMILY_IN || { [ -n "$TCP_FAMILY_IN" ] || return 1; }
@@ -2729,7 +2735,7 @@ _nw_prompt_outbound() {
         prompt_read "$(L '出站源 IP dial（回车默认 auto；填 IP 会限定地址族，绑定失败不回退）:') " DIAL || { [ -n "$DIAL" ] || return 1; }
         DIAL=${DIAL:-$DEFAULT_DIAL}
         validate_ip_or_auto "$DIAL" any || { warn "$(L 'dial 不是合法 IP 字面量，已重置为 auto')"; DIAL="auto"; }
-        prompt_read "$(L '是否改用 dial4/dial6 分别绑定 IPv4/IPv6 源地址？')[y/N]: " DIAL46_CHOICE || { [ -n "$DIAL46_CHOICE" ] || return 1; }
+        _nw_prompt_confirmation "$(L '是否改用 dial4/dial6 分别绑定 IPv4/IPv6 源地址？')" y/N DIAL46_CHOICE || { [ -n "$DIAL46_CHOICE" ] || return 1; }
         if [[ "$DIAL46_CHOICE" =~ ^[Yy]$ ]]; then
             DIAL_MODE="dual"
             prompt_read "  $(L 'dial4（IPv4 源地址，回车默认 auto）:') " DIAL4 || { [ -n "$DIAL4" ] || return 1; }
@@ -2757,7 +2763,7 @@ _nw_prompt_outbound() {
 _nw_prompt_clients() {
     echo ""
     echo -e "${BOLD}$(L '本地 Vector 客户端连接信息')${NC}$(L '（可选，在电脑/路由器上跑本地 SOCKS5 入口用 in=）：')"
-    prompt_read "$(L '是否生成 Vector 连接信息？')[Y/n]: " GEN_VECTOR || { [ -n "$GEN_VECTOR" ] || return 1; }
+    _nw_prompt_confirmation "$(L '是否生成 Vector 连接信息？')" Y/n GEN_VECTOR || { [ -n "$GEN_VECTOR" ] || return 1; }
     GEN_VECTOR=${GEN_VECTOR:-y}
     if [[ "$GEN_VECTOR" =~ ^[Yy]$ ]]; then
         GENERATE_VECTOR="1"
@@ -2789,7 +2795,7 @@ _nw_prompt_clients() {
     if [ "$OUT_TYPE" = "egress" ]; then
         echo ""
         echo -e "${BOLD}$(L '远程 Egress 出口机连接信息')${NC}$(L '（在出口机上运行 egress:// 主动回连本 Portal）：')"
-        prompt_read "$(L '是否生成 Egress 连接信息？')[Y/n]: " GEN_EGRESS || { [ -n "$GEN_EGRESS" ] || return 1; }
+        _nw_prompt_confirmation "$(L '是否生成 Egress 连接信息？')" Y/n GEN_EGRESS || { [ -n "$GEN_EGRESS" ] || return 1; }
         GEN_EGRESS=${GEN_EGRESS:-y}
         if [[ "$GEN_EGRESS" =~ ^[Yy]$ ]]; then
             GENERATE_EGRESS="1"
@@ -2808,7 +2814,7 @@ _nw_prompt_clients() {
             prompt_read "  $(L 'Egress 端出站源 IP dial（在出口机上绑定目标连接源地址，回车默认 auto）:') " EGRESS_DIAL || { [ -n "$EGRESS_DIAL" ] || return 1; }
             EGRESS_DIAL=${EGRESS_DIAL:-auto}
             validate_ip_or_auto "$EGRESS_DIAL" any || { warn "$(L 'Egress dial 不是合法 IP 字面量，已重置为 auto')"; EGRESS_DIAL="auto"; }
-            prompt_read "  $(L '是否改用 dial4/dial6 分别绑定 IPv4/IPv6 目标出站源地址？')[y/N]: " EGRESS_DIAL46_CHOICE || { [ -n "$EGRESS_DIAL46_CHOICE" ] || return 1; }
+            _nw_prompt_confirmation "  $(L '是否改用 dial4/dial6 分别绑定 IPv4/IPv6 目标出站源地址？')" y/N EGRESS_DIAL46_CHOICE || { [ -n "$EGRESS_DIAL46_CHOICE" ] || return 1; }
             if [[ "$EGRESS_DIAL46_CHOICE" =~ ^[Yy]$ ]]; then
                 EGRESS_DIAL_MODE="dual"
                 prompt_read "    $(L 'dial4（IPv4 源地址，回车默认 auto）:') " EGRESS_DIAL4 || { [ -n "$EGRESS_DIAL4" ] || return 1; }
@@ -3334,7 +3340,12 @@ CONFEOF
     echo ""
     echo -e "${BOLD}${GREEN}"
     echo "╔══════════════════════════════════════════════════════════════╗"
-    echo "║              ✅  $(L '操作完成！')                                  ║"
+    local completion completion_width
+    completion="$(L '操作完成！')"
+    completion_width="$(LC_ALL=C.UTF-8 wc -L <<< "$completion")"
+    # BusyBox wc -L only counts ASCII, so it reports zero for the Chinese label.
+    if (( completion_width == 0 )); then completion_width=10; fi
+    printf '║              ✅  %s%*s║\n' "$completion" "$((44 - completion_width))" ""
     echo "╚══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
     cat "${CONFIG_DIR}/config.txt"
