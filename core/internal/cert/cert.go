@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -219,6 +220,27 @@ func SyncCertCopy(srcCrt, srcKey, dstCrt, dstKey, groupName string) error {
 		_ = os.Remove(tc)
 		return err
 	}
+	backupDir, err := os.MkdirTemp(dstDir, ".previous-pair.*")
+	if err != nil {
+		_ = os.Remove(tc)
+		_ = os.Remove(tk)
+		return err
+	}
+	backup := filepath.Join(backupDir, "fullchain.pem")
+	keepBackup := false
+	defer func() {
+		if !keepBackup {
+			_ = os.RemoveAll(backupDir)
+		}
+	}()
+	hadCert := true
+	if err := os.Link(dstCrt, backup); os.IsNotExist(err) {
+		hadCert = false
+	} else if err != nil {
+		_ = os.Remove(tc)
+		_ = os.Remove(tk)
+		return err
+	}
 	if err := os.Rename(tc, dstCrt); err != nil {
 		_ = os.Remove(tc)
 		_ = os.Remove(tk)
@@ -226,14 +248,24 @@ func SyncCertCopy(srcCrt, srcKey, dstCrt, dstKey, groupName string) error {
 	}
 	if err := os.Rename(tk, dstKey); err != nil {
 		_ = os.Remove(tk)
+		var restoreErr error
+		if hadCert {
+			restoreErr = os.Rename(backup, dstCrt)
+		} else {
+			restoreErr = os.Remove(dstCrt)
+		}
+		if restoreErr != nil {
+			keepBackup = true
+			return fmt.Errorf("replace private key: %w, certificate restore failed: %v, recovery path: %s", err, restoreErr, backupDir)
+		}
 		return err
 	}
 	return nil
 }
 
-// InstallDeployHook writes a $RENEWED_LINEAGE-scoped, atomic deploy hook under hookDir.
+// InstallDeployHook writes a lineage-scoped renewal hook with rollback for legacy file pairs.
 func InstallDeployHook(hookDir, serviceID, domain, srcCrt, srcKey, dstCrt, dstKey, unit, groupName string) (string, error) {
-	if serviceID == "" || strings.ContainsAny(serviceID, "/\\ \t\n\r") {
+	if !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(serviceID) {
 		return "", fmt.Errorf("invalid service id %q", serviceID)
 	}
 	if err := os.MkdirAll(hookDir, 0o755); err != nil {
@@ -242,16 +274,16 @@ func InstallDeployHook(hookDir, serviceID, domain, srcCrt, srcKey, dstCrt, dstKe
 	if groupName == "" {
 		groupName = "root"
 	}
+	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
 	body := fmt.Sprintf(`#!/usr/bin/env bash
 set -euo pipefail
-# Managed by adam-core Unified Cert Registry (service=%s, domain=%s)
-TARGET_DOM="%s"
-SRC_CRT="%s"
-SRC_KEY="%s"
-DST_CRT="%s"
-DST_KEY="%s"
-UNIT="%s"
-GRP="%s"
+TARGET_DOM=%s
+SRC_CRT=%s
+SRC_KEY=%s
+DST_CRT=%s
+DST_KEY=%s
+UNIT=%s
+GRP=%s
 
 if [ -n "${RENEWED_LINEAGE:-}" ] && [ "${RENEWED_LINEAGE%%/}" != "/etc/letsencrypt/live/${TARGET_DOM}" ]; then
     exit 0
@@ -266,19 +298,30 @@ fi
 _dir="$(dirname "$DST_CRT")"
 if [ "$GRP" != "root" ] && ! getent group "$GRP" >/dev/null 2>&1; then _grp="root"; else _grp="$GRP"; fi
 install -d -m 750 "$_dir"
-_tc="$(umask 077; mktemp "${_dir}/.fullchain.XXXXXX")"
-_tk="$(umask 077; mktemp "${_dir}/.privkey.XXXXXX")"
-cp -f "$SRC_CRT" "$_tc" && cp -f "$SRC_KEY" "$_tk"
-chown "root:${_grp}" "$_tc" "$_tk" 2>/dev/null || true
+_pair="$(mktemp -d "${_dir}/.pair.XXXXXX")"
+trap 'rm -rf -- "$_pair"' EXIT
+_tc="$_pair/fullchain.pem"
+_tk="$_pair/privkey.pem"
+cp -- "$SRC_CRT" "$_tc"
+cp -- "$SRC_KEY" "$_tk"
+chown "root:${_grp}" "$_tc" "$_tk"
 chmod 640 "$_tc" "$_tk"
-mv -f "$_tc" "$DST_CRT"
-mv -f "$_tk" "$DST_KEY"
+if [ -e "$DST_CRT" ] || [ -L "$DST_CRT" ]; then cp -a -- "$DST_CRT" "$_pair/previous"; fi
+mv -fT -- "$_tc" "$DST_CRT"
+if ! mv -fT -- "$_tk" "$DST_KEY"; then
+    if [ -e "$_pair/previous" ] || [ -L "$_pair/previous" ]; then
+        mv -fT -- "$_pair/previous" "$DST_CRT" || { trap - EXIT; exit 1; }
+    else
+        rm -f -- "$DST_CRT"
+    fi
+    exit 1
+fi
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
     systemctl restart "$UNIT" 2>/dev/null || true
 elif command -v rc-service >/dev/null 2>&1; then
     rc-service "$UNIT" restart 2>/dev/null || true
 fi
-`, serviceID, domain, domain, srcCrt, srcKey, dstCrt, dstKey, unit, groupName)
+`, quote(domain), quote(srcCrt), quote(srcKey), quote(dstCrt), quote(dstKey), quote(unit), quote(groupName))
 
 	target := filepath.Join(hookDir, "adam-sync-"+serviceID+".sh")
 	tmp, err := os.CreateTemp(hookDir, ".adam-sync-*")
@@ -322,7 +365,13 @@ func InspectStatus(service, domain, tlsMode, method, srcCrt, rtCrt, pinFile stri
 		st.SyncState = "tls1-pin"
 		if pinFile != "" {
 			if raw, err := os.ReadFile(pinFile); err == nil {
-				st.Fingerprint = strings.TrimSpace(string(raw))
+				for _, line := range strings.Split(string(raw), "\n") {
+					pin := strings.TrimSpace(strings.TrimPrefix(line, "fingerprint="))
+					if _, err := hex.DecodeString(pin); len(pin) == 64 && err == nil {
+						st.Fingerprint = strings.ToLower(pin)
+						break
+					}
+				}
 			}
 		}
 		return st

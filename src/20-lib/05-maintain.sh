@@ -394,10 +394,10 @@ maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志
     fi
     lock_dir="$(dirname "$MAINT_LOCK")"
     if [ ! -w "$lock_dir" ] && [ ! -w "$MAINT_LOCK" ]; then
-        return 0
+        return 1
     fi
     if command -v flock >/dev/null 2>&1; then
-        { exec 9> "$MAINT_LOCK"; } 2>/dev/null || return 0
+        { exec 9> "$MAINT_LOCK"; } 2>/dev/null || return 1
         if ! _flock_acquire "$wait_s" 9; then
             { exec 9>&-; } 2>/dev/null || true
             maint_log "$(L '另一个维护任务仍在运行，本次跳过')"
@@ -411,7 +411,10 @@ maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志
     local mlock="${MAINT_LOCK}.d" waited=0 holder=""
     while true; do
         if mkdir "$mlock" 2>/dev/null; then
-            printf '%s\n' "$cur_pid" > "${mlock}/pid" 2>/dev/null || true
+            if ! printf '%s\n' "$cur_pid" > "${mlock}/pid"; then
+                rm -rf -- "$mlock"
+                return 1
+            fi
             _MAINT_LOCK_PID="$cur_pid"
             _MAINT_LOCK_DIR="$mlock"
             return 0
@@ -430,11 +433,11 @@ maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志
     done
 }
 
-# maint_lock_manual：手动入口拿 maint 锁；拿不到则警告并确认是否仍继续（默认否，M18）
+# Mutating actions require the same lock as the watchdog and scheduled maintenance.
 maint_lock_manual() {
     if maint_lock 0; then return 0; fi
     warn "$(L '另一个维护或安装任务正在运行')"
-    confirm "$(L '仍要继续吗？')" n
+    return 1
 }
 
 # 定时器每 5 分钟调用：全程不提问
@@ -471,7 +474,7 @@ maint_watchdog() {
         now="$(date +%s 2>/dev/null || echo 0)"
         [[ "$now" =~ ^[0-9]+$ ]] || now=0
         old_pin=""
-        [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+        [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(read_nowhere_pin)"
         # H8：一段重启限频（30 分钟内最多 3 次常规重启，防持续故障导致重启风暴）
         r1_stamp="/run/adam-wd-heal.r1.${unit//@/_}"
         r1_cnt=0
@@ -490,7 +493,7 @@ maint_watchdog() {
                 if [ "$unit" = "nowhere" ]; then
                     _CACHED_TLS_FP=""
                     save_current_pin >>"$MAINT_LOG" 2>&1 || true
-                    new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                    new_pin="$(read_nowhere_pin)"
                     if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
                         notify_send "Nowhere TLS Pin Changed" "Nowhere restarted and tls=1 pin updated. Check ${TLS_PIN_FILE}." || true
                     fi
@@ -527,7 +530,7 @@ maint_watchdog() {
             if [ "$unit" = "nowhere" ]; then
                 _CACHED_TLS_FP=""
                 save_current_pin >>"$MAINT_LOG" 2>&1 || true
-                new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                new_pin="$(read_nowhere_pin)"
                 if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
                     notify_send "Nowhere TLS Pin Changed" "Nowhere recovered and tls=1 pin updated. Check ${TLS_PIN_FILE}." || true
                 fi
@@ -739,7 +742,7 @@ maint_daily() {
         for unit in "${runits[@]}"; do
             if systemctl is-active --quiet "$unit" 2>/dev/null; then
                 old_pin=""
-                [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(read_nowhere_pin)"
                 if systemctl restart "$unit" >/dev/null 2>&1; then
                     maint_log "[$(L '每日重启')] ${unit} $(L '已重启')"
                 else
@@ -752,7 +755,7 @@ maint_daily() {
                     sleep 3
                     _CACHED_TLS_FP=""
                     save_current_pin >>"$MAINT_LOG" 2>&1 || true
-                    new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                    new_pin="$(read_nowhere_pin)"
                     if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
                         maint_log "[$(L '每日重启')] Nowhere tls=1 $(L '指纹已变化，客户端需同步新指纹')"
                         notify_send "Nowhere TLS Pin Changed" "Daily restart rotated Nowhere tls=1 pin. Check ${TLS_PIN_FILE}." || true
@@ -1077,6 +1080,8 @@ with tf:
             dst = m.linkname
             if not dst or has_ctrl(dst) or "//" in dst or "/./" in dst or dst.startswith("/"):
                 fail(f"unsafe symlink target: {raw} -> {dst}")
+            if norm == "etc/nowhere/certs/active" and re.fullmatch(r"\.pair\.[A-Za-z0-9]{6}", dst):
+                continue
             if not SYM_SRC_RE.match(norm):
                 fail(f"disallowed symlink source path: {raw}")
             if not SYM_DST_RE.match(dst):
@@ -1154,6 +1159,7 @@ PYEOF
                 link_src="${link_src#/}"
                 case "$link_src" in *"//"*|*"/./"*|*".."*|./*) warn "$(L '备份文件包含越界符号链接，已中止'): $tvline"; return 1 ;; esac
                 case "$link_dst" in *"//"*|*"/./"*|/*) warn "$(L '备份文件包含越界符号链接，已中止'): $tvline"; return 1 ;; esac
+                if [ "$link_src" = etc/nowhere/certs/active ] && [[ "$link_dst" =~ ^\.pair\.[A-Za-z0-9]{6}$ ]]; then continue; fi
                 if [[ ! "$link_src" =~ $sym_src_re ]] || [[ ! "$link_dst" =~ $sym_dst_re ]]; then
                     warn "$(L '备份文件包含不允许的符号链接，已中止'): $tvline"; return 1
                 fi
@@ -1383,7 +1389,7 @@ _doctor_json() {
     for _pf in "$CONFIG_DIR" "${CONFIG_DIR}/certs" "$SNELL_DIR" "$SNELL_CONF" "$SNELL_PORTS_DIR" "$XRAY_CONF_DIR" "$XRAY_CONF_D" "$XRAY_CERT_DIR" "$REALM_DIR" "$REALM_CONF_D" "$CADDY_DIR" "$CADDY_SITES_DIR" "$CADDY_FILE"; do
         _doctor_check_perm "$_pf" group_ro quiet || perm_list+=("$_pf")
     done
-    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem; do
+    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem "${CONFIG_DIR}/certs/active"/*.pem; do
         [ -e "$_pf" ] || [ -L "$_pf" ] || continue
         case "$_pf" in
             *.conf|*.pem) _doctor_check_perm "$_pf" group_ro quiet || perm_list+=("$_pf") ;;
@@ -1556,7 +1562,7 @@ do_doctor() {
     for _pf in "$CONFIG_DIR" "${CONFIG_DIR}/certs" "$SNELL_DIR" "$SNELL_CONF" "$SNELL_PORTS_DIR" "$XRAY_CONF_DIR" "$XRAY_CONF_D" "$XRAY_CERT_DIR" "$REALM_DIR" "$REALM_CONF_D" "$CADDY_DIR" "$CADDY_SITES_DIR" "$CADDY_FILE"; do
         _doctor_check_perm "$_pf" group_ro || _perm_bad=$((_perm_bad + 1))
     done
-    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem; do
+    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem "${CONFIG_DIR}/certs/active"/*.pem; do
         [ -e "$_pf" ] || [ -L "$_pf" ] || continue
         case "$_pf" in
             *.conf|*.pem) _doctor_check_perm "$_pf" group_ro || _perm_bad=$((_perm_bad + 1)) ;;

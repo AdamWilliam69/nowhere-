@@ -189,6 +189,10 @@ ensure_manager_copy() { cp "$V86" "\$MANAGER_PATH"; chmod 755 "\$MANAGER_PATH"; 
 install_shortcuts() { return 0; }
 verify_shortcuts() { return 0; }
 maint_install_timers() { return 0; }
+nowhere_configure_renewal() { return 0; }
+cleanup_nowhere_cert_hooks() { return 0; }
+setup_nowhere_user() { NOWHERE_USER=root; }
+_systemd_available() { return 0; }
 maint_ask_script_auto() { return 0; }
 fw_conflict_detected() { return 1; }
 ufw_installed() { return 0; }

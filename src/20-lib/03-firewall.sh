@@ -35,10 +35,8 @@ fw_state_text() {
 nowhere_ports() {
     [ -f "$CONFIG_FILE" ] && [ ! -L "$CONFIG_FILE" ] || return 0
     if [ "$(current_role)" = "egress" ]; then return 0; fi
-    if ! nowhere_env_safe "$CONFIG_FILE"; then return 0; fi
     (
-        # shellcheck disable=SC1090
-        source "$CONFIG_FILE" 2>/dev/null || exit 0
+        nowhere_env_safe "$CONFIG_FILE" load 2>/dev/null || exit 0
         PORT_MODE="${PORT_MODE_VALUE:-same}"; NET="${NET_VALUE:-mix}"
         PORT="${PORT_VALUE:-}"; TCP_PORT="${TCP_PORT_VALUE:-$PORT}"; UDP_PORT="${UDP_PORT_VALUE:-$PORT}"
         [ -n "$PORT" ] || exit 0

@@ -6,7 +6,7 @@
 set -euo pipefail
 
 REPO="${ADAM_REPO:-AdamWilliam69/nowhere-}"
-DEFAULT_TAG="nowhereV8.8"
+DEFAULT_TAG="nowhereV8.9"
 TAG="${ADAM_TAG:-$DEFAULT_TAG}"
 INSTALL_DIR="${ADAM_INSTALL_DIR:-/usr/local/bin}"
 CORE_BIN="${INSTALL_DIR}/adam-core"
@@ -22,7 +22,7 @@ Usage: adam-bootstrap.sh [OPTIONS] [-- adam-args...]
 
 Options:
   --tag <tag>             Pin GitHub release tag (default: ${DEFAULT_TAG})
-  --version <ver>         Pin release version (e.g. 8.8 or v8.8 -> nowhereV8.8)
+  --version <ver>         Pin release version (e.g. 8.9 or v8.9 -> nowhereV8.9)
   --from-local <path>     Install a locally compiled adam-core ELF binary
   --legacy-local <path>   Install a local nowhere-install.sh as companion Bash manager
   --build-from-source     Build core/ locally with Go (CGO_ENABLED=0) and install
@@ -199,7 +199,7 @@ while [ "$#" -gt 0 ]; do
         --tag=*)
             TAG="${1#--tag=}"; shift ;;
         --version)
-            [ "$#" -ge 2 ] || { echo "[error] --version requires a value (e.g. --version 8.8)" >&2; exit 1; }
+            [ "$#" -ge 2 ] || { echo "[error] --version requires a value (e.g. --version 8.9)" >&2; exit 1; }
             TAG="$(normalize_version_to_tag "$2")"; shift 2 ;;
         --version=*)
             TAG="$(normalize_version_to_tag "${1#--version=}")"; shift ;;

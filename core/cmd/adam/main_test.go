@@ -157,6 +157,7 @@ func TestCLI_VersionLangDoctorApplyCertsPorts(t *testing.T) {
 		"APPLY_NOWHERE_ENABLE=\"1\"\n"+
 			"APPLY_NOWHERE_ROLE=\"portal\"\n"+
 			"APPLY_NOWHERE_TLS_MODE=\"1\"\n"+
+			"APPLY_NOWHERE_PUBLIC_HOST=\"go.example.com\"\n"+
 			"APPLY_NOWHERE_PORT=\"8443\"\n"+
 			"APPLY_NOWHERE_NET=\"mix\"\n"+
 			"APPLY_NOWHERE_MORPH=\"1\"\n"+
@@ -213,7 +214,7 @@ func TestCLI_BareAdamMenuAndDelegation(t *testing.T) {
 			t.Fatalf("expected %v without Bash manager to fail, got rc=0 out=%q", argv, out.String())
 		}
 		errStr := errBuf.String()
-		if !strings.Contains(errStr, missingMgr) || !strings.Contains(errStr, "nowhereV8.8") || !strings.Contains(errStr, "Bash manager") {
+		if !strings.Contains(errStr, missingMgr) || !strings.Contains(errStr, DefaultTag) || !strings.Contains(errStr, "Bash manager") {
 			t.Fatalf("expected helpful bilingual missing-manager error for %v, got:\n%s", argv, errStr)
 		}
 	}
@@ -351,5 +352,72 @@ func TestCLI_DoctorPlainTextAndCompleteI18n(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(lines) != 2 || len(lines[0]) != 32 || !strings.Contains(lines[1], "Nowhere v3 (NW3)") {
 		t.Fatalf("unexpected en generate-key output: %q", out.String())
+	}
+}
+
+func TestNowhereApplyStagingAndCertStatus(t *testing.T) {
+	dir := t.TempDir()
+	cfgDir := filepath.Join(dir, "etc/nowhere")
+	t.Setenv("ADAM_ROOT_PREFIX", dir)
+	t.Setenv("ADAM_NOWHERE_DIR", cfgDir)
+	t.Setenv("SVC_INIT_OVERRIDE", "systemd")
+
+	t.Setenv("APPLY_NOWHERE_ENABLE", "1")
+	t.Setenv("APPLY_NOWHERE_NET", "tcp")
+	t.Setenv("APPLY_NOWHERE_OUT_TYPE", "egress")
+	t.Setenv("APPLY_NOWHERE_PUBLIC_HOST", "[:::]")
+	var out, stderr bytes.Buffer
+	if rc := run([]string{"apply", "--env", "--dry-run"}, &out, &stderr); rc == 0 {
+		t.Fatal("apply accepted an invalid IPv6 address")
+	}
+	t.Setenv("APPLY_NOWHERE_PUBLIC_HOST", "portal.example.invalid")
+	t.Setenv("APPLY_NOWHERE_ROLE", "egress")
+	if rc := run([]string{"apply", "--env", "--dry-run"}, &out, &stderr); rc == 0 {
+		t.Fatal("apply accepted an unsupported service role")
+	}
+	t.Setenv("APPLY_NOWHERE_ROLE", "portal")
+	stderr.Reset()
+	out.Reset()
+	if rc := run([]string{"apply", "--env"}, &out, &stderr); rc != 0 || !strings.Contains(out.String(), "Sandbox configuration staged") {
+		t.Fatalf("sandbox stage failed: rc=%d stderr=%s", rc, stderr.String())
+	}
+	unit, err := os.ReadFile(filepath.Join(dir, "etc", "systemd", "system", "nowhere.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(unit), "portal://") || !strings.Contains(string(unit), "${NOWHERE_PORTAL}") {
+		t.Fatal("unit must load the Portal URL from a protected environment file")
+	}
+	envPath := filepath.Join(cfgDir, "nowhere.env")
+	original, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(original), "@*/tcp:443?") || !strings.Contains(string(original), "&out=egress") {
+		t.Fatal("generated configuration does not match the requested transport or outlet")
+	}
+	stderr.Reset()
+	if rc := run([]string{"apply", "--env"}, &out, &stderr); rc != 0 {
+		t.Fatalf("second apply failed: %s", stderr.String())
+	}
+	if current, err := os.ReadFile(envPath); err != nil || !bytes.Equal(current, original) {
+		t.Fatal("identical apply changed Portal state")
+	}
+
+	pin := strings.Repeat("a", 64)
+	if err := os.WriteFile(filepath.Join(cfgDir, "tls-pin.txt"), []byte("fingerprint="+pin+"\nupdated=fixture\nnote=fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if rc := run([]string{"certs", "check", "--json"}, &out, &stderr); rc != 0 || !strings.Contains(out.String(), `"fingerprint_sha256": "`+pin+`"`) {
+		t.Fatal("native cert check did not return the actual fingerprint")
+	}
+	if err := os.WriteFile(envPath, []byte("TLS_MODE_VALUE=\"2\"\nCRT_VALUE=\"missing.pem\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, argv := range [][]string{{"certs", "check"}, {"certs", "check", "--json"}, {"certs", "sync", "--json"}} {
+		if rc := run(argv, &out, &stderr); rc == 0 {
+			t.Fatalf("native certificate status hid missing files with arguments %v", argv)
+		}
 	}
 }

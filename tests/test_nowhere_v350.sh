@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression & feature tests for Nowhere v3.5.0 support:
 #   - Morph grade (full/core) & cipher (chacha/aes) defaults, validation, sanitization
-#   - Backward-compatible v3.3.0 config loading & byte-identical default URLs
+#   - Backward-compatible v3.3.0 config loading & default Morph parameters and usable trust URLs
 #   - All URL builders: Portal, Anywhere/Share (TCP & UDP), Vector, Egress, Probe, fingerprint
 #   - Egress parser/installer (paste & manual paths + min binary version guard)
 #   - Upgrade notes for v3.4.0 and v3.5.0
@@ -104,8 +104,8 @@ EOF
     p_url="$(build_portal_url)"
     [ "$p_url" = "portal://0123456789abcdef0123456789abcdef@*:443?tls=1&morph=1" ]
     build_client_links
-    [ "$TCP_LINK" = "nowhere://0123456789abcdef0123456789abcdef@203.0.113.10:443?morph=1#Nowhere-legacy.example.com" ]
-    [ "$UDP_LINK" = "nowhere://0123456789abcdef0123456789abcdef@203.0.113.10:443?net=udp&morph=1#Nowhere-legacy.example.com" ]
+    [ "$TCP_LINK" = "nowhere://0123456789abcdef0123456789abcdef@203.0.113.10:443?morph=1&pin=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#Nowhere-legacy.example.com" ]
+    [ "$UDP_LINK" = "nowhere://0123456789abcdef0123456789abcdef@203.0.113.10:443?net=udp&morph=1&pin=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#Nowhere-legacy.example.com" ]
     build_vector_info
     [ "$VECTOR_URL" = "vector://0123456789abcdef0123456789abcdef@203.0.113.10/tcp:443?in=127.0.0.1:1080&morph=1&pin=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ]
     build_egress_info
@@ -113,7 +113,7 @@ EOF
     pr_url="$(build_probe_vector_url)"
     [ "$pr_url" = "vector://0123456789abcdef0123456789abcdef@203.0.113.10/tcp:443?morph=1&pin=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ]
 '; then
-    ok "NW35-02: legacy v3.3.0 config loads cleanly and produces byte-identical default URLs"
+    ok "NW35-02: legacy v3.3.0 config loads cleanly and produces default Morph parameters and usable trust URLs"
 else
     fail "NW35-02: legacy v3.3.0 config compatibility failed"
 fi
@@ -132,8 +132,8 @@ if run_sub '
     MORPH="1"; MORPH_GRADE="core"; MORPH_CIPHER="chacha"
     [[ "$(build_portal_url)" == *"&morph=1&grade=core&out=egress" ]]
     build_client_links
-    [[ "$TCP_LINK" == *"?morph=1&grade=core#"* ]]
-    [[ "$UDP_LINK" == *"?net=udp&morph=1&grade=core#"* ]]
+    [[ "$TCP_LINK" == *"?morph=1&grade=core&pin="* ]]
+    [[ "$UDP_LINK" == *"?net=udp&morph=1&grade=core&pin="* ]]
     build_vector_info
     [[ "$VECTOR_URL" == *"&morph=1&grade=core&pin="* ]]
     build_egress_info
@@ -144,8 +144,8 @@ if run_sub '
     MORPH="1"; MORPH_GRADE="full"; MORPH_CIPHER="aes"
     [[ "$(build_portal_url)" == *"&morph=1&cipher=aes&out=egress" ]]
     build_client_links
-    [[ "$TCP_LINK" == *"?morph=1&cipher=aes#"* ]]
-    [[ "$UDP_LINK" == *"?net=udp&morph=1&cipher=aes#"* ]]
+    [[ "$TCP_LINK" == *"?morph=1&cipher=aes&pin="* ]]
+    [[ "$UDP_LINK" == *"?net=udp&morph=1&cipher=aes&pin="* ]]
     build_vector_info
     [[ "$VECTOR_URL" == *"&morph=1&cipher=aes&pin="* ]]
     build_egress_info
@@ -156,8 +156,8 @@ if run_sub '
     MORPH="1"; MORPH_GRADE="core"; MORPH_CIPHER="aes"
     [[ "$(build_portal_url)" == *"&morph=1&grade=core&cipher=aes&out=egress" ]]
     build_client_links
-    [[ "$TCP_LINK" == *"?morph=1&grade=core&cipher=aes#"* ]]
-    [[ "$UDP_LINK" == *"?net=udp&morph=1&grade=core&cipher=aes#"* ]]
+    [[ "$TCP_LINK" == *"?morph=1&grade=core&cipher=aes&pin="* ]]
+    [[ "$UDP_LINK" == *"?net=udp&morph=1&grade=core&cipher=aes&pin="* ]]
     build_vector_info
     [[ "$VECTOR_URL" == *"&morph=1&grade=core&cipher=aes&pin="* ]]
     build_egress_info
@@ -170,8 +170,8 @@ if run_sub '
     [ "$MORPH_GRADE" = "core" ] && [ "$MORPH_CIPHER" = "aes" ]
     [[ "$(build_portal_url)" == *"&morph=0&out=egress" ]]
     build_client_links
-    [[ "$TCP_LINK" == *"?morph=0#"* ]]
-    [[ "$UDP_LINK" == *"?net=udp&morph=0#"* ]]
+    [[ "$TCP_LINK" == *"?morph=0&pin="* ]]
+    [[ "$UDP_LINK" == *"?net=udp&morph=0&pin="* ]]
     build_vector_info
     [[ "$VECTOR_URL" == *"&morph=0&pin="* ]]
     build_egress_info
@@ -299,23 +299,31 @@ fi
 # 8. Declarative adam apply supports APPLY_NOWHERE_MORPH_GRADE & APPLY_NOWHERE_MORPH_CIPHER and rejects invalid values
 if run_sub '
     PORT_REG_TEST_MODE=1
-    SVC_INIT_OVERRIDE=none
+    MAINT_LOCK="$CONFIG_DIR/.test-lock"
     port_reg_check_conflict() { return 1; }
-    svc_install_unit() { return 0; }
+    cp /bin/true "$BIN_PATH"
+    _systemd_available() { return 0; }
+    nowhere_binary_version() { echo v3.5.0; }
+    nowhere_configure_renewal() { return 0; }
+    systemctl() { return 0; }
+    setup_nowhere_user() { NOWHERE_USER=root; }
+    tcp_listening() { return 0; }
+    udp_listening() { return 0; }
+    sleep() { :; }
 
     bad_prof="'"$TMP"'/bad_apply.env"
     cat > "$bad_prof" << "EOF"
 APPLY_NOWHERE_ENABLE="1"
 APPLY_NOWHERE_MORPH_GRADE="invalid"
 EOF
-    ! do_apply "$bad_prof" --dry-run >/dev/null 2>&1
+    if do_apply "$bad_prof" --dry-run >/dev/null 2>&1; then exit 1; fi
 
     bad_prof2="'"$TMP"'/bad_apply2.env"
     cat > "$bad_prof2" << "EOF"
 APPLY_NOWHERE_ENABLE="1"
 APPLY_NOWHERE_MORPH_CIPHER="des"
 EOF
-    ! do_apply "$bad_prof2" --dry-run >/dev/null 2>&1
+    if do_apply "$bad_prof2" --dry-run >/dev/null 2>&1; then exit 1; fi
 
     good_prof="'"$TMP"'/good_apply.env"
     cat > "$good_prof" << "EOF"
@@ -330,7 +338,7 @@ APPLY_NOWHERE_MORPH="1"
 APPLY_NOWHERE_MORPH_GRADE="core"
 APPLY_NOWHERE_MORPH_CIPHER="aes"
 EOF
-    do_apply "$good_prof" >/dev/null 2>&1
+    do_apply "$good_prof" >/dev/null 2>&1 || exit 1
     grep -q "^NOWHERE_PORTAL=\"portal://0123456789abcdef0123456789abcdef@\*:8443?tls=1&morph=1&grade=core&cipher=aes\"" "$CONFIG_FILE"
     grep -q "^MORPH_GRADE_VALUE=\"core\"" "$CONFIG_FILE"
     grep -q "^MORPH_CIPHER_VALUE=\"aes\"" "$CONFIG_FILE"

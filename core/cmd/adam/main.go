@@ -23,10 +23,10 @@ import (
 )
 
 const (
-	CoreVersion     = "8.8-core"
+	CoreVersion     = "8.9-core"
 	TargetNWVersion = "v3.5.0"
 	DefaultRepo     = "AdamWilliam69/nowhere-"
-	DefaultTag      = "nowhereV8.8"
+	DefaultTag      = "nowhereV8.9"
 )
 
 type cliOpts struct {
@@ -223,6 +223,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handlePorts(rest, argv, stdout, stderr, loc)
 
 	case "apply":
+		if os.Getenv("ADAM_ROOT_PREFIX") == "" {
+			return delegateOrMissing("apply", argv, stdout, stderr, loc)
+		}
 		return handleApply(rest, stdout, stderr, loc)
 
 	case "restore":
@@ -285,9 +288,12 @@ func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Write
 	if err != nil {
 		if jsonOut {
 			fmt.Fprintln(stdout, "[]")
-			return 0
+		} else {
+			fmt.Fprintln(stdout, loc.T("当前未登记 Nowhere 受管 TLS 证书"))
 		}
-		fmt.Fprintln(stdout, loc.T("当前未登记 Nowhere 受管 TLS 证书"))
+		if sub == "check" || sub == "sync" {
+			return 1
+		}
 		return 0
 	}
 	st := cert.InspectStatus(
@@ -300,25 +306,35 @@ func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Write
 		filepath.Join(cfgDir, "tls-pin.txt"),
 		time.Now(),
 	)
-	if jsonOut {
-		b, _ := json.MarshalIndent([]cert.CertStatus{st}, "", "  ")
-		fmt.Fprintln(stdout, string(b))
-		return 0
-	}
 	if sub == "sync" {
 		if st.TLSMode == "2" && st.SourceCert != "" && st.RuntimeCert != "" && st.SourceCert != st.RuntimeCert {
-			if err := cert.SyncCertCopy(st.SourceCert, kv["KEY_PEM_VALUE"], st.RuntimeCert, kv["KEY_PEM_RUNTIME_VALUE"], "nowhere"); err != nil {
+			if cfgDir == "/etc/nowhere" {
+				syncArgs := []string{"certs", "sync-nowhere"}
+				if rc := delegateOrMissing("certs sync", syncArgs, io.Discard, stderr, loc); rc != 0 {
+					return rc
+				}
+			} else if err := cert.SyncCertCopy(st.SourceCert, kv["KEY_PEM_VALUE"], st.RuntimeCert, kv["KEY_PEM_RUNTIME_VALUE"], "nowhere"); err != nil {
 				fmt.Fprintln(stderr, err)
 				return 1
 			}
+			st = cert.InspectStatus(st.Service, st.Domain, st.TLSMode, st.Method, st.SourceCert, st.RuntimeCert, filepath.Join(cfgDir, "tls-pin.txt"), time.Now())
 		}
-		fmt.Fprintln(stdout, loc.T("Nowhere 受管 TLS 证书状态正常"))
-		return 0
 	}
-	fmt.Fprintf(stdout, "%-12s %-24s tls=%-2s days=%-4d sync=%s fp=%s\n",
-		st.Service, st.Domain, st.TLSMode, st.RuntimeDays, st.SyncState, st.Fingerprint)
-	if sub == "check" && (st.SyncState == "drift" || st.SyncState == "runtime-missing" || st.SyncState == "source-missing" || (st.TLSMode == "2" && st.RuntimeDays < 14)) {
-		return 1
+	if jsonOut {
+		b, _ := json.MarshalIndent([]cert.CertStatus{st}, "", "  ")
+		fmt.Fprintln(stdout, string(b))
+	} else {
+		fmt.Fprintf(stdout, "%-12s %-24s tls=%-2s days=%-4d sync=%s fp=%s\n",
+			st.Service, st.Domain, st.TLSMode, st.RuntimeDays, st.SyncState, st.Fingerprint)
+	}
+	if sub == "check" || sub == "sync" {
+		if st.TLSMode == "1" && st.Fingerprint == "" {
+			return 1
+		}
+		if st.SyncState == "drift" || st.SyncState == "runtime-missing" || st.SyncState == "source-missing" ||
+			(st.TLSMode == "2" && st.RuntimeDays < 14) {
+			return 1
+		}
 	}
 	return 0
 }
@@ -409,6 +425,11 @@ func handleApply(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 	}
 	paths := apply.DefaultPaths()
 	if root := os.Getenv("ADAM_ROOT_PREFIX"); root != "" {
+		realRoot, err := filepath.EvalSymlinks(root)
+		if filepath.Clean(root) == "/" || (err == nil && realRoot == "/") {
+			fmt.Fprintln(stderr, "ADAM_ROOT_PREFIX must name an isolated sandbox root")
+			return 1
+		}
 		paths = apply.TargetPaths{
 			NowhereDir:        filepath.Join(root, "etc/nowhere"),
 			NowhereBin:        filepath.Join(root, "usr/local/bin/nowhere"),
@@ -432,7 +453,7 @@ func handleApply(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 	if dryRun {
 		fmt.Fprintln(stdout, loc.T("预演校验通过（未做任何修改）"))
 	} else {
-		fmt.Fprintln(stdout, loc.T("声明式配置全部应用完成"))
+		fmt.Fprintln(stdout, "Sandbox configuration staged. Service activation and firewall changes require live apply.")
 	}
 	return 0
 }

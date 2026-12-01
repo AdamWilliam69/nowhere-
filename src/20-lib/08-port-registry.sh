@@ -92,7 +92,8 @@ port_reg_check_conflict() {
         warn "$(L '端口冲突：')${port}/tcp $(L '当前已被系统其他进程监听')"
         return 0
     fi
-    if [ "$proto" = "udp" ] && [ -z "$exclude" ] && udp_listening "$port"; then
+    if [ "$proto" = "udp" ] && udp_listening "$port" &&
+        { [ -z "$exclude" ] || [ -n "$(check_port_occupied_by_other udp "$port" "$exclude")" ]; }; then
         warn "$(L '端口冲突：')${port}/udp $(L '当前已被系统其他进程监听')"
         return 0
     fi
@@ -199,13 +200,13 @@ port_reg_reserve_kernel() {
         rm -f "$RESERVED_PORTS_FILE" 2>/dev/null || true
         return 0
     fi
-    install -d -m 755 "$(dirname "$RESERVED_PORTS_FILE")" 2>/dev/null || true
-    printf '# Managed by Adam Unified Port Registry\nnet.ipv4.ip_local_reserved_ports = %s\n' "$csv" > "$RESERVED_PORTS_FILE" 2>/dev/null || true
+    install -d -m 755 "$(dirname "$RESERVED_PORTS_FILE")" || return 1
+    printf '# Managed by Adam Unified Port Registry\nnet.ipv4.ip_local_reserved_ports = %s\n' "$csv" > "$RESERVED_PORTS_FILE" || return 1
     if reserved_ports_writable; then
         if cur="$(sysctl -n net.ipv4.ip_local_reserved_ports 2>/dev/null)"; then
             # shellcheck disable=SC2086
             new="$(printf '%s\n' ${cur//,/ } ${csv//,/ } | awk 'NF && !s[$0]++' | paste -sd, - || true)"
-            [ -n "$new" ] && sysctl -w "net.ipv4.ip_local_reserved_ports=${new}" >/dev/null 2>&1 || true
+            sysctl -w "net.ipv4.ip_local_reserved_ports=${new}" >/dev/null || return 1
         fi
     else
         info "$(L '内核 ip_local_reserved_ports 为只读（容器环境），已仅持久化 sysctl 配置')"
@@ -227,9 +228,11 @@ port_reg_sync() {
         if [ "${#specs[@]}" -gt 0 ]; then
             port_reg_allow "${specs[@]}" || return 1
         fi
+    else
+        warn "Firewall synchronization requires UFW or firewalld."
+        return 1
     fi
-    port_reg_reserve_kernel || true
-    return 0
+    port_reg_reserve_kernel
 }
 
 port_reg_cli() {

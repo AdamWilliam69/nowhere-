@@ -4,10 +4,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AdamWilliam69/nowhere-/core/internal/cert"
 	"github.com/AdamWilliam69/nowhere-/core/internal/config"
@@ -24,6 +26,7 @@ var allowedProfileKeys = map[string]bool{
 	"APPLY_NOWHERE_CERT_METHOD":  true,
 	"APPLY_NOWHERE_DOMAIN":       true,
 	"APPLY_NOWHERE_EMAIL":        true,
+	"APPLY_NOWHERE_DNS_API":      true,
 	"APPLY_NOWHERE_PUBLIC_HOST":  true,
 	"APPLY_NOWHERE_PORT":         true,
 	"APPLY_NOWHERE_NET":          true,
@@ -106,8 +109,13 @@ func Validate(kv map[string]string, p TargetPaths) error {
 	nwPort := 443
 	if nwEnable {
 		role := def(kv["APPLY_NOWHERE_ROLE"], "portal")
-		if role != "portal" && role != "egress" {
-			return fmt.Errorf("invalid APPLY_NOWHERE_ROLE %q", role)
+		if role != "portal" {
+			return fmt.Errorf("declarative Nowhere apply supports the portal role, use adam install-egress")
+		}
+		switch def(kv["APPLY_NOWHERE_OUT_TYPE"], "direct") {
+		case "direct", "egress":
+		default:
+			return fmt.Errorf("APPLY_NOWHERE_OUT_TYPE must be direct or egress")
 		}
 		tlsMode := def(kv["APPLY_NOWHERE_TLS_MODE"], "1")
 		if tlsMode != "1" && tlsMode != "2" {
@@ -148,6 +156,14 @@ func Validate(kv map[string]string, p TargetPaths) error {
 			method := def(kv["APPLY_NOWHERE_CERT_METHOD"], "manual")
 			switch method {
 			case "manual":
+				leaf, err := cert.ParseLeafCert(kv["APPLY_NOWHERE_CRT"])
+				if err != nil {
+					return err
+				}
+				now := time.Now()
+				if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) || leaf.VerifyHostname(dom) != nil {
+					return fmt.Errorf("manual TLS requires a currently valid certificate for %s", dom)
+				}
 				if err := cert.KeyMatches(kv["APPLY_NOWHERE_CRT"], kv["APPLY_NOWHERE_KEY_PEM"]); err != nil {
 					return fmt.Errorf("manual cert/key validation failed: %w", err)
 				}
@@ -183,7 +199,7 @@ func Validate(kv map[string]string, p TargetPaths) error {
 		if psk := kv["APPLY_SNELL_PSK"]; psk != "" && (len(psk) < 16 || len(psk) > 128) {
 			return fmt.Errorf("APPLY_SNELL_PSK length must be 16-128")
 		}
-		if nwEnable && sp == nwPort {
+		if nwEnable && kv["APPLY_NOWHERE_NET"] != "udp" && sp == nwPort {
 			return fmt.Errorf("internal profile conflict: Snell and Nowhere share port %d", sp)
 		}
 		if owner, conflict := reg.CheckConflict(sp, "tcp", "snell"); conflict {
@@ -232,15 +248,30 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 	if kv["APPLY_NOWHERE_ENABLE"] == "1" {
 		role := def(kv["APPLY_NOWHERE_ROLE"], "portal")
 		tlsMode := def(kv["APPLY_NOWHERE_TLS_MODE"], "1")
-		port := def(kv["APPLY_NOWHERE_PORT"], "443")
+		configuredPort, _ := parsePort(def(kv["APPLY_NOWHERE_PORT"], "443"))
+		port := strconv.Itoa(configuredPort)
 		netMode := def(kv["APPLY_NOWHERE_NET"], "mix")
 		morph := def(kv["APPLY_NOWHERE_MORPH"], "1")
 		morphGrade := def(kv["APPLY_NOWHERE_MORPH_GRADE"], "full")
 		morphCipher := def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "chacha")
 		outType := def(kv["APPLY_NOWHERE_OUT_TYPE"], "direct")
 		dom := kv["APPLY_NOWHERE_DOMAIN"]
-		pub := def(kv["APPLY_NOWHERE_PUBLIC_HOST"], def(dom, "127.0.0.1"))
+		pub := def(kv["APPLY_NOWHERE_PUBLIC_HOST"], dom)
+		if !config.IsSafeHost(pub) {
+			return actions, fmt.Errorf("a valid APPLY_NOWHERE_PUBLIC_HOST or APPLY_NOWHERE_DOMAIN is required")
+		}
 		key := kv["APPLY_NOWHERE_KEY"]
+		if key == "" {
+			old, err := config.ParseSafeEnvFile(filepath.Join(p.NowhereDir, "nowhere.env"), nil)
+			if err == nil {
+				key = old["SHARED_KEY_VALUE"]
+				if !config.IsValidKey(key) {
+					return actions, fmt.Errorf("current Nowhere key is invalid, supply APPLY_NOWHERE_KEY explicitly")
+				}
+			} else if !os.IsNotExist(err) {
+				return actions, fmt.Errorf("could not read current Nowhere key: %w", err)
+			}
+		}
 		if key == "" {
 			var rnd [16]byte
 			if _, err := rand.Read(rnd[:]); err != nil {
@@ -260,8 +291,7 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 					return actions, err
 				}
 			} else {
-				crtVal = filepath.Join("/etc/letsencrypt/live", dom, "fullchain.pem")
-				keyVal = filepath.Join("/etc/letsencrypt/live", dom, "privkey.pem")
+				return actions, fmt.Errorf("ACME issuance requires live apply using the Bash manager")
 			}
 		}
 		morphQuery := "morph=" + morph
@@ -273,10 +303,18 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 				morphQuery += "&cipher=aes"
 			}
 		}
-		portalURL := fmt.Sprintf("portal://%s@*:%s?tls=%s&%s", key, port, tlsMode, morphQuery)
-		if tlsMode == "2" {
-			portalURL = fmt.Sprintf("portal://%s@*:%s?tls=2&crt=%s&key=%s&%s", key, port, crtRT, keyRT, morphQuery)
+		endpoint := "*:" + port
+		if netMode != "mix" {
+			endpoint = "*/" + netMode + ":" + port
 		}
+		query := "tls=" + tlsMode + "&" + morphQuery
+		if tlsMode == "2" {
+			query += "&crt=" + encodePath(crtRT) + "&key=" + encodePath(keyRT)
+		}
+		if outType == "egress" {
+			query += "&out=egress"
+		}
+		portalURL := fmt.Sprintf("portal://%s@%s?%s", key, endpoint, query)
 		if err := os.MkdirAll(filepath.Join(p.NowhereDir, "certs"), 0o750); err != nil {
 			return actions, err
 		}
@@ -316,10 +354,13 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 		if err := config.WriteSafeEnvAtomic(filepath.Join(p.NowhereDir, "nowhere.env"), envMap, 0o750, 0o600); err != nil {
 			return actions, err
 		}
+		if initB != "systemd" {
+			return actions, fmt.Errorf("staging a Nowhere service requires the systemd backend")
+		}
 		if _, err := service.InstallUnit(initB, p.UnitDir, service.UnitSpec{
 			Name:         "nowhere",
 			Description:  "Adam Nowhere Portal",
-			ExecStart:    p.NowhereBin + " " + portalURL,
+			ExecStart:    p.NowhereBin + " ${NOWHERE_PORTAL}",
 			ReadWriteDir: p.NowhereDir,
 			NetBindCap:   true,
 			EnvFile:      filepath.Join(p.NowhereDir, "nowhere.env"),
@@ -381,6 +422,10 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 		}
 	}
 	return actions, nil
+}
+
+func encodePath(path string) string {
+	return strings.NewReplacer("%2F", "/", "+", "%20").Replace(url.QueryEscape(path))
 }
 
 func def(v, fallback string) string {

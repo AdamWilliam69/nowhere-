@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Target tag to upload assets for (e.g. nowhereV8.8; leave blank for current SCRIPT_VERSION)'
+        description: 'Target tag to upload assets for (e.g. nowhereV8.9; leave blank for current SCRIPT_VERSION)'
         required: false
         type: string
       version_override:
-        description: 'Optional SCRIPT_VERSION stamp applied to the assembled release artifact only (e.g. 8.8)'
+        description: 'Optional SCRIPT_VERSION stamp applied to the assembled release artifact only (e.g. 8.9)'
         required: false
         type: string
 

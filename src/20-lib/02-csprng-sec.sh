@@ -301,7 +301,8 @@ preflight_install_check() {
 
 # _env_file_safe_re FILE KEY_REGEX：通用安全 .env 校验（拒绝符号链接、非法键名、未转义 $ / ` / " 等可执行内容）
 _env_file_safe_re() {
-    local f="$1" key_re="$2" line key val rest n=0
+    local f="$1" key_re="$2" mode="${3:-check}" line key val rest n=0 i
+    local -a keys=() values=()
     [ -f "$f" ] && [ ! -L "$f" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line%$'\r'}"
@@ -316,13 +317,16 @@ _env_file_safe_re() {
             \"*\") val="${rest:1:${#rest}-2}" ;;
             *) return 1 ;;
         esac
-        val="${val//\\\\/}"
-        val="${val//\\\$/}"
-        val="${val//\\\`/}"
-        val="${val//\\\"/}"
-        case "$val" in *'$'*|*'`'*|*'"'*|*'\') return 1 ;; esac
+        _sl_dq_valid "$val" || return 1
+        if [ "$mode" = load ]; then
+            keys+=("$key")
+            values+=("$(_sl_unescape "$val")")
+        fi
     done < "$f"
     [ "$n" -gt 0 ] || return 1
+    for ((i = 0; i < ${#keys[@]}; i++)); do
+        printf -v "${keys[i]}" '%s' "${values[i]}"
+    done
     return 0
 }
 
@@ -333,7 +337,7 @@ env_file_safe() {
 
 # nowhere_env_safe FILE：source 前校验 nowhere.env / egress.env / .install-draft.env 安全
 nowhere_env_safe() {
-    _env_file_safe_re "$1" '^((NOWHERE|EGRESS)_[A-Z0-9_]+|[A-Z][A-Z0-9_]*_VALUE|TLS_MODE|CERT_METHOD|DOMAIN|PUBLIC_HOST|EMAIL|DNS_API|PORT_MODE|PORT|TCP_PORT|UDP_PORT|NET|TCP_FAMILY|UDP_FAMILY|LISTEN_HOST|SHARED_KEY|MORPH|MORPH_GRADE|MORPH_CIPHER|MORPH_TCP_PRELUDE|MORPH_UDP_PRELUDE|HANDSHAKE_TIMEOUT|OUT_TYPE|SOCKS|DIAL_MODE|DIAL|DIAL4|DIAL6|RATE|ETAR|GENERATE_VECTOR|VECTOR_CARRIER|VECTOR_SOCKS|GENERATE_EGRESS|EGRESS_CARRIER|EGRESS_DIAL_MODE|EGRESS_DIAL|EGRESS_DIAL4|EGRESS_DIAL6)$'
+    _env_file_safe_re "$1" '^((NOWHERE|EGRESS)_[A-Z0-9_]+|[A-Z][A-Z0-9_]*_VALUE|TLS_MODE|CERT_METHOD|DOMAIN|PUBLIC_HOST|EMAIL|DNS_API|PORT_MODE|PORT|TCP_PORT|UDP_PORT|NET|TCP_FAMILY|UDP_FAMILY|LISTEN_HOST|SHARED_KEY|MORPH|MORPH_GRADE|MORPH_CIPHER|MORPH_TCP_PRELUDE|MORPH_UDP_PRELUDE|NOW_HANDSHAKE_TIMEOUT|HANDSHAKE_TIMEOUT|OUT_TYPE|SOCKS|DIAL_MODE|DIAL|DIAL4|DIAL6|RATE|ETAR|GENERATE_VECTOR|VECTOR_CARRIER|VECTOR_SOCKS|GENERATE_EGRESS|EGRESS_CARRIER|EGRESS_DIAL_MODE|EGRESS_DIAL|EGRESS_DIAL4|EGRESS_DIAL6)$' "${2:-check}"
 }
 
 # _json_escape STR：将字符串转义为合法 JSON 字符串内容（不含首尾双引号）

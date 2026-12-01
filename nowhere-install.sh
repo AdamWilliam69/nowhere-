@@ -380,7 +380,7 @@ DEFAULT_MORPH_GRADE="full"
 DEFAULT_MORPH_CIPHER="chacha"
 DEFAULT_VECTOR_SOCKS="127.0.0.1:1080"
 DEFAULT_DIAL="auto"
-SCRIPT_VERSION="8.8"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
+SCRIPT_VERSION="8.9"   # 本管理脚本自身的修订版本（与 Nowhere 版本号相互独立）
 TARGET_NW_VERSION="v3.5.0"   # 本脚本文案与向导所对照的 Nowhere 版本
 MORPH_GRADE="full"        # Morph grade（v3.5.0 新增）：full(默认) / core，URL 参数 grade=，仅 morph=1 时生效，两端必须一致
 MORPH_CIPHER="chacha"     # Morph cipher（v3.4.0 新增）：chacha(默认) / aes，URL 参数 cipher=，仅 morph=1 时生效，两端必须一致
@@ -3029,6 +3029,7 @@ init_i18n_en() {
         ['（当前 morph=0 未生效）']=' (inactive while morph=0)'
         ['，cipher=']=', cipher='
         ['，grade=']=', grade='
+        ['无法取得官方 SHA256 校验值，已中止安装']='Could not obtain an official SHA-256 digest. Installation aborted.'
     )
     _I18N_INIT=1
 }
@@ -3697,7 +3698,8 @@ preflight_install_check() {
 
 # _env_file_safe_re FILE KEY_REGEX：通用安全 .env 校验（拒绝符号链接、非法键名、未转义 $ / ` / " 等可执行内容）
 _env_file_safe_re() {
-    local f="$1" key_re="$2" line key val rest n=0
+    local f="$1" key_re="$2" mode="${3:-check}" line key val rest n=0 i
+    local -a keys=() values=()
     [ -f "$f" ] && [ ! -L "$f" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line%$'\r'}"
@@ -3712,13 +3714,16 @@ _env_file_safe_re() {
             \"*\") val="${rest:1:${#rest}-2}" ;;
             *) return 1 ;;
         esac
-        val="${val//\\\\/}"
-        val="${val//\\\$/}"
-        val="${val//\\\`/}"
-        val="${val//\\\"/}"
-        case "$val" in *'$'*|*'`'*|*'"'*|*'\') return 1 ;; esac
+        _sl_dq_valid "$val" || return 1
+        if [ "$mode" = load ]; then
+            keys+=("$key")
+            values+=("$(_sl_unescape "$val")")
+        fi
     done < "$f"
     [ "$n" -gt 0 ] || return 1
+    for ((i = 0; i < ${#keys[@]}; i++)); do
+        printf -v "${keys[i]}" '%s' "${values[i]}"
+    done
     return 0
 }
 
@@ -3729,7 +3734,7 @@ env_file_safe() {
 
 # nowhere_env_safe FILE：source 前校验 nowhere.env / egress.env / .install-draft.env 安全
 nowhere_env_safe() {
-    _env_file_safe_re "$1" '^((NOWHERE|EGRESS)_[A-Z0-9_]+|[A-Z][A-Z0-9_]*_VALUE|TLS_MODE|CERT_METHOD|DOMAIN|PUBLIC_HOST|EMAIL|DNS_API|PORT_MODE|PORT|TCP_PORT|UDP_PORT|NET|TCP_FAMILY|UDP_FAMILY|LISTEN_HOST|SHARED_KEY|MORPH|MORPH_GRADE|MORPH_CIPHER|MORPH_TCP_PRELUDE|MORPH_UDP_PRELUDE|HANDSHAKE_TIMEOUT|OUT_TYPE|SOCKS|DIAL_MODE|DIAL|DIAL4|DIAL6|RATE|ETAR|GENERATE_VECTOR|VECTOR_CARRIER|VECTOR_SOCKS|GENERATE_EGRESS|EGRESS_CARRIER|EGRESS_DIAL_MODE|EGRESS_DIAL|EGRESS_DIAL4|EGRESS_DIAL6)$'
+    _env_file_safe_re "$1" '^((NOWHERE|EGRESS)_[A-Z0-9_]+|[A-Z][A-Z0-9_]*_VALUE|TLS_MODE|CERT_METHOD|DOMAIN|PUBLIC_HOST|EMAIL|DNS_API|PORT_MODE|PORT|TCP_PORT|UDP_PORT|NET|TCP_FAMILY|UDP_FAMILY|LISTEN_HOST|SHARED_KEY|MORPH|MORPH_GRADE|MORPH_CIPHER|MORPH_TCP_PRELUDE|MORPH_UDP_PRELUDE|NOW_HANDSHAKE_TIMEOUT|HANDSHAKE_TIMEOUT|OUT_TYPE|SOCKS|DIAL_MODE|DIAL|DIAL4|DIAL6|RATE|ETAR|GENERATE_VECTOR|VECTOR_CARRIER|VECTOR_SOCKS|GENERATE_EGRESS|EGRESS_CARRIER|EGRESS_DIAL_MODE|EGRESS_DIAL|EGRESS_DIAL4|EGRESS_DIAL6)$' "${2:-check}"
 }
 
 # _json_escape STR：将字符串转义为合法 JSON 字符串内容（不含首尾双引号）
@@ -3897,10 +3902,8 @@ fw_state_text() {
 nowhere_ports() {
     [ -f "$CONFIG_FILE" ] && [ ! -L "$CONFIG_FILE" ] || return 0
     if [ "$(current_role)" = "egress" ]; then return 0; fi
-    if ! nowhere_env_safe "$CONFIG_FILE"; then return 0; fi
     (
-        # shellcheck disable=SC1090
-        source "$CONFIG_FILE" 2>/dev/null || exit 0
+        nowhere_env_safe "$CONFIG_FILE" load 2>/dev/null || exit 0
         PORT_MODE="${PORT_MODE_VALUE:-same}"; NET="${NET_VALUE:-mix}"
         PORT="${PORT_VALUE:-}"; TCP_PORT="${TCP_PORT_VALUE:-$PORT}"; UDP_PORT="${UDP_PORT_VALUE:-$PORT}"
         [ -n "$PORT" ] || exit 0
@@ -5524,10 +5527,10 @@ maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志
     fi
     lock_dir="$(dirname "$MAINT_LOCK")"
     if [ ! -w "$lock_dir" ] && [ ! -w "$MAINT_LOCK" ]; then
-        return 0
+        return 1
     fi
     if command -v flock >/dev/null 2>&1; then
-        { exec 9> "$MAINT_LOCK"; } 2>/dev/null || return 0
+        { exec 9> "$MAINT_LOCK"; } 2>/dev/null || return 1
         if ! _flock_acquire "$wait_s" 9; then
             { exec 9>&-; } 2>/dev/null || true
             maint_log "$(L '另一个维护任务仍在运行，本次跳过')"
@@ -5541,7 +5544,10 @@ maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志
     local mlock="${MAINT_LOCK}.d" waited=0 holder=""
     while true; do
         if mkdir "$mlock" 2>/dev/null; then
-            printf '%s\n' "$cur_pid" > "${mlock}/pid" 2>/dev/null || true
+            if ! printf '%s\n' "$cur_pid" > "${mlock}/pid"; then
+                rm -rf -- "$mlock"
+                return 1
+            fi
             _MAINT_LOCK_PID="$cur_pid"
             _MAINT_LOCK_DIR="$mlock"
             return 0
@@ -5560,11 +5566,11 @@ maint_lock() {   # maint_lock [等待秒数]：拿不到锁返回 1 并记日志
     done
 }
 
-# maint_lock_manual：手动入口拿 maint 锁；拿不到则警告并确认是否仍继续（默认否，M18）
+# Mutating actions require the same lock as the watchdog and scheduled maintenance.
 maint_lock_manual() {
     if maint_lock 0; then return 0; fi
     warn "$(L '另一个维护或安装任务正在运行')"
-    confirm "$(L '仍要继续吗？')" n
+    return 1
 }
 
 # 定时器每 5 分钟调用：全程不提问
@@ -5601,7 +5607,7 @@ maint_watchdog() {
         now="$(date +%s 2>/dev/null || echo 0)"
         [[ "$now" =~ ^[0-9]+$ ]] || now=0
         old_pin=""
-        [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+        [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(read_nowhere_pin)"
         # H8：一段重启限频（30 分钟内最多 3 次常规重启，防持续故障导致重启风暴）
         r1_stamp="/run/adam-wd-heal.r1.${unit//@/_}"
         r1_cnt=0
@@ -5620,7 +5626,7 @@ maint_watchdog() {
                 if [ "$unit" = "nowhere" ]; then
                     _CACHED_TLS_FP=""
                     save_current_pin >>"$MAINT_LOG" 2>&1 || true
-                    new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                    new_pin="$(read_nowhere_pin)"
                     if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
                         notify_send "Nowhere TLS Pin Changed" "Nowhere restarted and tls=1 pin updated. Check ${TLS_PIN_FILE}." || true
                     fi
@@ -5657,7 +5663,7 @@ maint_watchdog() {
             if [ "$unit" = "nowhere" ]; then
                 _CACHED_TLS_FP=""
                 save_current_pin >>"$MAINT_LOG" 2>&1 || true
-                new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                new_pin="$(read_nowhere_pin)"
                 if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
                     notify_send "Nowhere TLS Pin Changed" "Nowhere recovered and tls=1 pin updated. Check ${TLS_PIN_FILE}." || true
                 fi
@@ -5869,7 +5875,7 @@ maint_daily() {
         for unit in "${runits[@]}"; do
             if systemctl is-active --quiet "$unit" 2>/dev/null; then
                 old_pin=""
-                [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                [ "$unit" = "nowhere" ] && [ -f "$TLS_PIN_FILE" ] && old_pin="$(read_nowhere_pin)"
                 if systemctl restart "$unit" >/dev/null 2>&1; then
                     maint_log "[$(L '每日重启')] ${unit} $(L '已重启')"
                 else
@@ -5882,7 +5888,7 @@ maint_daily() {
                     sleep 3
                     _CACHED_TLS_FP=""
                     save_current_pin >>"$MAINT_LOG" 2>&1 || true
-                    new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+                    new_pin="$(read_nowhere_pin)"
                     if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
                         maint_log "[$(L '每日重启')] Nowhere tls=1 $(L '指纹已变化，客户端需同步新指纹')"
                         notify_send "Nowhere TLS Pin Changed" "Daily restart rotated Nowhere tls=1 pin. Check ${TLS_PIN_FILE}." || true
@@ -6207,6 +6213,8 @@ with tf:
             dst = m.linkname
             if not dst or has_ctrl(dst) or "//" in dst or "/./" in dst or dst.startswith("/"):
                 fail(f"unsafe symlink target: {raw} -> {dst}")
+            if norm == "etc/nowhere/certs/active" and re.fullmatch(r"\.pair\.[A-Za-z0-9]{6}", dst):
+                continue
             if not SYM_SRC_RE.match(norm):
                 fail(f"disallowed symlink source path: {raw}")
             if not SYM_DST_RE.match(dst):
@@ -6284,6 +6292,7 @@ PYEOF
                 link_src="${link_src#/}"
                 case "$link_src" in *"//"*|*"/./"*|*".."*|./*) warn "$(L '备份文件包含越界符号链接，已中止'): $tvline"; return 1 ;; esac
                 case "$link_dst" in *"//"*|*"/./"*|/*) warn "$(L '备份文件包含越界符号链接，已中止'): $tvline"; return 1 ;; esac
+                if [ "$link_src" = etc/nowhere/certs/active ] && [[ "$link_dst" =~ ^\.pair\.[A-Za-z0-9]{6}$ ]]; then continue; fi
                 if [[ ! "$link_src" =~ $sym_src_re ]] || [[ ! "$link_dst" =~ $sym_dst_re ]]; then
                     warn "$(L '备份文件包含不允许的符号链接，已中止'): $tvline"; return 1
                 fi
@@ -6513,7 +6522,7 @@ _doctor_json() {
     for _pf in "$CONFIG_DIR" "${CONFIG_DIR}/certs" "$SNELL_DIR" "$SNELL_CONF" "$SNELL_PORTS_DIR" "$XRAY_CONF_DIR" "$XRAY_CONF_D" "$XRAY_CERT_DIR" "$REALM_DIR" "$REALM_CONF_D" "$CADDY_DIR" "$CADDY_SITES_DIR" "$CADDY_FILE"; do
         _doctor_check_perm "$_pf" group_ro quiet || perm_list+=("$_pf")
     done
-    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem; do
+    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem "${CONFIG_DIR}/certs/active"/*.pem; do
         [ -e "$_pf" ] || [ -L "$_pf" ] || continue
         case "$_pf" in
             *.conf|*.pem) _doctor_check_perm "$_pf" group_ro quiet || perm_list+=("$_pf") ;;
@@ -6686,7 +6695,7 @@ do_doctor() {
     for _pf in "$CONFIG_DIR" "${CONFIG_DIR}/certs" "$SNELL_DIR" "$SNELL_CONF" "$SNELL_PORTS_DIR" "$XRAY_CONF_DIR" "$XRAY_CONF_D" "$XRAY_CERT_DIR" "$REALM_DIR" "$REALM_CONF_D" "$CADDY_DIR" "$CADDY_SITES_DIR" "$CADDY_FILE"; do
         _doctor_check_perm "$_pf" group_ro || _perm_bad=$((_perm_bad + 1))
     done
-    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem; do
+    for _pf in "$SNELL_PORTS_DIR"/*.conf "$XRAY_NODE_DIR"/*.env "$XRAY_FWD_DIR"/*.env "$REALM_RULE_DIR"/*.env "$CADDY_SITES_DIR"/*.env "${CONFIG_DIR}/certs"/*.pem "${CONFIG_DIR}/certs/active"/*.pem; do
         [ -e "$_pf" ] || [ -L "$_pf" ] || continue
         case "$_pf" in
             *.conf|*.pem) _doctor_check_perm "$_pf" group_ro || _perm_bad=$((_perm_bad + 1)) ;;
@@ -7183,9 +7192,10 @@ cert_reg_acquire_port80() {
     local owner="${1:-adam}" wait_s="${2:-30}" lock_parent mlock waited=0 holder=""
     _CERT_REG_PAUSED_SVCS=()
     lock_parent="$(dirname "$CERT_REG_LOCK")"
+    if [ ! -w "$lock_parent" ] && [ ! -w "$CERT_REG_LOCK" ]; then return 1; fi
     if [ -w "$lock_parent" ] || [ -w "$CERT_REG_LOCK" ]; then
         if command -v flock >/dev/null 2>&1; then
-            { exec 8> "$CERT_REG_LOCK"; } 2>/dev/null || true
+            { exec 8> "$CERT_REG_LOCK"; } 2>/dev/null || return 1
             if ! _flock_acquire "$wait_s" 8; then
                 { exec 8>&-; } 2>/dev/null || true
                 warn "$(L '80 端口 ACME 租约正被其他证书任务占用，请稍后重试')"
@@ -7286,19 +7296,66 @@ cert_reg_sync_copy() {
     if [ -f "$dst_crt" ] && [ -f "$dst_key" ] && cmp -s "$src_crt" "$dst_crt" && cmp -s "$src_key" "$dst_key"; then
         return 0
     fi
-    tc="$(umask 077; mktemp "${dst_dir}/.fullchain.XXXXXX")" || return 1
-    tk="$(umask 077; mktemp "${dst_dir}/.privkey.XXXXXX")" || { rm -f "$tc"; return 1; }
-    if ! cp -f "$src_crt" "$tc" || ! cp -f "$src_key" "$tk" \
-        || ! chown "root:${grp}" "$tc" "$tk" 2>/dev/null \
-        || ! chmod 640 "$tc" "$tk" \
-        || ! mv -f "$tc" "$dst_crt" \
-        || ! mv -f "$tk" "$dst_key"; then
-        rm -f "$tc" "$tk"
-        warn "$(L '证书副本同步失败，保持原运行副本不变')"
+    local pair
+    pair="$(mktemp -d "${dst_dir}/.pair.XXXXXX")" || return 1
+    tc="$pair/fullchain.pem"; tk="$pair/privkey.pem"
+    if ! cp -f -- "$src_crt" "$tc" || ! cp -f -- "$src_key" "$tk" ||
+        ! cert_key_matches "$tc" "$tk" ||
+        ! chown "root:${grp}" "$tc" "$tk" || ! chmod 640 "$tc" "$tk"; then
+        rm -rf -- "$pair"
         return 1
     fi
-    return 0
+    if [ -e "$dst_crt" ] || [ -L "$dst_crt" ]; then
+        cp -a -- "$dst_crt" "$pair/previous" || { rm -rf -- "$pair"; return 1; }
+    fi
+    if ! mv -fT -- "$tc" "$dst_crt"; then
+        rm -rf -- "$pair"
+        return 1
+    fi
+    if ! mv -fT -- "$tk" "$dst_key"; then
+        if [ -e "$pair/previous" ] || [ -L "$pair/previous" ]; then
+            mv -fT -- "$pair/previous" "$dst_crt" || {
+                warn "Failed to restore certificate. Recovery files: $pair" >&2
+                return 1
+            }
+        else
+            rm -f -- "$dst_crt" || return 1
+        fi
+        rm -rf -- "$pair"
+        return 1
+    fi
+    rm -rf -- "$pair"
 }
+
+# Nowhere readers switch generations through one rename. The previous generation remains
+# available for rollback and for any process that already opened a certificate.
+nowhere_publish_cert_pair() (
+    local crt="$1" key="$2" dest="$3" group="$4" generation="" link_dir="" previous=""
+    local -i published=0
+    install -d -m 750 "$dest" && chown "root:$group" "$dest" || return 1
+    if command -v flock >/dev/null 2>&1; then
+        exec 7> "$dest/.pair.lock" || return 1
+        _flock_acquire 30 7 || return 1
+    fi
+    previous="$(readlink -- "$dest/active" || true)"
+    if [ -n "$previous" ] &&
+        cmp -s "$crt" "$dest/active/fullchain.pem" && cmp -s "$key" "$dest/active/privkey.pem"; then
+        cert_key_matches "$crt" "$key"
+        return $?
+    fi
+    trap 'if [ "$published" = 0 ] && [ -n "$generation" ]; then rm -rf -- "$generation"; fi
+          if [ -n "$link_dir" ]; then rm -rf -- "$link_dir"; fi' EXIT
+    generation="$(mktemp -d "$dest/.pair.XXXXXX")" || return 1
+    cp -- "$crt" "$generation/fullchain.pem" && cp -- "$key" "$generation/privkey.pem" || return 1
+    cert_key_matches "$generation/fullchain.pem" "$generation/privkey.pem" || return 1
+    chown "root:$group" "$generation" "$generation/fullchain.pem" "$generation/privkey.pem" || return 1
+    chmod 750 "$generation" && chmod 640 "$generation/fullchain.pem" "$generation/privkey.pem" || return 1
+    link_dir="$(mktemp -d "$dest/.link.XXXXXX")" || return 1
+    ln -s "${generation##*/}" "$link_dir/active" || return 1
+    mv -fT -- "$link_dir/active" "$dest/active" || return 1
+    published=1
+    find "$dest" -mindepth 1 -maxdepth 1 -type d -name '.pair.*' -mtime +7 ! -name "${generation##*/}" ! -name "$previous" -exec rm -rf -- {} + || true
+)
 
 # cert_reg_install_hook SERVICE_ID DOMAIN SRC_CRT SRC_KEY DST_CRT DST_KEY UNIT [GROUP]
 # 安装 $RENEWED_LINEAGE 作用域的原子 deploy hook（支持多域名互不干扰、失败不破坏目标）
@@ -7309,47 +7366,37 @@ cert_reg_install_hook() {
     install -d -m 755 "$CERT_REG_HOOK_DIR" || return 1
     hook_path="${CERT_REG_HOOK_DIR}/adam-sync-${sid}.sh"
     tmp_h="$(umask 077; mktemp "${CERT_REG_HOOK_DIR}/.adam-sync-${sid}.XXXXXX")" || return 1
-    cat > "$tmp_h" << HOOKEOF
-#!/usr/bin/env bash
-set -euo pipefail
-# Managed by Adam Unified Cert Registry (service=${sid}, domain=${domain})
-TARGET_DOM="${domain}"
-SRC_CRT="${src_crt}"
-SRC_KEY="${src_key}"
-DST_CRT="${dst_crt}"
-DST_KEY="${dst_key}"
-UNIT="${unit}"
-GRP="${grp}"
-
-if [ -n "\${RENEWED_LINEAGE:-}" ] && [ "\${RENEWED_LINEAGE%/}" != "/etc/letsencrypt/live/\${TARGET_DOM}" ]; then
+    (
+        printf '%s\n' '#!/bin/bash' 'set -euo pipefail'
+        printf 'TARGET_DOM=%q\nSRC_CRT=%q\nSRC_KEY=%q\nDST_CRT=%q\nDST_KEY=%q\nUNIT=%q\nGRP=%q\n' \
+            "$domain" "$src_crt" "$src_key" "$dst_crt" "$dst_key" "$unit" "$grp"
+        printf 'NOWHERE_STATE=%q\nNOWHERE_ROLE=%q\n' "$CONFIG_FILE" "$ROLE_FILE"
+        declare -f cert_key_matches cert_reg_sync_copy nowhere_publish_cert_pair _flock_acquire
+        cat << 'HOOKEOF'
+L() { printf '%s' "$1"; }
+warn() { printf '%s\n' "$*" >&2; }
+if [ -n "${RENEWED_LINEAGE:-}" ] && [ "${RENEWED_LINEAGE%/}" != "/etc/letsencrypt/live/${TARGET_DOM}" ]; then
     exit 0
 fi
-[ -f "\$SRC_CRT" ] && [ -f "\$SRC_KEY" ] || exit 1
-_p1="\$(openssl x509 -in "\$SRC_CRT" -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform PEM 2>/dev/null || true)"
-_p2="\$(openssl pkey -in "\$SRC_KEY" -pubout -outform PEM 2>/dev/null || true)"
-if [ -z "\$_p1" ] || [ "\$_p1" != "\$_p2" ]; then
-    echo "adam cert-hook (\${UNIT}): cert/key mismatch, aborting" >&2
-    exit 1
+if [ "$UNIT" = nowhere ] && [ "${DST_CRT%/*}" = "${DST_KEY%/*}" ] && [[ "$DST_CRT" == */active/fullchain.pem ]]; then
+    [ -f "$NOWHERE_ROLE" ] && [ "$(cat "$NOWHERE_ROLE")" = portal ] || exit 0
+    [ -f "$NOWHERE_STATE" ] && [ ! -L "$NOWHERE_STATE" ] || exit 0
+    grep -Fxq 'TLS_MODE_VALUE="2"' "$NOWHERE_STATE" || exit 0
+    grep -Fxq "DOMAIN_VALUE=\"$TARGET_DOM\"" "$NOWHERE_STATE" || exit 0
+    grep -Fxq "CRT_VALUE=\"$SRC_CRT\"" "$NOWHERE_STATE" || exit 0
+    if ! getent group "$GRP" >/dev/null 2>&1; then GRP=root; fi
+    nowhere_publish_cert_pair "$SRC_CRT" "$SRC_KEY" "${DST_CRT%/active/fullchain.pem}" "$GRP"
+else
+    cert_reg_sync_copy "$SRC_CRT" "$SRC_KEY" "$DST_CRT" "$DST_KEY" "$GRP"
 fi
-_dir="\$(dirname "\$DST_CRT")"
-if [ "\$GRP" != "root" ] && ! getent group "\$GRP" >/dev/null 2>&1; then _grp="root"; else _grp="\$GRP"; fi
-install -d -m 750 "\$_dir"
-_tc="\$(umask 077; mktemp "\${_dir}/.fullchain.XXXXXX")"
-_tk="\$(umask 077; mktemp "\${_dir}/.privkey.XXXXXX")"
-cp -f "\$SRC_CRT" "\$_tc" && cp -f "\$SRC_KEY" "\$_tk"
-chown "root:\${_grp}" "\$_tc" "\$_tk" 2>/dev/null || true
-chmod 640 "\$_tc" "\$_tk"
-mv -f "\$_tc" "\$DST_CRT"
-mv -f "\$_tk" "\$DST_KEY"
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
-    systemctl restart "\$UNIT" 2>/dev/null || true
+    systemctl restart "$UNIT"
 elif command -v rc-service >/dev/null 2>&1; then
-    rc-service "\$UNIT" restart 2>/dev/null || true
+    rc-service "$UNIT" restart
 fi
 HOOKEOF
-    chmod 700 "$tmp_h"
-    mv -f "$tmp_h" "$hook_path"
-    return 0
+    ) > "$tmp_h" && chmod 700 "$tmp_h" && mv -fT -- "$tmp_h" "$hook_path" || { rm -f -- "$tmp_h"; return 1; }
+
 }
 
 # cert_reg_issue OWNER METHOD DOMAIN EMAIL [DST_CRT] [DST_KEY] [UNIT] [GROUP]
@@ -7504,8 +7551,12 @@ cert_reg_cli() {
                 return 1
             fi
             ;;
+        sync-nowhere)
+            maint_lock_manual && nowhere_sync_cert_copy
+            ;;
         sync)
-            nowhere_sync_cert_copy || true
+            maint_lock_manual || return 1
+            nowhere_sync_cert_copy || return 1
             if [ -x "$XRAY_BIN" ]; then xray_sync_certs || true; fi
             success "$(L '已完成受管证书同步检查')"
             ;;
@@ -7986,7 +8037,8 @@ port_reg_check_conflict() {
         warn "$(L '端口冲突：')${port}/tcp $(L '当前已被系统其他进程监听')"
         return 0
     fi
-    if [ "$proto" = "udp" ] && [ -z "$exclude" ] && udp_listening "$port"; then
+    if [ "$proto" = "udp" ] && udp_listening "$port" &&
+        { [ -z "$exclude" ] || [ -n "$(check_port_occupied_by_other udp "$port" "$exclude")" ]; }; then
         warn "$(L '端口冲突：')${port}/udp $(L '当前已被系统其他进程监听')"
         return 0
     fi
@@ -8093,13 +8145,13 @@ port_reg_reserve_kernel() {
         rm -f "$RESERVED_PORTS_FILE" 2>/dev/null || true
         return 0
     fi
-    install -d -m 755 "$(dirname "$RESERVED_PORTS_FILE")" 2>/dev/null || true
-    printf '# Managed by Adam Unified Port Registry\nnet.ipv4.ip_local_reserved_ports = %s\n' "$csv" > "$RESERVED_PORTS_FILE" 2>/dev/null || true
+    install -d -m 755 "$(dirname "$RESERVED_PORTS_FILE")" || return 1
+    printf '# Managed by Adam Unified Port Registry\nnet.ipv4.ip_local_reserved_ports = %s\n' "$csv" > "$RESERVED_PORTS_FILE" || return 1
     if reserved_ports_writable; then
         if cur="$(sysctl -n net.ipv4.ip_local_reserved_ports 2>/dev/null)"; then
             # shellcheck disable=SC2086
             new="$(printf '%s\n' ${cur//,/ } ${csv//,/ } | awk 'NF && !s[$0]++' | paste -sd, - || true)"
-            [ -n "$new" ] && sysctl -w "net.ipv4.ip_local_reserved_ports=${new}" >/dev/null 2>&1 || true
+            sysctl -w "net.ipv4.ip_local_reserved_ports=${new}" >/dev/null || return 1
         fi
     else
         info "$(L '内核 ip_local_reserved_ports 为只读（容器环境），已仅持久化 sysctl 配置')"
@@ -8121,9 +8173,11 @@ port_reg_sync() {
         if [ "${#specs[@]}" -gt 0 ]; then
             port_reg_allow "${specs[@]}" || return 1
         fi
+    else
+        warn "Firewall synchronization requires UFW or firewalld."
+        return 1
     fi
-    port_reg_reserve_kernel || true
-    return 0
+    port_reg_reserve_kernel
 }
 
 port_reg_cli() {
@@ -8171,7 +8225,7 @@ _apply_parse_profile() {
         esac
         case "$key" in
             APPLY_LANG|APPLY_NOWHERE_ENABLE|APPLY_NOWHERE_ROLE|APPLY_NOWHERE_TLS_MODE|\
-            APPLY_NOWHERE_CERT_METHOD|APPLY_NOWHERE_DOMAIN|APPLY_NOWHERE_EMAIL|\
+            APPLY_NOWHERE_CERT_METHOD|APPLY_NOWHERE_DOMAIN|APPLY_NOWHERE_EMAIL|APPLY_NOWHERE_DNS_API|\
             APPLY_NOWHERE_PUBLIC_HOST|APPLY_NOWHERE_PORT|APPLY_NOWHERE_NET|\
             APPLY_NOWHERE_KEY|APPLY_NOWHERE_CRT|APPLY_NOWHERE_KEY_PEM|\
             APPLY_NOWHERE_MORPH|APPLY_NOWHERE_MORPH_GRADE|APPLY_NOWHERE_MORPH_CIPHER|\
@@ -8207,7 +8261,8 @@ _apply_validate_plan() {
         local port="${APPLY_NOWHERE_PORT:-443}" net="${APPLY_NOWHERE_NET:-mix}"
         local morph="${APPLY_NOWHERE_MORPH:-1}" mgrade="${APPLY_NOWHERE_MORPH_GRADE:-full}" mcipher="${APPLY_NOWHERE_MORPH_CIPHER:-chacha}"
         local dom="${APPLY_NOWHERE_DOMAIN:-}" pub="${APPLY_NOWHERE_PUBLIC_HOST:-}" key="${APPLY_NOWHERE_KEY:-}"
-        case "$role" in portal|egress) ;; *) warn "$(L '非法 APPLY_NOWHERE_ROLE:') ${role}"; return 1 ;; esac
+        [ "$role" = portal ] || { warn "Declarative Nowhere apply supports the portal role. Use adam install-egress for Egress."; return 1; }
+        case "${APPLY_NOWHERE_OUT_TYPE:-direct}" in direct|egress) ;; *) warn "APPLY_NOWHERE_OUT_TYPE must be direct or egress."; return 1 ;; esac
         case "$tls" in 1|2) ;; *) warn "$(L '非法 APPLY_NOWHERE_TLS_MODE:') ${tls}"; return 1 ;; esac
         case "$net" in mix|tcp|udp) ;; *) warn "$(L '非法 APPLY_NOWHERE_NET:') ${net}"; return 1 ;; esac
         case "$morph" in 0|1) ;; *) warn "$(L '非法 APPLY_NOWHERE_MORPH（仅支持 0/1）:') ${morph}"; return 1 ;; esac
@@ -8222,15 +8277,24 @@ _apply_validate_plan() {
             warn "$(L '非法 APPLY_NOWHERE_PUBLIC_HOST:') ${pub}"
             return 1
         fi
+        port=$((10#$port))
         if [ "$tls" = "2" ]; then
             [ -n "$dom" ] && is_valid_domain "$dom" || { warn "$(L 'tls=2 模式必须提供合法 APPLY_NOWHERE_DOMAIN')"; return 1; }
             case "${APPLY_NOWHERE_CERT_METHOD:-manual}" in
                 manual)
                     [ -f "${APPLY_NOWHERE_CRT:-}" ] && [ -f "${APPLY_NOWHERE_KEY_PEM:-}" ] || { warn "$(L 'manual 证书模式必须提供存在的 APPLY_NOWHERE_CRT 与 APPLY_NOWHERE_KEY_PEM')"; return 1; }
-                    cert_key_matches "$APPLY_NOWHERE_CRT" "$APPLY_NOWHERE_KEY_PEM" || { warn "$(L '提供的证书与私钥不匹配')"; return 1; }
+                    verify_issued_cert "$dom" "$APPLY_NOWHERE_CRT" "$APPLY_NOWHERE_KEY_PEM" >/dev/null || {
+                        warn "Manual TLS requires a matching, currently valid certificate for $dom."
+                        return 1
+                    }
                     ;;
                 letsencrypt-http|cloudflare-dns|letsencrypt-dns)
                     [[ "${APPLY_NOWHERE_EMAIL:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { warn "$(L 'ACME 模式必须提供合法 APPLY_NOWHERE_EMAIL')"; return 1; }
+                    if [ "${APPLY_NOWHERE_CERT_METHOD}" = letsencrypt-dns ] &&
+                        [[ ! "${APPLY_NOWHERE_DNS_API:-}" =~ ^dns_[a-zA-Z0-9_]+$ ]]; then
+                        warn "APPLY_NOWHERE_DNS_API is required for letsencrypt-dns (for example, dns_cf)."
+                        return 1
+                    fi
                     ;;
                 *)
                     warn "$(L '非法 APPLY_NOWHERE_CERT_METHOD:') ${APPLY_NOWHERE_CERT_METHOD}"
@@ -8252,7 +8316,7 @@ _apply_validate_plan() {
             warn "$(L 'APPLY_SNELL_PSK 长度须在 16-128 之间')"
             return 1
         fi
-        if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ] && [ "${APPLY_NOWHERE_PORT:-443}" = "$sp" ]; then
+        if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ] && [ "${APPLY_NOWHERE_NET:-mix}" != udp ] && [ "$port" = "$((10#$sp))" ]; then
             warn "$(L '配置档内部端口冲突：Snell 与 Nowhere 不能共用同一端口') (${sp})"
             return 1
         fi
@@ -8279,6 +8343,7 @@ do_apply() {
         [ -n "$profile" ] || { warn "$(L '请指定配置档文件或传入 --env')"; return 1; }
         _apply_parse_profile "$profile" || return 1
     fi
+    if [ "$dry_run" = 0 ] && [ "${APPLY_NOWHERE_ENABLE:-0}" = 1 ]; then maint_lock_manual || return 1; fi
     _apply_validate_plan || return 1
 
     step "$(L '声明式配置应用') (adam apply)"
@@ -8294,6 +8359,12 @@ do_apply() {
     [ -n "${APPLY_MAINT_WATCHDOG:-}" ] && info "  watchdog   = ${APPLY_MAINT_WATCHDOG}"
     [ "${APPLY_FIREWALL_SYNC:-0}" = "1" ] && info "  firewall   = sync ($(port_reg_backend))"
 
+    if [ "${APPLY_NOWHERE_ENABLE:-0}" = 1 ]; then
+        DOMAIN="${APPLY_NOWHERE_DOMAIN:-}"
+        PUBLIC_HOST="${APPLY_NOWHERE_PUBLIC_HOST:-}"
+        resolve_nowhere_public_host || return 1
+    fi
+
     if [ "$dry_run" = "1" ]; then
         success "$(L '预演校验通过（--dry-run 未做任何修改）')"
         return 0
@@ -8306,15 +8377,27 @@ do_apply() {
 
     # 2) Nowhere 声明式配置落盘与证书同步
     if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ]; then
-        DOMAIN="${APPLY_NOWHERE_DOMAIN:-}"
-        PUBLIC_HOST="${APPLY_NOWHERE_PUBLIC_HOST:-${DOMAIN:-$(detect_public_host 2>/dev/null || echo 127.0.0.1)}}"
+        _systemd_available && [ -x "$BIN_PATH" ] || { warn "Nowhere apply requires systemd and an installed Nowhere binary."; return 1; }
         LISTEN_HOST=""
         PORT_MODE="same"
         PORT="${APPLY_NOWHERE_PORT:-443}"
+        PORT=$((10#$PORT))
         TCP_PORT="$PORT"
         UDP_PORT="$PORT"
         NET="${APPLY_NOWHERE_NET:-mix}"
-        SHARED_KEY="${APPLY_NOWHERE_KEY:-$(csprng_hex 16)}"
+        local SHARED_KEY_VALUE=""
+        if [ -e "$CONFIG_FILE" ] || [ -L "$CONFIG_FILE" ]; then
+            if [ -z "${APPLY_NOWHERE_KEY:-}" ]; then
+                SHARED_KEY_VALUE="$(nowhere_env_safe "$CONFIG_FILE" load && printf '%s' "$SHARED_KEY_VALUE")" || SHARED_KEY_VALUE=""
+                is_valid_key "$SHARED_KEY_VALUE" || {
+                    warn "Current Nowhere key could not be read. Supply APPLY_NOWHERE_KEY explicitly."
+                    return 1
+                }
+            fi
+        fi
+        SHARED_KEY="${APPLY_NOWHERE_KEY:-$SHARED_KEY_VALUE}"
+        if [ -z "$SHARED_KEY" ]; then SHARED_KEY="$(csprng_hex 16)" || return 1; fi
+        is_valid_key "$SHARED_KEY" || return 1
         TLS_MODE="${APPLY_NOWHERE_TLS_MODE:-1}"
         CERT_METHOD="${APPLY_NOWHERE_CERT_METHOD:-manual}"
         CRT=""
@@ -8347,35 +8430,20 @@ do_apply() {
         EGRESS_DIAL4="auto"
         EGRESS_DIAL6="auto"
 
-        install -d -m 750 "$CONFIG_DIR" "${CONFIG_DIR}/certs" || return 1
-        printf '%s\n' "${APPLY_NOWHERE_ROLE:-portal}" > "$ROLE_FILE"
-        chmod 640 "$ROLE_FILE"
-
+        nowhere_require_version "$(nowhere_binary_version "$BIN_PATH")" "$MORPH" "$MORPH_GRADE" "$MORPH_CIPHER" || return 1
+        local candidate="" target_tag=""
         if [ "$TLS_MODE" = "2" ]; then
-            CRT_RUNTIME="${CONFIG_DIR}/certs/fullchain.pem"
-            KEY_PEM_RUNTIME="${CONFIG_DIR}/certs/privkey.pem"
-            if [ "$CERT_METHOD" = "manual" ]; then
-                CRT="$APPLY_NOWHERE_CRT"
-                KEY_PEM="$APPLY_NOWHERE_KEY_PEM"
-                cert_reg_sync_copy "$CRT" "$KEY_PEM" "$CRT_RUNTIME" "$KEY_PEM_RUNTIME" "nowhere" || return 1
-            else
-                cert_reg_issue "nowhere" "$CERT_METHOD" "$DOMAIN" "$APPLY_NOWHERE_EMAIL" "$CRT_RUNTIME" "$KEY_PEM_RUNTIME" "nowhere" "nowhere" || return 1
-                if [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
-                    CRT="$CRT_RUNTIME"; KEY_PEM="$KEY_PEM_RUNTIME"
-                else
-                    CRT="/etc/letsencrypt/live/${DOMAIN}/fullchain.pem"
-                    KEY_PEM="/etc/letsencrypt/live/${DOMAIN}/privkey.pem"
-                fi
-            fi
+            case "$CERT_METHOD" in
+                manual) CRT="$APPLY_NOWHERE_CRT"; KEY_PEM="$APPLY_NOWHERE_KEY_PEM" ;;
+                *)
+                    local EMAIL="$APPLY_NOWHERE_EMAIL" DNS_API="${APPLY_NOWHERE_DNS_API:-}"
+                    local ADAM_NON_INTERACTIVE=1 ADAM_ASSUME_YES=0 NOWHERE_HEADLESS=1
+                    nowhere_acme_source_paths
+                    obtain_portal_cert || return 1
+                    ;;
+            esac
         fi
-
-        NOWHERE_PORTAL="$(build_portal_url)"
-        write_portal_env || return 1
-        svc_install_unit "nowhere" "Adam Nowhere Portal" "${BIN_PATH} ${NOWHERE_PORTAL}" "root" "root" "$CONFIG_DIR" "net_bind" || return 1
-        if [ "$(svc_init_backend)" != "none" ] && [ -x "$BIN_PATH" ]; then
-            svc_control enable nowhere || true
-            svc_control restart nowhere || true
-        fi
+        NOWHERE_HEADLESS=1 nowhere_portal_transaction || return 1
         success "$(L 'Nowhere 声明式配置已应用')"
     fi
 
@@ -8592,17 +8660,20 @@ is_valid_domain() {
 # 主机名 / IP（可带方括号的 IPv6）安全校验（H15）：拒绝前导 -、空格、shell 元字符与畸形括号
 is_safe_host() {
     local h="${1:-}" inner
-    [ -n "$h" ] && [ "${#h}" -le 255 ] || return 1
+    [ -n "$h" ] && [ "${#h}" -le 253 ] && [[ "$h" != *%* ]] || return 1
     if [[ "$h" == \[*\] ]]; then
         inner="${h#\[}"; inner="${inner%\]}"
-        [[ "$inner" == *:* ]] && is_ip "$inner"
+        command -v python3 >/dev/null && [[ "$inner" == *:* ]] && is_ip "$inner"
         return $?
     fi
     if [[ "$h" == *:* ]]; then
-        is_ip "$h"
+        command -v python3 >/dev/null && is_ip "$h"
         return $?
     fi
-    is_ip "$h" && return 0
+    if [[ "$h" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+        command -v python3 >/dev/null && is_ip "$h"
+        return $?
+    fi
     local re='^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'
     [[ "$h" =~ $re ]]
 }
@@ -8637,8 +8708,8 @@ detect_binary() {
 
 record_installed_version() {
     local tag="$1"
-    install -d -m 750 "$CONFIG_DIR"
-    echo "$tag" > "$VERSION_FILE"
+    install -d -m 750 "$CONFIG_DIR" || return 1
+    printf '%s\n' "$tag" > "$VERSION_FILE" || return 1
     nowhere_fix_perms
 }
 
@@ -8667,12 +8738,102 @@ upgrade_binary_precheck() {
 }
 
 # 升级通用收尾：替换已由调用方完成；重启 → 等待 sleep_secs → 健康检查 → 失败打 log_lines 行日志并回滚
+# Replace a binary only after staging it beside its destination.
+nowhere_replace_binary() {
+    local staged
+    staged="$(mktemp "${2}.stage.XXXXXX")" || return 1
+    if ! install -m 755 "$1" "$staged" || ! mv -fT -- "$staged" "$2"; then
+        rm -f -- "$staged"
+        return 1
+    fi
+}
+
+nowhere_binary_version() {
+    timeout 10 "$1" --version 2>&1 | awk 'match($0, /v?[0-9]+[.][0-9]+[.][0-9]+([-.][A-Za-z0-9.]+)?/) { print substr($0, RSTART, RLENGTH); exit }'
+}
+
+nowhere_require_version() {
+    local version="$1" morph="$2" grade="$3" cipher="$4" carrier="${5:-}" minimum=v3.0.0
+    if [ "$carrier" = tcp ]; then minimum=v3.3.0; fi
+    if [ "$morph" = 1 ]; then
+        if [ "$cipher" = aes ]; then minimum=v3.4.0; fi
+        if [ "$grade" = core ]; then minimum=v3.5.0; fi
+    fi
+    if [ -z "$version" ] || ! version_ge "$version" "$minimum"; then
+        warn "Nowhere requires ${minimum} or later for the configured options."
+        return 1
+    fi
+}
+
+nowhere_check_candidate() (
+    case "$(current_role)" in
+        portal)
+            load_saved_config || return 1
+            nowhere_require_version "$1" "$MORPH" "$MORPH_GRADE" "$MORPH_CIPHER" ;;
+        egress)
+            nowhere_env_safe "$EGRESS_CONFIG_FILE" load || return 1
+            parse_egress_url "$NOWHERE_EGRESS" || return 1
+            nowhere_require_version "$1" "$PE_MORPH" "$PE_MORPH_GRADE" "$PE_MORPH_CIPHER" "$PE_CARRIER" ;;
+        *) return 0 ;;
+    esac
+)
+
+# Snapshot the named files before activation. Restore them on any write or startup failure.
+nowhere_service_transaction() (
+    local action="$1" snapshot active=0 enabled=0 path i=0
+    shift
+    local -a paths=("$@")
+    snapshot="$(mktemp -d)" || return 1
+    if systemctl is-active --quiet nowhere 2>/dev/null; then active=1; fi
+    if systemctl is-enabled --quiet nowhere 2>/dev/null; then enabled=1; fi
+    for path in "${paths[@]}"; do
+        if [ -e "$path" ] || [ -L "$path" ]; then
+            cp -a -- "$path" "$snapshot/$i" || { rm -rf -- "$snapshot"; return 1; }
+        fi
+        i=$((i + 1))
+    done
+    trap 'nowhere_restore_service "$?"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    "$action" || return 1
+)
+
+nowhere_restore_service() {
+    local rc="$1" failed=0
+    if [ "$rc" -ne 0 ]; then
+        if [ "$active" = 0 ]; then systemctl stop nowhere 2>/dev/null || true; fi
+        if [ "$enabled" = 0 ]; then systemctl disable nowhere 2>/dev/null || true; fi
+        for i in "${!paths[@]}"; do
+            path="${paths[i]}"
+            if [ -e "$snapshot/$i" ] || [ -L "$snapshot/$i" ]; then
+                local restored
+                restored="$(mktemp -d "$(dirname "$path")/.restore.XXXXXX")" || { failed=1; continue; }
+                cp -a -- "$snapshot/$i" "$restored/entry" &&
+                    mv -fT -- "$restored/entry" "$path" || failed=1
+                rm -rf -- "$restored"
+            else
+                rm -f -- "$path" || failed=1
+            fi
+        done
+        if [ "$active" = 1 ] || [ -f "$SERVICE_FILE" ]; then
+            systemctl daemon-reload 2>/dev/null || failed=1
+            if [ "$active" = 1 ]; then systemctl restart nowhere || failed=1; fi
+        fi
+        if [ "$failed" = 1 ]; then
+            warn "Nowhere restore incomplete. Recovery files: $snapshot" >&2
+            return
+        fi
+    fi
+    rm -rf -- "$snapshot"
+}
+
 # upgrade_binary_finish unit restart_fn healthy_fn rollback_fn rollback_arg sleep_secs log_lines
 upgrade_binary_finish() {
     local unit="$1" restart_fn="$2" healthy_fn="$3" rollback_fn="$4" rollback_arg="${5:-}" sleep_secs="${6:-2}" log_lines="${7:-20}"
-    "$restart_fn" 2>/dev/null || true
-    sleep "$sleep_secs"
-    if "$healthy_fn"; then return 0; fi
+    if "$restart_fn" 2>/dev/null; then
+        sleep "$sleep_secs"
+        if "$healthy_fn"; then return 0; fi
+    fi
     warn "$(L '新版本启动失败，日志如下：')"
     journalctl -u "$unit" -n "$log_lines" --no-pager 2>/dev/null || true
     if [ -n "$rollback_fn" ]; then "$rollback_fn" "$rollback_arg" 2>/dev/null || true; fi
@@ -8688,7 +8849,7 @@ _nowhere_refresh_pin_after_restart() {
     [ -f "$CONFIG_FILE" ] && [ "$(current_role)" = "portal" ] || return 0
     _CACHED_TLS_FP=""
     save_current_pin >/dev/null 2>&1 || true
-    new_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+    new_pin="$(read_nowhere_pin)"
     if [ -n "$new_pin" ] && [ "$new_pin" != "$old_pin" ]; then
         warn "$(L '注意：Nowhere 重启后 tls=1 证书指纹已更新（已写入') ${TLS_PIN_FILE}$(L '），请同步更新客户端配置！')"
         notify_send "Nowhere TLS Pin Changed" "Nowhere tls=1 pin changed after restart/update. Check ${TLS_PIN_FILE}." || true
@@ -8696,25 +8857,15 @@ _nowhere_refresh_pin_after_restart() {
     return 0
 }
 
-# Nowhere 回滚到本地备份二进制（install_nowhere_version 的回滚段抽出，供 upgrade_binary_finish 回调）
-nowhere_rollback_binary() {
-    local prev="${1:-}" old_pin=""
-    [ -f "$BIN_BACKUP_PATH" ] || return 1
-    [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
-    warn "$(L '正在自动回滚到备份二进制')${prev:+(${prev})}..."
-    install -m 755 "$BIN_BACKUP_PATH" "$BIN_PATH"
-    [ -n "$prev" ] && record_installed_version "$prev"
-    systemctl restart nowhere 2>/dev/null || true
-    sleep 2
-    if systemctl is-active --quiet nowhere; then
-        _nowhere_refresh_pin_after_restart "$old_pin"
-        success "$(L '已自动回滚，服务恢复运行:') $(${BIN_PATH} --version 2>&1 | awk "NR==1" || true)"
-        notify_send "Nowhere Auto-Rollback" "Upgrade failed; automatically rolled back to ${prev:-previous} and service recovered." || true
-    else
-        warn "$(L '回滚后服务仍未启动，请立即查看日志: journalctl -u nowhere -n 50 --no-pager')"
-        notify_send "Nowhere Rollback Alert" "Upgrade failed and nowhere is STILL DOWN after rollback. Check journalctl -u nowhere." || true
+nowhere_switch_binary() {
+    if [ -f "$BIN_PATH" ]; then
+        nowhere_replace_binary "$BIN_PATH" "$BIN_BACKUP_PATH" || return 1
     fi
-    return 0
+    nowhere_replace_binary "$candidate" "$BIN_PATH" || return 1
+    if [ -f "$SERVICE_FILE" ]; then
+        upgrade_binary_finish nowhere _upgrade_restart_nowhere _upgrade_healthy_nowhere "" "" 2 20 || return 1
+    fi
+    record_previous_version "$cur_tag" && record_installed_version "$target_tag"
 }
 
 install_nowhere_version() {
@@ -8743,33 +8894,16 @@ install_nowhere_version() {
     info "$(L '下载并校验') ${target_tag} (${ARCH_NAME}-${LIBC}) ..."
     fetch_nowhere_release "$target_tag" || return 1
 
-    local cur_tag
+    local cur_tag candidate="$DL_BINARY" actual
+    actual="$(nowhere_binary_version "$candidate")" || return 1
+    [ -n "$actual" ] || return 1
+    nowhere_check_candidate "$actual" || return 1
     cur_tag="$(read_installed_version)"
-    [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
-    install -d -m 750 "$CONFIG_DIR"
-    if [ -f "$BIN_PATH" ]; then
-        cp "$BIN_PATH" "$BIN_BACKUP_PATH"
-        record_previous_version "$cur_tag"
-    fi
-
-    # install 会先删除旧文件再写入新文件，运行中的进程不受影响；随后一次 restart 完成切换，
-    # 比旧版的 stop -> 替换 -> start 少一段停机窗口
-    install -m 755 "$DL_BINARY" "$BIN_PATH"
-    record_installed_version "$target_tag"
-
-    if [ ! -f "$SERVICE_FILE" ]; then
-        success "$(L '二进制已更新到') ${target_tag}$(L '（未检测到 nowhere.service，未启动服务）')"
-        return 0
-    fi
-
-    # 启动失败自动用本地备份二进制回滚，不把服务留在宕机状态
-    if upgrade_binary_finish nowhere _upgrade_restart_nowhere _upgrade_healthy_nowhere nowhere_rollback_binary "$cur_tag" 2 20; then
-        _nowhere_refresh_pin_after_restart "$old_pin"
-        success "$(L '已切换到') ${target_tag}: $(${BIN_PATH} --version 2>&1 | awk "NR==1" || true)"
-        print_upgrade_notes "$cur_tag" "$target_tag"
-        return 0
-    fi
-    return 1
+    old_pin="$(read_nowhere_pin)"
+    nowhere_service_transaction nowhere_switch_binary "$BIN_PATH" "$BIN_BACKUP_PATH" "$VERSION_FILE" "$PREV_VERSION_FILE" || return 1
+    _nowhere_refresh_pin_after_restart "$old_pin"
+    success "$(L '已切换到') ${target_tag}"
+    print_upgrade_notes "$cur_tag" "$target_tag"
 }
 
 # ── 通用小工具 ────────────────────────────────────────────────
@@ -9148,7 +9282,7 @@ append_trust_params() {
     fi
     local fp
     fp="$(get_tls_fingerprint 2>/dev/null || true)"
-    if [ -n "$fp" ]; then
+    if [[ "$fp" =~ ^[0-9a-f]{64}$ ]]; then
         printf '%s&pin=%s' "$query" "$fp"
         return 0
     fi
@@ -9221,19 +9355,30 @@ build_portal_url() {
     printf 'portal://%s@%s?%s' "$SHARED_KEY" "$endpoint" "$query"
 }
 
+resolve_nowhere_public_host() {
+    PUBLIC_HOST="${PUBLIC_HOST:-${DOMAIN:-}}"
+    if [ -z "$PUBLIC_HOST" ]; then PUBLIC_HOST="$(detect_public_host || true)"; fi
+    if ! is_safe_host "$PUBLIC_HOST"; then
+        warn "$(L '未能确定公网地址，无法生成 Anywhere 分享链接')"
+        return 1
+    fi
+}
+
 build_client_links() {
     local host host_part encoded_name base query port morph_q
     UDP_LINK=""; TCP_LINK=""; IMPORT_UDP=""; IMPORT_TCP=""
-    host="${PUBLIC_HOST:-}"
-    [[ -z "$host" ]] && host="$(detect_public_host)"
-    if [[ -z "$host" ]]; then
-        warn "$(L '未能确定公网地址，无法生成 Anywhere 分享链接')"
-        return 0
-    fi
+    resolve_nowhere_public_host || return 1
+    is_valid_key "${SHARED_KEY:-}" || { warn "The saved Nowhere shared key is invalid."; return 1; }
+    if ! has_tcp && ! has_udp; then warn "The saved Nowhere transport mode is invalid."; return 1; fi
+    host="$PUBLIC_HOST"
     host_part="$(format_host_for_url "$host")"
     encoded_name="$(urlencode "Nowhere-${DOMAIN}")"
     base="nowhere://${SHARED_KEY}@${host_part}"
     morph_q="$(build_morph_query)"
+    if ! morph_q="$(append_trust_params "$morph_q")"; then
+        warn "The current self-signed certificate pin is unavailable. Retry with adam config once the Portal is ready."
+        return 1
+    fi
 
     # Anywhere 分享链接（v3 文档格式）：nowhere://KEY@HOST:PORT?net=tcp|udp&morph=0|1[&grade=core][&cipher=aes]#名称
     # net 默认 tcp；morph 默认 1；grade 默认 full；cipher 默认 chacha。注意：需 Anywhere 已支持 NW3 才能真正连通（见文末说明）
@@ -9287,6 +9432,7 @@ build_vector_info() {
         query="$trust_query"
     else
         warn "$(L '未能获取自签证书指纹，Vector 连接串暂缺 pin=（服务启动后可用 Nowhere 菜单 4 重新生成）')"
+        return 0
     fi
     VECTOR_URL="vector://${SHARED_KEY}@${host_part}/${carrier}:${port}?${query}"
 }
@@ -9329,6 +9475,7 @@ build_egress_info() {
         query="$trust_query"
     else
         warn "$(L '未能获取自签证书指纹，Egress 连接串暂缺 pin=（服务启动后可用 Nowhere 菜单 4 重新生成）')"
+        return 0
     fi
     EGRESS_URL="egress://${SHARED_KEY}@${host_part}/${carrier}:${port}?${query}"
 }
@@ -9373,6 +9520,9 @@ build_probe_vector_url() {
     local trust_query
     if trust_query="$(append_trust_params "$query" "$local_mode")"; then
         query="$trust_query"
+    else
+        warn "$(L '未能获取自签证书指纹，Vector 连接串暂缺 pin=（服务启动后可用 Nowhere 菜单 4 重新生成）')" >&2
+        return 1
     fi
     printf 'vector://%s@%s/%s:%s?%s' "$SHARED_KEY" "$host_part" "$carrier" "$port" "$query"
 }
@@ -9564,30 +9714,11 @@ ensure_ipv4_preference() {
 # 一律"先写临时文件再 install 覆盖"：install 会换一个新 inode，另一个会话里正在运行的
 # 旧副本不会被原地改写而执行错乱；且禁止旧版静默覆盖新版（H10）。
 ensure_manager_copy() {
-    local self_path tmp exist_ver self_ver
+    local self_path exist_ver self_ver
     self_path="$(readlink -f "$0" 2>/dev/null || true)"
-
     if [ -z "$self_path" ] || [ ! -f "$self_path" ] || ! grep -q "Adam Nowhere" "$self_path" 2>/dev/null; then
-        # 管道/进程替换运行：$0 指向 /dev/fd/63、bash 或匿名管道，无法直接复制自身。
-        # 复用 script_fetch_remote：强制 HTTPS TLS1.2、防缓存击穿、结尾截断校验、bash -n 与官方 .sha256 校验。
-        if [ -f "$MAINT_ENV" ]; then maint_load; fi
-        info "$(L '通过管道/进程替换运行，无法直接复制自身，正在从脚本地址重新下载一份...')"
-        make_workdir || return 1
-        tmp="${WORKDIR}/adam-manager.sh"
-        if ! script_fetch_remote "$tmp"; then
-            rm -f "$tmp"
-            warn "$(L '重新下载脚本失败，管理脚本副本无法安装')"
-            warn "$(L '请改用文件方式运行：curl -fsSL') ${SCRIPT_URL} -o ${MANAGER_PATH} && chmod +x ${MANAGER_PATH} && ${MANAGER_PATH}"
-            return 1
-        fi
-        install -D -m 755 "$tmp" "$MANAGER_PATH"
-        rm -f "$tmp"
-        self_path="$MANAGER_PATH"
-        local remote_ver
-        remote_ver="${REMOTE_SCRIPT_VERSION:-$(grep -m1 '^SCRIPT_VERSION=' "$MANAGER_PATH" 2>/dev/null | cut -d'"' -f2 || true)}"
-        if [ -n "${SCRIPT_VERSION:-}" ] && [ -n "$remote_ver" ] && [ "${remote_ver#v}" != "${SCRIPT_VERSION#v}" ]; then
-            warn "$(L '注意：下载到的脚本版本为') ${remote_ver}$(L '，与当前运行的') ${SCRIPT_VERSION} $(L '不一致（可能新版尚未推送到') ${SCRIPT_URL}$(L '），管理命令将指向下载到的版本')"
-        fi
+        warn "$(L '请改用文件方式运行：curl -fsSL') <installer-url> -o nowhere-install.sh && bash nowhere-install.sh"
+        return 1
     fi
 
     if [ "$self_path" != "$MANAGER_PATH" ]; then
@@ -9707,6 +9838,12 @@ ensure_adam_shortcut() {
 # save_current_pin 把当前指纹写进 ${TLS_PIN_FILE}（600 权限，含更新时间），
 # 供重启后对照、给对端更新 pin= 用；config.txt 本身每次查看都会按最新 pin 重建。
 # tls=2 走系统 CA 校验不靠 pin，直接返回。取不到指纹时不写旧值、不伪造。
+read_nowhere_pin() {
+    local pin
+    pin="$(sed -n 's/^fingerprint=//p' "$TLS_PIN_FILE" 2>/dev/null | head -1 || true)"
+    if [[ "$pin" =~ ^[0-9a-f]{64}$ ]]; then printf '%s' "$pin"; fi
+}
+
 save_current_pin() {
     local fp
     [ "$(current_role)" = "portal" ] || return 0
@@ -9739,43 +9876,24 @@ install_nowhere_cert_sync_script() {
     local script="${CONFIG_DIR}/cert-sync.sh" tmp=""
     install -d -m 750 "$CONFIG_DIR"
     tmp="$(umask 077; mktemp "${CONFIG_DIR}/.cert-sync.XXXXXX")" || return 1
-    cat > "$tmp" << SYNCEOF
-#!/bin/bash
-set -euo pipefail
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-# acme.sh reloadcmd: safely parse CRT/KEY paths (never source env), verify pair, atomically sync root:nowhere 0640 copies, then restart Nowhere
-_env="${CONFIG_DIR}/nowhere.env"
-[ -f "\$_env" ] && [ ! -L "\$_env" ] || exit 0
-_tls="\$(awk -F= '/^TLS_MODE_VALUE=/{v=\$2; gsub(/^"|"\$/,"",v); print v; exit}' "\$_env" 2>/dev/null || true)"
-[ "\$_tls" = "2" ] || exit 0
-_crt="\$(awk -F= '/^CRT_VALUE=/{v=\$2; gsub(/^"|"\$/,"",v); print v; exit}' "\$_env" 2>/dev/null || true)"
-_key="\$(awk -F= '/^KEY_PEM_VALUE=/{v=\$2; gsub(/^"|"\$/,"",v); print v; exit}' "\$_env" 2>/dev/null || true)"
-_dest="${CONFIG_DIR}/certs"
-if [ -n "\$_crt" ] && [ -n "\$_key" ] && [ -f "\$_crt" ] && [ -f "\$_key" ]; then
-    _p1="\$(openssl x509 -in "\$_crt" -noout -pubkey 2>/dev/null || true)"
-    _p2="\$(openssl pkey -in "\$_key" -passin pass: -pubout 2>/dev/null || true)"
-    if [ -z "\$_p1" ] || [ "\$_p1" != "\$_p2" ]; then
-        echo "nowhere cert-sync: cert/key mismatch or unreadable, aborting sync" >&2
-        logger -t nowhere-renewal "cert-sync aborted: cert/key mismatch" 2>/dev/null || true
-        exit 1
-    fi
-    if [ "\$_crt" != "\$_dest/fullchain.pem" ] && [ -d "\$_dest" ]; then
-        _grp="root"
-        if getent group nowhere >/dev/null 2>&1; then _grp="nowhere"; fi
-        install -d -m 750 -o root -g "\$_grp" "\$_dest"
-        _tc="\$(umask 077; mktemp "\$_dest/.fullchain.XXXXXX")"
-        _tk="\$(umask 077; mktemp "\$_dest/.privkey.XXXXXX")"
-        cp -f "\$_crt" "\$_tc" && cp -f "\$_key" "\$_tk"
-        chown root:"\$_grp" "\$_tc" "\$_tk"
-        chmod 640 "\$_tc" "\$_tk"
-        mv -f "\$_tc" "\$_dest/fullchain.pem"
-        mv -f "\$_tk" "\$_dest/privkey.pem"
-    fi
-fi
-systemctl restart nowhere 2>/dev/null || true
+    (
+        printf '%s\n' '#!/bin/bash' 'set -euo pipefail'
+        printf 'CONFIG_DIR=%q\nROLE_FILE=%q\nDOMAIN=%q\nCRT=%q\nKEY_PEM=%q\n' "$CONFIG_DIR" "$ROLE_FILE" "${DOMAIN:-}" "$CRT" "$KEY_PEM"
+        declare -f cert_key_matches nowhere_publish_cert_pair _flock_acquire
+        cat << 'SYNCEOF'
+[ -f "$ROLE_FILE" ] && [ "$(cat "$ROLE_FILE")" = portal ] || exit 0
+env_file="$CONFIG_DIR/nowhere.env"
+[ -f "$env_file" ] && [ ! -L "$env_file" ] || exit 0
+grep -Fxq 'TLS_MODE_VALUE="2"' "$env_file" || exit 0
+grep -Fxq "DOMAIN_VALUE=\"$DOMAIN\"" "$env_file" || exit 0
+grep -Fxq "CRT_VALUE=\"$CRT\"" "$env_file" || exit 0
+group=root
+if getent group nowhere >/dev/null 2>&1; then group=nowhere; fi
+nowhere_publish_cert_pair "$CRT" "$KEY_PEM" "$CONFIG_DIR/certs" "$group"
+systemctl restart nowhere
 SYNCEOF
-    chmod 700 "$tmp"
-    mv -f "$tmp" "$script"
+    ) > "$tmp" && chmod 700 "$tmp" && mv -fT -- "$tmp" "$script" || { rm -f -- "$tmp"; return 1; }
+
 }
 
 # 每日维护兜底：续期后副本与源证书不一致时原子同步（H2：子 shell 隔离、校验 cert/key 匹配、无 0600 降级、兼容 v8.4 遗留配置）
@@ -9785,36 +9903,17 @@ nowhere_sync_cert_copy() {
     (
         load_saved_config 2>/dev/null || exit 0
         [ "${TLS_MODE:-}" = "2" ] || exit 0
-        local dest="${CONFIG_DIR}/certs"
-        # 兼容 v8.4 遗留：若运行副本路径指向 certs/ 但目录尚未建立，先补齐
-        if [ "${CRT_RUNTIME:-}" = "$dest/fullchain.pem" ] && [ ! -d "$dest" ]; then
-            install -d -m 750 "$dest" 2>/dev/null || exit 1
+        local dest="${CONFIG_DIR}/certs" group=root
+        [ -f "$CRT" ] && [ -f "$KEY_PEM" ] || return 1
+        [ "$CRT" != "$CRT_RUNTIME" ] || return 0
+        if cmp -s "$CRT" "$CRT_RUNTIME" && cmp -s "$KEY_PEM" "$KEY_PEM_RUNTIME"; then return 0; fi
+        if getent group nowhere >/dev/null 2>&1; then group=nowhere; fi
+        if [ "$CRT_RUNTIME" = "$dest/active/fullchain.pem" ] && [ "$KEY_PEM_RUNTIME" = "$dest/active/privkey.pem" ]; then
+            nowhere_publish_cert_pair "$CRT" "$KEY_PEM" "$dest" "$group" || exit 1
+        else
+            cert_reg_sync_copy "$CRT" "$KEY_PEM" "$CRT_RUNTIME" "$KEY_PEM_RUNTIME" "$group" || exit 1
         fi
-        [ -d "$dest" ] || exit 0
-        [ -f "${CRT:-}" ] && [ -f "${KEY_PEM:-}" ] || exit 0
-        # 源路径与副本路径相同时跳过（如 root + acme.sh 直接安装到目标路径）
-        [ "$CRT" != "$dest/fullchain.pem" ] || exit 0
-        if [ -f "$dest/fullchain.pem" ] && [ -f "$dest/privkey.pem" ] && cmp -s "$CRT" "$dest/fullchain.pem" && cmp -s "$KEY_PEM" "$dest/privkey.pem"; then
-            exit 0
-        fi
-        if ! cert_key_matches "$CRT" "$KEY_PEM"; then
-            warn "$(L '源证书与私钥不匹配，跳过同步以避免破坏运行中的 Nowhere 证书')"
-            exit 1
-        fi
-        local grp="root" tc="" tk=""
-        if getent group nowhere >/dev/null 2>&1; then grp="nowhere"; fi
-        tc="$(umask 077; mktemp "${dest}/.fullchain.XXXXXX")" || exit 1
-        tk="$(umask 077; mktemp "${dest}/.privkey.XXXXXX")" || { rm -f "$tc"; exit 1; }
-        if ! cp -f "$CRT" "$tc" || ! cp -f "$KEY_PEM" "$tk" \
-            || ! chown "root:${grp}" "$tc" "$tk" \
-            || ! chmod 640 "$tc" "$tk" \
-            || ! mv -f "$tc" "$dest/fullchain.pem" \
-            || ! mv -f "$tk" "$dest/privkey.pem"; then
-            rm -f "$tc" "$tk"
-            warn "$(L '证书副本同步失败，保持原运行副本不变')"
-            exit 1
-        fi
-        if _systemd_available; then systemctl restart nowhere 2>/dev/null || true; fi
+        if _systemd_available; then systemctl restart nowhere || exit 1; fi
         info "$(L '证书副本已同步')"
         exit 0
     )
@@ -9829,24 +9928,25 @@ restart_nowhere_with_fallback() {
         warn "$(L '当前为非 systemd 环境，已生成配置但无法由 systemctl 启动 nowhere')"
         return 1
     fi
-    systemctl daemon-reload
-    systemctl enable nowhere 2>/dev/null || true
-    systemctl restart nowhere || true
+    systemctl daemon-reload || return 1
+    local restarted=0
+    if systemctl restart nowhere; then restarted=1; fi
     sleep 3
-    if ! systemctl is-active --quiet nowhere && [ "${NOWHERE_USER:-root}" = "nowhere" ]; then
+    if { [ "$restarted" = 0 ] || ! systemctl is-active --quiet nowhere; } && [ "${NOWHERE_USER:-root}" = "nowhere" ]; then
         warn "$(L '低权用户启动失败，回退为 root 运行')"
-        sed -i 's/^User=nowhere/User=root/; s/^Group=nowhere/Group=root/' "$SERVICE_FILE"
-        systemctl daemon-reload
-        systemctl restart nowhere || true
+        sed -i 's/^User=nowhere/User=root/; s/^Group=nowhere/Group=root/' "$SERVICE_FILE" || return 1
+        systemctl daemon-reload || return 1
+        systemctl restart nowhere || return 1
+        restarted=1
         sleep 3
         NOWHERE_USER="root"
     fi
-    systemctl is-active --quiet nowhere || return 1
+    [ "$restarted" = 1 ] && systemctl is-active --quiet nowhere || return 1
     if [ "$check_listen" = "1" ] && [ "$(current_role)" = "portal" ]; then
         if has_tcp && ! tcp_listening "$(tcp_port)"; then return 1; fi
         if has_udp && ! udp_listening "$(udp_port)"; then return 1; fi
     fi
-    return 0
+    systemctl enable nowhere
 }
 
 # 证书是否覆盖指定域名：逐个 SAN 精确比对，并支持一级通配符（*.example.com）。
@@ -10058,12 +10158,7 @@ ProtectHome=read-only"
     [ -f "$CONFIG_FILE" ] || return 1
     load_saved_config 2>/dev/null || return 1
     sanitize_nowhere_params
-    if [ "$NOWHERE_USER" = "nowhere" ]; then
-        sync_portal_cert_copy || { NOWHERE_USER="root"; CRT_RUNTIME="${CRT:-}"; KEY_PEM_RUNTIME="${KEY_PEM:-}"; }
-    else
-        CRT_RUNTIME="${CRT:-}"
-        KEY_PEM_RUNTIME="${KEY_PEM:-}"
-    fi
+    sync_portal_cert_copy || return 1
     NOWHERE_PORTAL="$(build_portal_url)"
     write_portal_env || return 1
     nowhere_write_portal_unit || return 1
@@ -10088,6 +10183,7 @@ ProtectHome=read-only"
 
 # Nowhere 一键修复（用户菜单 / CLI 入口）
 nowhere_repair() {
+    maint_lock_manual || return 1
     step "$(L 'Nowhere 一键修复')"
     divider
     if [ ! -x "$BIN_PATH" ]; then
@@ -10110,29 +10206,10 @@ sync_portal_cert_copy() {
     CRT_RUNTIME="${CRT:-}"
     KEY_PEM_RUNTIME="${KEY_PEM:-}"
     [ "${TLS_MODE:-}" = "2" ] || return 0
-    [ -f "${CRT:-}" ] && [ -f "${KEY_PEM:-}" ] || return 1
-    cert_key_matches "$CRT" "$KEY_PEM" || { warn "$(L '源证书与私钥不匹配，无法同步运行副本')"; return 1; }
-    local dest="${CONFIG_DIR}/certs" tc="" tk=""
-    install -d -m 750 -o root -g nowhere "$dest" 2>/dev/null || return 1
-    if [ "$CRT" != "$dest/fullchain.pem" ]; then
-        tc="$(umask 077; mktemp "${dest}/.fullchain.XXXXXX" 2>/dev/null || true)"
-        [ -n "$tc" ] || return 1
-        if ! cp -f "$CRT" "$tc" || ! chown root:nowhere "$tc" 2>/dev/null || ! chmod 640 "$tc" || ! mv -f "$tc" "$dest/fullchain.pem"; then
-            rm -f "$tc"
-            return 1
-        fi
-    fi
-    if [ "$KEY_PEM" != "$dest/privkey.pem" ]; then
-        tk="$(umask 077; mktemp "${dest}/.privkey.XXXXXX" 2>/dev/null || true)"
-        [ -n "$tk" ] || return 1
-        if ! cp -f "$KEY_PEM" "$tk" || ! chown root:nowhere "$tk" 2>/dev/null || ! chmod 640 "$tk" || ! mv -f "$tk" "$dest/privkey.pem"; then
-            rm -f "$tk"
-            return 1
-        fi
-    fi
-    CRT_RUNTIME="$dest/fullchain.pem"
-    KEY_PEM_RUNTIME="$dest/privkey.pem"
-    return 0
+    local dest="${CONFIG_DIR}/certs" group="${NOWHERE_USER:-root}"
+    nowhere_publish_cert_pair "$CRT" "$KEY_PEM" "$dest" "$group" || return 1
+    CRT_RUNTIME="$dest/active/fullchain.pem"
+    KEY_PEM_RUNTIME="$dest/active/privkey.pem"
 }
 
 cert_covers_domain() {
@@ -10344,9 +10421,8 @@ verify_release_checksum() {
         warn "$(L 'SHA256 校验失败（')${sumfile}$(L '）：期望') ${expected}$(L '，实算') ${actual}"
         return 1
     done
-    echo -e "${RED}$(L '警告：SHA256 校验已被跳过，安装包未经校验')${NC}" >&2
-    warn "$(L '无法取得官方校验值（API digest 与校验文件均不可用），跳过校验（本次经 HTTPS 直连 GitHub 下载）')"
-    return 0
+    echo -e "${RED}$(L '无法取得官方 SHA256 校验值，已中止安装')${NC}" >&2
+    return 1
 }
 
 # 清理 Nowhere 专属续期钩子（切换至 tls=1 / acme.sh / Egress 或卸载时调用，防残留旧 hook 误停/误启服务，H2）
@@ -10354,36 +10430,52 @@ cleanup_nowhere_cert_hooks() {
     local mode="${1:-all}"
     case "$mode" in
         all|certbot)
-            rm -f /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh \
-                  /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh \
-                  /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh \
+            rm -f "${CERT_REG_HOOK_DIR}/adam-sync-nowhere.sh" "${CERT_REG_HOOK_DIR}/restart-nowhere.sh" \
+                  "${CERT_REG_HOOK_DIR%/*}/pre/stop-nowhere.sh" \
+                  "${CERT_REG_HOOK_DIR%/*}/post/start-nowhere.sh" \
                   /run/nowhere-stopped-by-certbot \
-                  /run/nowhere-certbot-renewing
+                  /run/nowhere-certbot-renewing || return 1
             ;;
     esac
     case "$mode" in
         all|acmesh)
-            rm -f "${CONFIG_DIR}/cert-sync.sh"
+            rm -f "${CONFIG_DIR}/cert-sync.sh" || return 1
             ;;
     esac
     return 0
 }
 
 # certbot 续期 cron 兜底（Nowhere 与 Xray 共用）：写入完整 certbot 二进制路径，兼容最小 cron PATH（H2）
+nowhere_certbot_renew() {
+    local lock_tool
+    lock_tool="$(command -v flock)" || return 1
+    "$lock_tool" -w 30 "$CERT_REG_LOCK" certbot renew "$@"
+}
+
 certbot_renewal_cron_ensure() {
     command -v crontab >/dev/null 2>&1 || return 1
-    local cb_bin
+    local cb_bin lock_tool
+    lock_tool="$(command -v flock)" || return 1
     cb_bin="$(command -v certbot 2>/dev/null || echo /usr/bin/certbot)"
-    if [ -x /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh ]; then
-        (crontab -l 2>/dev/null | grep -v 'certbot renew' || true; echo "0 3,15 * * * ${cb_bin} renew --quiet") | crontab -
-    else
-        (crontab -l 2>/dev/null | grep -v 'certbot renew --quiet$' || true; echo "0 3,15 * * * ${cb_bin} renew --quiet") | crontab -
-    fi
+    (
+        crontab -l 2>/dev/null | grep -vE '^0 3,15 [*] [*] [*] .*certbot renew --quiet( # Adam ACME)?$' || true
+        printf '0 3,15 * * * %s -w 30 %s %s renew --quiet # Adam ACME\n' "$lock_tool" "$CERT_REG_LOCK" "$cb_bin"
+    ) | crontab -
 }
 
 # obtain_portal_cert：cert_is_valid 复用检查 → 按 CERT_METHOD 分派签发 → 统一 verify_issued_cert + 续期注册
 # v8.8（H1/H3/H5/H6）：支持双栈 HTTP-01（不绑死 0.0.0.0）、固定 --cert-name、acme.sh exit 2 + --ecc + --home、
 # 复用时对齐续期方式/reloadcmd/80 端口放行、HTTP-01 失败自动拉回被停的 nowhere 并写入续期哨兵避开看门狗。
+nowhere_acme_source_paths() {
+    if [ "$CERT_METHOD" = letsencrypt-dns ]; then
+        CRT="${CONFIG_DIR}/certs/${DOMAIN}/fullchain.pem"
+        KEY_PEM="${CONFIG_DIR}/certs/${DOMAIN}/privkey.pem"
+    else
+        CRT="/etc/letsencrypt/live/${DOMAIN}/fullchain.pem"
+        KEY_PEM="/etc/letsencrypt/live/${DOMAIN}/privkey.pem"
+    fi
+}
+
 obtain_portal_cert() {
     local need_issue=1 reuse_auth="" ecc_flag=""
     if [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
@@ -10402,6 +10494,7 @@ obtain_portal_cert() {
         if [ -n "${CF_KEY:-}" ]; then
             write_cloudflare_creds
         elif [ ! -s /etc/cloudflare/credentials.ini ]; then
+            [ "${NOWHERE_HEADLESS:-0}" = 0 ] || { warn "Cloudflare apply requires /etc/cloudflare/credentials.ini."; return 1; }
             prompt_cloudflare_creds || return 1
             write_cloudflare_creds
         fi
@@ -10428,54 +10521,10 @@ obtain_portal_cert() {
         info "$(L '检测到有效证书（剩余') $(cert_expiry_days "$CRT") $(L '天，域名匹配），跳过重新签发')"
         if [ "$CERT_METHOD" = "letsencrypt-http" ]; then
             ufw allow 80/tcp >/dev/null 2>&1 || true
-        elif [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
-            install_nowhere_cert_sync_script
-            [ -d "${ACME_HOME}/${DOMAIN}_ecc" ] && ecc_flag="--ecc"
-            "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --install-cert -d "${DOMAIN}" ${ecc_flag:+$ecc_flag} \
-                --key-file "${KEY_PEM}" \
-                --fullchain-file "${CRT}" \
-                --reloadcmd "${CONFIG_DIR}/cert-sync.sh" >/dev/null 2>&1 || true
         fi
     elif [ "$CERT_METHOD" = "letsencrypt-http" ]; then
-        local stopped_nw=0
-        if has_tcp && [ "$(tcp_port)" = "80" ]; then
-            warn "$(L 'HTTP-01 与 80 端口监听冲突：续期时 certbot 需独占 80 端口，服务将无法同时监听 80')"
-        fi
-        if tcp_listening 80; then
-            if ! tcp_port_conflict 80 nowhere; then
-                warn "$(L '80 端口当前由 Nowhere 占用，签发期间将临时暂停 Nowhere 并在完成后恢复')"
-                touch /run/nowhere-certbot-renewing 2>/dev/null || true
-                if systemctl stop nowhere 2>/dev/null; then stopped_nw=1; fi
-            else
-                warn "$(L '80 端口已被其他进程占用（如 Nginx / Caddy / Apache），HTTP-01 签发前请先释放 80 端口或改用 DNS-01')"
-                return 1
-            fi
-            if tcp_listening 80; then
-                rm -f /run/nowhere-certbot-renewing
-                if [ "$stopped_nw" = "1" ]; then systemctl start nowhere 2>/dev/null || true; fi
-                warn "$(L '80 端口仍被占用，证书签发已中止')"
-                return 1
-            fi
-        fi
-        touch /run/nowhere-certbot-renewing 2>/dev/null || true
-        info "$(L '申请证书中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...')"
         ufw allow 80/tcp >/dev/null 2>&1 || true
-        if ! certbot certonly \
-            --standalone \
-            --cert-name "${DOMAIN}" \
-            --preferred-challenges http \
-            --non-interactive \
-            --agree-tos \
-            --email "${EMAIL}" \
-            -d "${DOMAIN}" \
-            --http-01-port 80; then
-            rm -f /run/nowhere-certbot-renewing
-            if [ "$stopped_nw" = "1" ]; then systemctl start nowhere 2>/dev/null || true; fi
-            warn "$(L '证书申请失败，请检查：1')) $(L '域名是否正确 2')) $(L '80 端口是否对外开放 3')) $(L '域名是否已指向本 VPS（见上方 DNS 预检结果）')"
-            return 1
-        fi
-        rm -f /run/nowhere-certbot-renewing
-        if [ "$stopped_nw" = "1" ]; then systemctl start nowhere 2>/dev/null || true; fi
+        cert_reg_issue nowhere letsencrypt-http "$DOMAIN" "$EMAIL" || return 1
         verify_issued_cert "$DOMAIN" "$CRT" "$KEY_PEM" || { warn "$(L '证书签发后校验未通过，请看上方告警')"; return 1; }
         success "$(L '证书申请成功')"
     elif [ "$CERT_METHOD" = "cloudflare-dns" ]; then
@@ -10505,11 +10554,9 @@ obtain_portal_cert() {
         fi
         [ -d "${ACME_HOME}/${DOMAIN}_ecc" ] && ecc_flag="--ecc"
         install -d -m 700 "$(dirname "$CRT")"
-        install_nowhere_cert_sync_script
         if ! "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --install-cert -d "${DOMAIN}" ${ecc_flag:+$ecc_flag} \
             --key-file "${KEY_PEM}" \
-            --fullchain-file "${CRT}" \
-            --reloadcmd "${CONFIG_DIR}/cert-sync.sh"; then
+            --fullchain-file "${CRT}"; then
             warn "$(L '证书安装（install-cert）失败')"
             return 1
         fi
@@ -10519,72 +10566,20 @@ obtain_portal_cert() {
         warn "$(L '未知证书方式')"
         return 1
     fi
-    case "$CERT_METHOD" in
-        letsencrypt-dns)
-            cleanup_nowhere_cert_hooks certbot
-            setup_acmesh_renewal
-            ;;
-        *)
-            cleanup_nowhere_cert_hooks acmesh
-            setup_certbot_renewal
-            ;;
-    esac
     return 0
 }
 
 # certbot 续期链路：作用域过滤的 deploy hook（原子校验同步、无 0600 降级）+ 哨兵 pre/post hook + timer/cron + dry-run（H2/H6/H14）
 setup_certbot_renewal() {
-    local expected_lineage="${CRT%/*}"
-    mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-    cat > /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh << HOOKEOF
-#!/bin/bash
-set -euo pipefail
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-# Renewal hook: only act for Portal tls=2 matching RENEWED_LINEAGE; atomically verify & sync 0640 copy, never fall back to 0600
-_env="${CONFIG_DIR}/nowhere.env"
-[ -f "\$_env" ] && [ ! -L "\$_env" ] || exit 0
-if [ -f "${ROLE_FILE}" ] && [ "\$(tr -d ' \r\n' < "${ROLE_FILE}" 2>/dev/null || true)" != "portal" ]; then exit 0; fi
-_tls="\$(awk -F= '/^TLS_MODE_VALUE=/{v=\$2; gsub(/^"|"\$/,"",v); print v; exit}' "\$_env" 2>/dev/null || true)"
-[ "\$_tls" = "2" ] || exit 0
-if [ -n "\${RENEWED_LINEAGE:-}" ] && [ "\${RENEWED_LINEAGE%/}" != "${expected_lineage%/}" ]; then
-    exit 0
-fi
-sync_ok=1
-if [ -d "${CONFIG_DIR}/certs" ] && [ -f "${CRT}" ] && [ -f "${KEY_PEM}" ] && [ "${CRT}" != "${CONFIG_DIR}/certs/fullchain.pem" ]; then
-    _p1="\$(openssl x509 -in "${CRT}" -noout -pubkey 2>/dev/null || true)"
-    _p2="\$(openssl pkey -in "${KEY_PEM}" -passin pass: -pubout 2>/dev/null || true)"
-    if [ -z "\$_p1" ] || [ "\$_p1" != "\$_p2" ]; then
-        sync_ok=0
-    else
-        _grp="root"
-        if getent group nowhere >/dev/null 2>&1; then _grp="nowhere"; fi
-        _tc="\$(umask 077; mktemp "${CONFIG_DIR}/certs/.fullchain.XXXXXX" 2>/dev/null || true)"
-        _tk="\$(umask 077; mktemp "${CONFIG_DIR}/certs/.privkey.XXXXXX" 2>/dev/null || true)"
-        if [ -n "\$_tc" ] && [ -n "\$_tk" ] \
-            && cp -f "${CRT}" "\$_tc" && cp -f "${KEY_PEM}" "\$_tk" \
-            && chown "root:\$_grp" "\$_tc" "\$_tk" && chmod 640 "\$_tc" "\$_tk" \
-            && mv -f "\$_tc" "${CONFIG_DIR}/certs/fullchain.pem" \
-            && mv -f "\$_tk" "${CONFIG_DIR}/certs/privkey.pem"; then
-            sync_ok=1
-        else
-            rm -f "\${_tc:-}" "\${_tk:-}" 2>/dev/null || true
-            sync_ok=0
-        fi
-    fi
-fi
-if [ "\$sync_ok" = "1" ]; then
-    systemctl restart nowhere
-else
-    echo "nowhere cert copy failed, skip restart to avoid starting with a bad cert" >&2
-    logger -t nowhere-renewal "cert copy failed, skipped nowhere restart" 2>/dev/null || true
-    exit 1
-fi
-HOOKEOF
-    chmod 755 /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh
+    local cert_group=root
+    if getent group nowhere >/dev/null 2>&1; then cert_group=nowhere; fi
+    cert_reg_install_hook nowhere "$DOMAIN" "$CRT" "$KEY_PEM" \
+        "$CONFIG_DIR/certs/active/fullchain.pem" "$CONFIG_DIR/certs/active/privkey.pem" nowhere "$cert_group" || return 1
+    rm -f "${CERT_REG_HOOK_DIR}/restart-nowhere.sh"
     # pre/post hook：仅 HTTP-01 时安装；写入 /run/nowhere-certbot-renewing 哨兵避开看门狗（H6），兼容 hidepid=2
     if [ "$CERT_METHOD" = "letsencrypt-http" ]; then
-        mkdir -p /etc/letsencrypt/renewal-hooks/pre /etc/letsencrypt/renewal-hooks/post
-        cat > /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh << HOOKEOF
+        mkdir -p "${CERT_REG_HOOK_DIR%/*}/pre" "${CERT_REG_HOOK_DIR%/*}/post" || return 1
+        cat > "${CERT_REG_HOOK_DIR%/*}/pre/stop-nowhere.sh" << HOOKEOF
 #!/bin/bash
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 touch /run/nowhere-certbot-renewing 2>/dev/null || true
@@ -10603,7 +10598,7 @@ if [ "\$_nw_on_80" = "1" ]; then
     systemctl stop nowhere 2>/dev/null && touch /run/nowhere-stopped-by-certbot
 fi
 HOOKEOF
-        cat > /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh << 'HOOKEOF'
+        cat > "${CERT_REG_HOOK_DIR%/*}/post/start-nowhere.sh" << 'HOOKEOF'
 #!/bin/bash
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 if [ -f /run/nowhere-stopped-by-certbot ]; then
@@ -10612,15 +10607,20 @@ if [ -f /run/nowhere-stopped-by-certbot ]; then
 fi
 rm -f /run/nowhere-certbot-renewing
 HOOKEOF
-        chmod 755 /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh
+        chmod 755 "${CERT_REG_HOOK_DIR%/*}/pre/stop-nowhere.sh" "${CERT_REG_HOOK_DIR%/*}/post/start-nowhere.sh"
     else
-        rm -f /etc/letsencrypt/renewal-hooks/pre/stop-nowhere.sh /etc/letsencrypt/renewal-hooks/post/start-nowhere.sh \
+        rm -f "${CERT_REG_HOOK_DIR%/*}/pre/stop-nowhere.sh" "${CERT_REG_HOOK_DIR%/*}/post/start-nowhere.sh" \
               /run/nowhere-stopped-by-certbot /run/nowhere-certbot-renewing
     fi
     info "$(L '已安装续期 hook：证书更新后自动 restart nowhere')"
 
     local timer_ok=0
     if _systemd_available && systemctl list-unit-files certbot.timer 2>/dev/null | awk '/^certbot\.timer/{f=1} END{exit !f}'; then
+        local lock_tool cb_bin dropin=/etc/systemd/system/certbot.service.d
+        lock_tool="$(command -v flock)" && cb_bin="$(command -v certbot)" || return 1
+        install -d -m 755 "$dropin" || return 1
+        printf '[Service]\nExecStart=\nExecStart=%s -w 30 %s %s renew --quiet\n' "$lock_tool" "$CERT_REG_LOCK" "$cb_bin" > "$dropin/90-adam-acme-lease.conf" || return 1
+        systemctl daemon-reload || return 1
         systemctl enable --now certbot.timer 2>/dev/null || warn "$(L 'certbot.timer 启用失败，将尝试 cron 兜底')"
         if systemctl is-active --quiet certbot.timer 2>/dev/null; then
             success "$(L '自动续期已就绪：certbot.timer 运行中（每天两次检查续期）')"
@@ -10633,14 +10633,15 @@ HOOKEOF
             success "$(L 'cron 续期任务已写入')"
         else
             warn "$(L 'certbot.timer 与 cron 均未就绪，自动续期可能不工作，请手动检查')"
+            return 1
         fi
     fi
 
     echo ""
-    if confirm "$(L '是否立即做一次续期演练（certbot renew --dry-run，不消耗 LE 配额）？')" y; then
+    if [ "${NOWHERE_HEADLESS:-0}" = 0 ] && confirm "$(L '是否立即做一次续期演练（certbot renew --dry-run，不消耗 LE 配额）？')" y; then
         info "$(L '演练中（约需 30-90 秒）...')"
         local dry_out="" dry_rc=0
-        dry_out="$(certbot renew --dry-run --cert-name "${DOMAIN}" 2>&1)" || dry_rc=$?
+        dry_out="$(nowhere_certbot_renew --dry-run --cert-name "${DOMAIN}" 2>&1)" || dry_rc=$?
         printf '%s\n' "$dry_out" | tail -20
         if [ "$dry_rc" -eq 0 ]; then
             success "$(L '续期演练通过，自动续期链路可信')"
@@ -10663,6 +10664,7 @@ setup_acmesh_renewal() {
     else
         warn "$(L '未在 root 的 crontab 中找到 acme.sh 定时任务，自动续期可能不工作')"
         warn "$(L '可手动补加：')(crontab -l 2>/dev/null; echo '0 0 * * * \"${ACME_HOME}/acme.sh\" --cron --home \"${ACME_HOME}\"') | crontab -"
+        return 1
     fi
     info "$(L '当前该域名的证书状态：')"
     "${ACME_HOME}/acme.sh" --home "${ACME_HOME}" --list 2>/dev/null | grep -E "Main_Domain|${DOMAIN}" || true
@@ -10917,11 +10919,9 @@ DRAFTEOF
 
 load_install_draft() {
     [ -f "$INSTALL_DRAFT_FILE" ] && [ ! -L "$INSTALL_DRAFT_FILE" ] || return 1
-    nowhere_env_safe "$INSTALL_DRAFT_FILE" || { warn "$(L '安装草稿文件安全校验未通过，已忽略')"; return 1; }
     MORPH_GRADE="$DEFAULT_MORPH_GRADE"
     MORPH_CIPHER="$DEFAULT_MORPH_CIPHER"
-    # shellcheck disable=SC1090
-    source "$INSTALL_DRAFT_FILE" 2>/dev/null || return 1
+    nowhere_env_safe "$INSTALL_DRAFT_FILE" load || { warn "$(L '安装草稿文件安全校验未通过，已忽略')"; return 1; }
     sanitize_nowhere_params
     return 0
 }
@@ -11106,13 +11106,11 @@ _nw_prompt_listen() {
         fi
     fi
 
-    prompt_read "$(L '监听地址（回车=') * $(L '通配，全监听；也可填具体 IP）:') " LISTEN_HOST || { [ -n "$LISTEN_HOST" ] || return 1; }
-    LISTEN_HOST=${LISTEN_HOST:-}
-    LISTEN_HOST="$(printf '%s' "$LISTEN_HOST" | tr -d ' \t\r\n')"
-    if [[ -n "$LISTEN_HOST" && "$LISTEN_HOST" != "*" ]] && ! is_safe_host "$LISTEN_HOST"; then
-        warn "$(L '监听地址格式不合法，已改为') * $(L '通配')"
-        LISTEN_HOST=""
-    fi
+    while true; do
+        prompt_read "$(L '监听地址（回车=') * $(L '通配，全监听；也可填具体 IP）:') " LISTEN_HOST || return 1
+        if [[ -z "$LISTEN_HOST" || "$LISTEN_HOST" == "*" ]] || is_safe_host "$LISTEN_HOST"; then break; fi
+        warn "$(L '格式不合法:')"
+    done
     return 0
 }
 
@@ -11263,10 +11261,10 @@ _nw_prompt_clients() {
             info "  $(L '当前 Portal 仅 TLS/TCP，Vector 载体自动选 tcp')"
         fi
         while true; do
-            prompt_read "  $(L '本地 SOCKS5 监听 in=（回车默认') ${DEFAULT_VECTOR_SOCKS}$(L '，可带 user:pass')@$(L '）:') " VECTOR_SOCKS || { [ -n "$VECTOR_SOCKS" ] || return 1; }
+            prompt_secret "  $(L '本地 SOCKS5 监听 in=（回车默认') ${DEFAULT_VECTOR_SOCKS}$(L '，可带 user:pass')@$(L '）:') " VECTOR_SOCKS || { [ -n "$VECTOR_SOCKS" ] || return 1; }
             VECTOR_SOCKS=${VECTOR_SOCKS:-$DEFAULT_VECTOR_SOCKS}
             if validate_socks "$VECTOR_SOCKS"; then break; fi
-            warn "$(L '格式不合法:') ${VECTOR_SOCKS}"
+            warn "$(L '格式不合法:')"
         done
     else
         GENERATE_VECTOR="0"
@@ -11344,7 +11342,7 @@ _nw_print_install_summary() {
     fi
     echo -e "  $(L '上/下行限速   :') ${GREEN}${RATE} / ${ETAR} Mbps${NC}"
     if [ "$GENERATE_VECTOR" = "1" ]; then
-        echo -e "  $(L 'Vector客户端  :') ${GREEN}$(L '生成（carrier=')${VECTOR_CARRIER} in=${VECTOR_SOCKS}$(L '）')${NC}"
+        echo -e "  $(L 'Vector客户端  :') ${GREEN}$(L '生成（carrier=')${VECTOR_CARRIER} in=$(display_socks "$VECTOR_SOCKS")$(L '）')${NC}"
     fi
     if [ "$GENERATE_EGRESS" = "1" ]; then
         if [ "$EGRESS_DIAL_MODE" = "dual" ]; then
@@ -11356,8 +11354,51 @@ _nw_print_install_summary() {
     divider
 }
 
+nowhere_configure_renewal() {
+    if [ "$TLS_MODE" = "1" ] || [ "$CERT_METHOD" = manual ]; then
+        cleanup_nowhere_cert_hooks all
+        return $?
+    fi
+    case "$CERT_METHOD" in
+        letsencrypt-dns)
+            local ecc_flag=""
+            if [ -d "${ACME_HOME}/${DOMAIN}_ecc" ]; then ecc_flag="--ecc"; fi
+            install_nowhere_cert_sync_script || return 1
+            "${ACME_HOME}/acme.sh" --home "$ACME_HOME" --install-cert -d "$DOMAIN" ${ecc_flag:+$ecc_flag} \
+                --key-file "$KEY_PEM" --fullchain-file "$CRT" --reloadcmd "$CONFIG_DIR/cert-sync.sh" || return 1
+            setup_acmesh_renewal && cleanup_nowhere_cert_hooks certbot ;;
+        letsencrypt-http|cloudflare-dns)
+            setup_certbot_renewal && cleanup_nowhere_cert_hooks acmesh ;;
+    esac
+}
+
+nowhere_portal_transaction() {
+    nowhere_service_transaction nowhere_activate_portal "$CONFIG_FILE" "$ROLE_FILE" "$SERVICE_FILE" \
+        "$CONFIG_DIR/certs/active" "$CONFIG_DIR/cert-sync.sh" \
+        "$CERT_REG_HOOK_DIR/adam-sync-nowhere.sh" \
+        "${CERT_REG_HOOK_DIR}/restart-nowhere.sh" \
+        "${CERT_REG_HOOK_DIR%/*}/pre/stop-nowhere.sh" \
+        "${CERT_REG_HOOK_DIR%/*}/post/start-nowhere.sh" "$@"
+}
+
+nowhere_activate_portal() {
+    install -d -m 750 "$CONFIG_DIR" || return 1
+    if [ -n "${candidate:-}" ]; then nowhere_replace_binary "$candidate" "$BIN_PATH" || return 1; fi
+    setup_nowhere_user || return 1
+    sync_portal_cert_copy || return 1
+    sanitize_nowhere_params
+    NOWHERE_PORTAL="$(build_portal_url)" || return 1
+    write_portal_env || return 1
+    printf 'portal\n' > "$ROLE_FILE" || return 1
+    nowhere_write_portal_unit || return 1
+    nowhere_fix_perms
+    restart_nowhere_with_fallback 1 || return 1
+    nowhere_configure_renewal || return 1
+    if [ -n "${target_tag:-}" ]; then record_installed_version "$target_tag" || return 1; fi
+}
+
 do_install() {
-    maint_lock_manual || return
+    maint_lock_manual || return 1
     local OLD_NW_PORTS="" resumed=0
     OLD_NW_PORTS="$(nowhere_ports 2>/dev/null || true)"
     if [ "${_ADAM_LANG_ENV_SET:-0}" != "1" ] && [ "${ADAM_NON_INTERACTIVE:-0}" != "1" ] && [ ! -f "$LANG_FILE" ]; then
@@ -11448,6 +11489,7 @@ do_install() {
         esac
     done
 
+    resolve_nowhere_public_host || return 1
     if [ -f "$CONFIG_FILE" ]; then
         local backup_dir
         backup_dir="${CONFIG_DIR}.bak.$(date +%Y%m%d-%H%M%S)"
@@ -11489,13 +11531,7 @@ do_install() {
             _nw_prompt_cert_and_net || return 1
         fi
         while [ "$TLS_MODE" = "2" ]; do
-            if [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
-                CRT="${CONFIG_DIR}/certs/${DOMAIN}/fullchain.pem"
-                KEY_PEM="${CONFIG_DIR}/certs/${DOMAIN}/privkey.pem"
-            else
-                CRT="/etc/letsencrypt/live/${DOMAIN}/fullchain.pem"
-                KEY_PEM="/etc/letsencrypt/live/${DOMAIN}/privkey.pem"
-            fi
+            nowhere_acme_source_paths
             if [ "$CERT_METHOD" = "letsencrypt-http" ]; then
                 check_domain_dns "$DOMAIN" || true
             fi
@@ -11540,9 +11576,6 @@ do_install() {
     fi
     if [ "$TLS_MODE" = "1" ]; then
         CRT=""; KEY_PEM=""; CRT_RUNTIME=""; KEY_PEM_RUNTIME=""
-        cleanup_nowhere_cert_hooks all
-    else
-        rm -f "$TLS_PIN_FILE"
     fi
 
     # 第 7 步：二进制下载支持重试，不因网络抖动丢弃全部配置（H14：retry 限频防止 ASSUME_YES 死循环）
@@ -11577,10 +11610,6 @@ do_install() {
         info "$(L '已暂存安装草稿，网络恢复后重新运行安装可直接继续')"
         return 1
     done
-    install -m 755 "$DL_BINARY" "${BIN_PATH}"
-    record_installed_version "$LATEST"
-    success "Nowhere $(${BIN_PATH} --version 2>&1 | awk "NR==1" || true) $(L '安装完成')"
-
     # 第 8 步：端口占用检测提前到写入最终配置之前；被占用时支持就地换端口
     step "$(L '第 8 步：安装前端口占用检测')"
     divider
@@ -11614,24 +11643,14 @@ do_install() {
         esac
     done
 
-    step "$(L '第 9 步：保存配置')"
-    divider
-    install -d -m 750 "$CONFIG_DIR"
-    setup_nowhere_user || true
-    if [ "$NOWHERE_USER" = "nowhere" ]; then
-        sync_portal_cert_copy || { warn "$(L '证书副本同步失败，回退 root 运行')"; NOWHERE_USER="root"; CRT_RUNTIME="${CRT:-}"; KEY_PEM_RUNTIME="${KEY_PEM:-}"; }
-    else
-        CRT_RUNTIME="${CRT:-}"
-        KEY_PEM_RUNTIME="${KEY_PEM:-}"
+    nowhere_require_version "$(nowhere_binary_version "$DL_BINARY")" "$MORPH" "$MORPH_GRADE" "$MORPH_CIPHER" || return 1
+    local candidate="$DL_BINARY" target_tag="$LATEST"
+    if ! nowhere_portal_transaction "$BIN_PATH" "$VERSION_FILE"; then
+        save_install_draft
+        warn "$(L '服务启动失败，已保留安装草稿；排查后重新运行安装可直接续装')"
+        return 1
     fi
-    sanitize_nowhere_params
-    NOWHERE_PORTAL="$(build_portal_url)"
-    write_portal_env || error "$(L '配置保存失败，已中止')"
-    echo "portal" > "$ROLE_FILE"
-    success "$(L '配置已保存至') ${CONFIG_FILE}"
-
-    step "$(L '第 10 步：配置防火墙（先于服务启动，避免中间态连不通）')"
-    divider
+    if [ "$TLS_MODE" = 2 ]; then rm -f -- "$TLS_PIN_FILE"; fi
     local -a NW_FW_SPECS=()
     if has_tcp; then NW_FW_SPECS+=("$(tcp_port)/tcp"); fi
     if has_udp; then NW_FW_SPECS+=("$(udp_port)/udp"); fi
@@ -11639,44 +11658,18 @@ do_install() {
     fw_allow_for_service "${NW_FW_SPECS[@]}" || true
     if [ -n "$OLD_NW_PORTS" ]; then fw_prune_old_specs "$OLD_NW_PORTS"; fi
     reserved_ports_sync || true
-
-    step "$(L '第 11 步：创建并启动系统服务')"
-    divider
-    nowhere_write_portal_unit
-    nowhere_fix_perms
-
-    restart_nowhere_with_fallback 0 || true
-
-    local _nw_missing=""
-    if has_tcp && ! tcp_listening "$(tcp_port)"; then _nw_missing="${_nw_missing} tcp:$(tcp_port)"; fi
-    if has_udp && ! udp_listening "$(udp_port)"; then _nw_missing="${_nw_missing} udp:$(udp_port)"; fi
-
-    local _nw_active=0
-    _systemd_available && systemctl is-active --quiet nowhere 2>/dev/null && _nw_active=1
-    if [ "$_nw_active" = "1" ] && [ -z "$_nw_missing" ]; then
-        success "$(L '服务启动成功，且已确认端口正在监听')"
-        clear_install_draft
-    elif [ "$_nw_active" = "1" ] && [ -n "$_nw_missing" ]; then
-        warn "$(L 'systemd 显示服务 active，但未检测到端口实际在监听') $(L '（存在端口未监听：')${_nw_missing# }$(L '）')"
-        warn "$(L '常见原因：证书路径错误、端口被抢占、密钥格式不合 v3 规范（必须 32 位小写十六进制）')"
-        journalctl -u nowhere -n 30 --no-pager 2>/dev/null || true
-        warn "$(L '服务处于不确定状态，建议排查后再连接客户端，否则会一直 timeout')"
-    else
-        warn "$(L '服务未能启动，查看日志排查：')"
-        journalctl -u nowhere -n 30 --no-pager 2>/dev/null || true
-        save_install_draft
-        warn "$(L '服务启动失败，已保留安装草稿；排查后重新运行安装可直接续装')"
-        error "$(L '安装中止')"
-    fi
+    success "$(L '服务启动成功，且已确认端口正在监听')"
+    clear_install_draft
+    load_saved_config
 
     step "$(L '第 12 步：生成连接信息')"
     divider
     _CACHED_TLS_FP=""
     [ "$TLS_MODE" = "1" ] && _CACHED_TLS_FP="$(get_tls_fingerprint 2>/dev/null || true)"
-    build_client_links
+    build_client_links || return 1
     build_vector_info
     build_egress_info
-    print_all_info
+    print_all_info || return 1
     save_current_pin >/dev/null 2>&1 || true
 
     step "$(L '第 13 步：安装快捷命令')"
@@ -11691,6 +11684,12 @@ do_install() {
 
 print_all_info() {
     local udp_section="" tcp_section="" vector_section="" egress_section="" hs_env="" hs_disp=""
+    local vector_pin_note="" egress_pin_note="" report
+    if [ "$TLS_MODE" = "1" ]; then
+        vector_pin_note="
+※ $(L '用的是 pin=证书指纹 锁定方式，Portal 每次重启该指纹都会变，重启后需要重新生成本连接串（Nowhere 菜单 4 或 pz 命令）')"
+        egress_pin_note="※ $(L '同 Vector，pin= 指纹随 Portal 重启变化，重启后需同步更新出口机连接串')"
+    fi
     if [ -n "${HANDSHAKE_TIMEOUT:-}" ] && [ "$HANDSHAKE_TIMEOUT" != "auto" ]; then
         hs_env="NOW_HANDSHAKE_TIMEOUT=${HANDSHAKE_TIMEOUT} "
         hs_disp="${HANDSHAKE_TIMEOUT}"
@@ -11730,8 +11729,7 @@ ${VECTOR_URL}
 
 $(L '启动命令：')
 ${hs_env}NOW_MORPH_TCP_PRELUDE=${MORPH_TCP_PRELUDE} NOW_MORPH_UDP_PRELUDE=${MORPH_UDP_PRELUDE} nowhere '${VECTOR_URL}'
-$([ "$TLS_MODE" = "1" ] && echo "
-※ $(L '用的是 pin=证书指纹 锁定方式，Portal 每次重启该指纹都会变，重启后需要重新生成本连接串（Nowhere 菜单 4 或 pz 命令）')")
+${vector_pin_note}
 "
         else
             vector_section="
@@ -11753,7 +11751,7 @@ $(L '出口机启动命令（或在出口机上运行本脚本 Nowhere 菜单 2�
 ${hs_env}NOW_MORPH_TCP_PRELUDE=${MORPH_TCP_PRELUDE} NOW_MORPH_UDP_PRELUDE=${MORPH_UDP_PRELUDE} nowhere '${EGRESS_URL}'
 ※ $(L '本 Portal 已固定 out=egress：没有可用的 Egress 时，新连接会在 Flow 建立超时（NOW_FLOW_SETUP_TIMEOUT，默认 20s）内等待注册，超时即失败，不会回退直连')
 ※ $(L 'v3.3.0 起同一 Portal 可同时接受多台 Egress（TLS / QUIC 可混用，Portal 按先进先出轮转，不保证均衡）；使用 tcp 载体的出口机需') ≥ v3.3.0
-$([ "$TLS_MODE" = "1" ] && echo "※ $(L '同 Vector，pin= 指纹随 Portal 重启变化，重启后需同步更新出口机连接串')")
+${egress_pin_note}
 "
         else
             egress_section="
@@ -11763,7 +11761,8 @@ $(L '生成失败：未能获取到有效的连接参数，可稍后通过Nowher
         fi
     fi
 
-    ( umask 077; cat > "${CONFIG_DIR}/config.txt" ) << CONFEOF
+    report="$(umask 077; mktemp "${CONFIG_DIR}/.config.XXXXXX")" || return 1
+    if ! cat > "$report" << CONFEOF
 ════════════════════════════════════════════════════════════════
   $(L 'Nowhere Portal 连接信息（')${TARGET_NW_VERSION} $(L '/ NW3）')
   $(L '更新时间:') $(date '+%Y-%m-%d %H:%M:%S')
@@ -11814,7 +11813,11 @@ $(L '【版本兼容提醒】')
   $(L '取决于你手机上的 Anywhere 版本是否已支持 NW3，请以实测为准。')
 ════════════════════════════════════════════════════════════════
 CONFEOF
-    chmod 600 "${CONFIG_DIR}/config.txt"
+    then
+        rm -f -- "$report"
+        return 1
+    fi
+    mv -fT -- "$report" "${CONFIG_DIR}/config.txt" || { rm -f -- "$report"; return 1; }
 
     echo ""
     echo -e "${BOLD}${GREEN}"
@@ -11859,9 +11862,7 @@ CONFEOF
 
 load_saved_config() {
     [ -f "$CONFIG_FILE" ] && [ ! -L "$CONFIG_FILE" ] || error "$(L '未找到配置文件，请先执行安装')"
-    nowhere_env_safe "$CONFIG_FILE" || error "$(L '配置文件安全校验失败（包含非法或可疑语句），已拒绝加载：')${CONFIG_FILE}"
-    # shellcheck disable=SC1090
-    source "$CONFIG_FILE"
+    nowhere_env_safe "$CONFIG_FILE" load || error "$(L '配置文件安全校验失败（包含非法或可疑语句），已拒绝加载：')${CONFIG_FILE}"
     DOMAIN="${DOMAIN_VALUE:-}"
     PUBLIC_HOST="${PUBLIC_HOST_VALUE:-}"
     LISTEN_HOST="${LISTEN_HOST_VALUE:-}"
@@ -11933,8 +11934,8 @@ load_saved_config() {
     VECTOR_CARRIER="${VECTOR_CARRIER_VALUE:-${VECTOR_UP_VALUE:-tcp}}"
     VECTOR_SOCKS="${VECTOR_SOCKS_VALUE:-$DEFAULT_VECTOR_SOCKS}"
     GENERATE_EGRESS="${GENERATE_EGRESS_VALUE:-0}"
-    NOWHERE_PORTAL="${NOWHERE_PORTAL:-$(build_portal_url)}"
     sanitize_nowhere_params
+    NOWHERE_PORTAL="$(build_portal_url)" || return 1
 
     if ! is_valid_key "$SHARED_KEY"; then
         warn "$(L '当前保存的共享密钥不符合 v3 规范（必须是恰好 32 位小写十六进制字符）')"
@@ -11957,15 +11958,9 @@ install_nowhere_binary_only() {
     detect_binary
     info "$(L '最新版本:') ${latest} (${ARCH_NAME}-${LIBC})"
     fetch_nowhere_release "$latest" || return 1
-    install -d -m 750 "$CONFIG_DIR"
-    if [ -f "$BIN_PATH" ]; then
-        cp "$BIN_PATH" "$BIN_BACKUP_PATH"
-        record_previous_version "$(read_installed_version)"
-    fi
-    install -m 755 "$DL_BINARY" "$BIN_PATH"
-    record_installed_version "$latest"
-    success "Nowhere $(${BIN_PATH} --version 2>&1 | awk "NR==1" || true) $(L '安装完成')"
-    return 0
+    nowhere_require_version "$(nowhere_binary_version "$DL_BINARY")" "$eg_morph" "$eg_grade" "$eg_cipher" "$eg_carrier" || return 1
+    candidate="$DL_BINARY"
+    target_tag="$latest"
 }
 
 # 解析 egress:// 连接串（Portal 端 Nowhere 菜单 4 / pz 生成的那一串）。
@@ -11983,7 +11978,7 @@ egress_query_param() {
 parse_egress_url() {
     local u="$1" rest query=""
     local re_path='^(.+)/(tcp|udp)([46]?):([0-9]+)$' re_compact='^(\[[^]]+\]|[^:]+):([0-9]+)$'
-    local re_host='^[][A-Za-z0-9.:_-]+$' re_query='^[A-Za-z0-9=&%._:~-]+$'
+    local re_query='^[A-Za-z0-9=&%._:~-]+$'
     PE_KEY=""; PE_HOST=""; PE_PORT=""; PE_CARRIER=""; PE_FAMILY=""; PE_MORPH="1"
     PE_MORPH_GRADE="full"; PE_MORPH_CIPHER="chacha"
     PE_SNI=""; PE_PIN=""; PE_DIAL="auto"; PE_DIAL4="auto"; PE_DIAL6="auto"; PE_RATE="0"; PE_ETAR="0"
@@ -12004,11 +11999,13 @@ parse_egress_url() {
     fi
     validate_port "$PE_PORT" || return 1
     PE_PORT="$((10#$PE_PORT))"
-    [[ "$PE_HOST" =~ $re_host ]] || return 1
+    is_safe_host "$PE_HOST" || return 1
     if [ -n "$query" ]; then
         [[ "$query" =~ $re_query ]] || return 1
-        if [[ "&${query}&" == *"&morph=0&"* ]]; then PE_MORPH="0"; fi
         local _v
+        if _v="$(egress_query_param "$query" morph)"; then
+            case "$_v" in 0|1) PE_MORPH="$_v" ;; *) return 1 ;; esac
+        fi
         _v="$(egress_query_param "$query" grade || true)"; [ -n "$_v" ] && PE_MORPH_GRADE="$_v"
         _v="$(egress_query_param "$query" cipher || true)"; [ -n "$_v" ] && PE_MORPH_CIPHER="$_v"
         _v="$(egress_query_param "$query" sni || true)"; [ -n "$_v" ] && PE_SNI="$_v"
@@ -12027,7 +12024,52 @@ parse_egress_url() {
 # 注意：这会覆盖本机现有的 nowhere.service（同一服务名），一台机器同一时间只能是
 # Portal 或 Egress 其中一种角色；Egress 配置单独存在 egress.env，不读写 Portal 的 nowhere.env，
 # 角色记录在 ${CONFIG_DIR}/role，状态/配置/重启等命令据此区分。
+nowhere_activate_egress() {
+    local previous_version
+    install -d -m 750 "$CONFIG_DIR" || return 1
+    if [ -n "$candidate" ]; then
+        previous_version="$(read_installed_version)"
+        if [ -f "$BIN_PATH" ]; then
+            nowhere_replace_binary "$BIN_PATH" "$BIN_BACKUP_PATH" || return 1
+        fi
+        nowhere_replace_binary "$candidate" "$BIN_PATH" || return 1
+    fi
+    # v8.6 / v8.8：auto 时不写 NOW_HANDSHAKE_TIMEOUT；全部值经 dq_escape
+    (
+        umask 077
+        {
+        printf 'NOWHERE_EGRESS="%s"\n' "$(dq_escape "$eg_url")"
+        printf 'EGRESS_PORTAL_HOST="%s"\n' "$(dq_escape "$eg_host")"
+        printf 'EGRESS_PORTAL_PORT="%s"\n' "$(dq_escape "$eg_port")"
+        printf 'EGRESS_CARRIER="%s"\n' "$(dq_escape "$eg_carrier")"
+        printf 'EGRESS_MORPH="%s"\n' "$(dq_escape "$eg_morph")"
+        printf 'EGRESS_MORPH_GRADE="%s"\n' "$(dq_escape "$eg_grade")"
+        printf 'EGRESS_MORPH_CIPHER="%s"\n' "$(dq_escape "$eg_cipher")"
+        printf 'EGRESS_PRELUDE="%s"\n' "$(dq_escape "$eg_prelude")"
+        printf 'EGRESS_HANDSHAKE_TIMEOUT="%s"\n' "$(dq_escape "$eg_handshake")"
+        if [ "$eg_handshake" != "auto" ]; then
+            printf 'NOW_HANDSHAKE_TIMEOUT="%s"\n' "$(dq_escape "$eg_handshake")"
+        fi
+        } > "$EGRESS_CONFIG_FILE"
+    ) || return 1
+    chmod 600 "$EGRESS_CONFIG_FILE" || return 1
+    setup_nowhere_user || return 1
+    write_service_unit "$SERVICE_FILE" "Nowhere Egress" "https://github.com/${REPO}" "" "${NOWHERE_USER:-root}" "${NOWHERE_USER:-root}" "${BIN_PATH} \${NOWHERE_EGRESS}" "" "1048576" "on-failure" "3" "EnvironmentFile=${EGRESS_CONFIG_FILE}
+Environment=NOW_MORPH_TCP_PRELUDE=${eg_prelude}
+Environment=NOW_MORPH_UDP_PRELUDE=${eg_prelude}
+PrivateTmp=false
+ProtectSystem=full
+ProtectHome=read-only" || return 1
+    printf 'egress\n' > "$ROLE_FILE" || return 1
+    nowhere_fix_perms
+    restart_nowhere_with_fallback 0 || return 1
+    if [ -n "$target_tag" ]; then
+        record_previous_version "$previous_version" && record_installed_version "$target_tag" || return 1
+    fi
+}
+
 do_install_egress_service() {
+    maint_lock_manual || return 1
     step "$(L '本机安装为 Egress 服务')"
     divider
     warn "$(L '本机将作为出口机（Egress），主动回连 Portal；这会覆盖本机现有的 nowhere.service')"
@@ -12215,7 +12257,7 @@ do_install_egress_service() {
     step "$(L '安装系统依赖')"
     divider
     apt_install curl tar ca-certificates python3 || warn "$(L '部分依赖安装失败，继续尝试')"
-    local need_download=1 have_ver=""
+    local need_download=1 have_ver="" candidate="" target_tag=""
     if [ -x "$BIN_PATH" ]; then
         have_ver="$(${BIN_PATH} --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
         local have_major=""
@@ -12245,49 +12287,14 @@ do_install_egress_service() {
     fi
     step "$(L '保存 Egress 配置并创建 systemd 服务')"
     divider
-    install -d -m 750 "$CONFIG_DIR"
-    eg_handshake="${eg_handshake:-auto}"
-    validate_handshake_timeout "$eg_handshake" || eg_handshake="auto"
-    sanitize_nowhere_params
-    # 切换为 Egress 时清理原 Portal 遗留的续期钩子（H2）
-    cleanup_nowhere_cert_hooks all
-    # v8.6 / v8.8：auto 时不写 NOW_HANDSHAKE_TIMEOUT；全部值经 dq_escape
-    (
-        umask 077
-        {
-        printf 'NOWHERE_EGRESS="%s"\n' "$(dq_escape "$eg_url")"
-        printf 'EGRESS_PORTAL_HOST="%s"\n' "$(dq_escape "$eg_host")"
-        printf 'EGRESS_PORTAL_PORT="%s"\n' "$(dq_escape "$eg_port")"
-        printf 'EGRESS_CARRIER="%s"\n' "$(dq_escape "$eg_carrier")"
-        printf 'EGRESS_MORPH="%s"\n' "$(dq_escape "$eg_morph")"
-        printf 'EGRESS_MORPH_GRADE="%s"\n' "$(dq_escape "$eg_grade")"
-        printf 'EGRESS_MORPH_CIPHER="%s"\n' "$(dq_escape "$eg_cipher")"
-        printf 'EGRESS_PRELUDE="%s"\n' "$(dq_escape "$eg_prelude")"
-        printf 'EGRESS_HANDSHAKE_TIMEOUT="%s"\n' "$(dq_escape "$eg_handshake")"
-        if [ "$eg_handshake" != "auto" ]; then
-            printf 'NOW_HANDSHAKE_TIMEOUT="%s"\n' "$(dq_escape "$eg_handshake")"
-        fi
-        } > "$EGRESS_CONFIG_FILE"
-    )
-    chmod 600 "$EGRESS_CONFIG_FILE"
-    setup_nowhere_user || true
-    write_service_unit "$SERVICE_FILE" "Nowhere Egress" "https://github.com/${REPO}" "" "${NOWHERE_USER:-root}" "${NOWHERE_USER:-root}" "${BIN_PATH} \${NOWHERE_EGRESS}" "" "1048576" "on-failure" "3" "EnvironmentFile=${EGRESS_CONFIG_FILE}
-Environment=NOW_MORPH_TCP_PRELUDE=${eg_prelude}
-Environment=NOW_MORPH_UDP_PRELUDE=${eg_prelude}
-PrivateTmp=false
-ProtectSystem=full
-ProtectHome=read-only"
-    echo "egress" > "$ROLE_FILE"
-    nowhere_fix_perms
-    restart_nowhere_with_fallback 0 || true
-    if _systemd_available && systemctl is-active --quiet nowhere 2>/dev/null; then
-        success "$(L 'Egress 服务已启动（注册结果请看日志：ACCEPTED 为成功；BUSY 表示 Portal 的待命注册容量已满（主要出现在 TLS 载体），本机会自动重试）')"
-    else
+    if ! nowhere_service_transaction nowhere_activate_egress "$BIN_PATH" "$BIN_BACKUP_PATH" "$VERSION_FILE" "$PREV_VERSION_FILE" \
+        "$EGRESS_CONFIG_FILE" "$ROLE_FILE" "$SERVICE_FILE"; then
         warn "$(L 'Egress 服务未能启动，日志如下：')"
         journalctl -u nowhere -n 30 --no-pager 2>/dev/null || true
-        warn "$(L '安装中止：请按日志排查（常见：密钥 / pin / 端口 / Portal 未设 out=egress / 载体与 Portal 监听不对应）')"
         return 1
     fi
+    cleanup_nowhere_cert_hooks all || return 1
+    success "$(L 'Egress 服务已启动（注册结果请看日志：ACCEPTED 为成功；BUSY 表示 Portal 的待命注册容量已满（主要出现在 TLS 载体），本机会自动重试）')"
     ( umask 077; cat > "$EGRESS_CONFIG_TXT" ) << EGCONFEOF
 ════════════════════════════════════════════════════════════════
   $(L 'Nowhere Egress 连接信息（')${TARGET_NW_VERSION} $(L '/ NW3）')
@@ -12369,7 +12376,7 @@ xray_uses_acmesh() {
 }
 
 do_uninstall() {
-    maint_lock_manual || return
+    maint_lock_manual || return 1
     step "$(L '卸载 Nowhere')"
     divider
     if ! confirm "$(L '确认卸载')" n dangerous; then info "$(L '已取消')"; return; fi
@@ -12377,7 +12384,7 @@ do_uninstall() {
     old_specs="$(nowhere_ports 2>/dev/null || true)"
     if _systemd_available; then systemctl disable --now nowhere 2>/dev/null || true; fi
     local _had_deploy_hook=0
-    [ -x /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh ] && _had_deploy_hook=1
+    if [ -x "$CERT_REG_HOOK_DIR/adam-sync-nowhere.sh" ] || [ -x "$CERT_REG_HOOK_DIR/restart-nowhere.sh" ]; then _had_deploy_hook=1; fi
     rm -f "$SERVICE_FILE" "$BIN_PATH" "$BIN_BACKUP_PATH" "$ROLE_FILE"
     cleanup_nowhere_cert_hooks all
     cron_now="$(crontab -l 2>/dev/null || true)"
@@ -12453,7 +12460,7 @@ do_uninstall() {
 }
 
 do_update() {
-    maint_lock_manual || return
+    maint_lock_manual || return 1
     step "$(L '更新 Nowhere 二进制（更新到最新版）')"
     divider
     local current
@@ -12619,6 +12626,7 @@ do_select_version() {
 }
 
 do_rollback() {
+    maint_lock_manual || return 1
     step "$(L '版本回退')"
     divider
     if [ ! -f "$BIN_BACKUP_PATH" ]; then
@@ -12630,7 +12638,7 @@ do_rollback() {
     local current previous old_pin=""
     current="$(read_installed_version)"
     previous="$(read_previous_version)"
-    [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+    [ -f "$TLS_PIN_FILE" ] && old_pin="$(read_nowhere_pin)"
     echo -e "  $(L '当前版本 :') ${GREEN}${current}${NC}"
     echo -e "  $(L '回退目标 :') ${YELLOW}${previous:-$(L '未知版本（本地备份二进制）')}${NC}"
     divider
@@ -12642,40 +12650,16 @@ do_rollback() {
         return 1
     fi
 
-    local tmp_bin rolled_to had_bin=0
+    local candidate cur_tag="$current" target_tag
     make_workdir || return 1
-    tmp_bin="${WORKDIR}/nowhere.swap"
-    if [ -f "$BIN_PATH" ]; then
-        cp "$BIN_PATH" "$tmp_bin" || { warn "$(L '备份当前二进制失败，回退中止')"; return 1; }
-        had_bin=1
-    fi
-
-    _CACHED_TLS_FP=""
-    # install 直接替换运行中的二进制，随后一次 restart 完成切换（与 install_nowhere_version 一致，
-    # 比旧版 stop -> 替换 -> start 少一段停机窗口）；任一步失败即中止，避免半交换状态
-    install -m 755 "$BIN_BACKUP_PATH" "$BIN_PATH" || { warn "$(L '回退替换失败，当前二进制未动')"; return 1; }
-    if [ "$had_bin" = "1" ]; then
-        install -m 755 "$tmp_bin" "$BIN_BACKUP_PATH" || { install -m 755 "$tmp_bin" "$BIN_PATH" 2>/dev/null || true; warn "$(L '备份交换失败，已尽力恢复原二进制')"; return 1; }
-        rm -f "$tmp_bin"
-    fi
-
-    record_previous_version "$current"
-    # 回滚后以实际安装的二进制版本为准；版本文件只写版本号，不写本地化文案
-    rolled_to="$("$BIN_PATH" --version 2>&1 | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9._]+)?' | head -1 || true)"
-    case "$rolled_to" in v*) : ;; [0-9]*) rolled_to="v$rolled_to" ;; esac
-    [ -z "$rolled_to" ] && rolled_to="$previous"
-    [ -n "$rolled_to" ] && echo "$rolled_to" > "$VERSION_FILE"
-
-    nowhere_fix_perms
-    if _systemd_available; then systemctl restart nowhere 2>/dev/null || true; fi
-    sleep 2
-    if _systemd_available && systemctl is-active --quiet nowhere 2>/dev/null; then
-        success "$(L '已回退到:') $(${BIN_PATH} --version 2>&1 | awk "NR==1" || true)"
-        _nowhere_refresh_pin_after_restart "$old_pin"
-    else
-        warn "$(L '回退后服务启动失败，日志如下：')"
-        journalctl -u nowhere -n 20 --no-pager 2>/dev/null || true
-    fi
+    candidate="$WORKDIR/nowhere.rollback"
+    cp -- "$BIN_BACKUP_PATH" "$candidate" || return 1
+    target_tag="$(nowhere_binary_version "$candidate")" || return 1
+    [ -n "$target_tag" ] || return 1
+    nowhere_check_candidate "$target_tag" || return 1
+    nowhere_service_transaction nowhere_switch_binary "$BIN_PATH" "$BIN_BACKUP_PATH" "$VERSION_FILE" "$PREV_VERSION_FILE" || return 1
+    _nowhere_refresh_pin_after_restart "$old_pin"
+    success "$(L '已回退到:') $target_tag"
 }
 
 do_reconfig() {
@@ -12691,12 +12675,18 @@ do_show_config() {
     step "$(L '连接信息')"
     divider
     if [ "$(current_role)" = "egress" ]; then
-        if [ -f "$EGRESS_CONFIG_TXT" ]; then
+        local NOWHERE_EGRESS="" report
+        if nowhere_env_safe "$EGRESS_CONFIG_FILE" load && parse_egress_url "$NOWHERE_EGRESS"; then
+            report="$(umask 077; mktemp "${EGRESS_CONFIG_TXT}.XXXXXX")" || return 1
+            if ! printf '%s\n' "$NOWHERE_EGRESS" > "$report" || ! mv -fT -- "$report" "$EGRESS_CONFIG_TXT"; then
+                rm -f -- "$report"
+                return 1
+            fi
             cat "$EGRESS_CONFIG_TXT"
-        else
-            warn "$(L '本机为 Egress 角色，但未找到') ${EGRESS_CONFIG_TXT}$(L '，请用 Nowhere 菜单 2 重新安装')"
+            return $?
         fi
-        return 0
+        warn "$(L '未找到配置，请先安装')"
+        return 1
     fi
     if [ -f "$CONFIG_FILE" ]; then
         load_saved_config
@@ -12704,15 +12694,14 @@ do_show_config() {
         [ "${TLS_MODE:-}" = "1" ] && _CACHED_TLS_FP="$(get_tls_fingerprint 2>/dev/null || true)"
         # 每次查看都按当前保存参数重新生成（含最新自签 pin），避免展示过期指纹的旧串
         NOWHERE_PORTAL="$(build_portal_url)"
-        build_client_links
+        build_client_links || return 1
         build_vector_info
         build_egress_info
-        print_all_info
+        print_all_info || return 1
         save_current_pin >/dev/null 2>&1 || true
-    elif [ -f "${CONFIG_DIR}/config.txt" ]; then
-        cat "${CONFIG_DIR}/config.txt"
     else
         warn "$(L '未找到配置，请先安装')"
+        return 1
     fi
 }
 
@@ -12752,10 +12741,11 @@ do_fingerprint() {
 }
 
 do_restart() {
+    maint_lock_manual || return 1
     local old_pin=""
-    [ -f "$TLS_PIN_FILE" ] && old_pin="$(cat "$TLS_PIN_FILE" 2>/dev/null || true)"
+    [ -f "$TLS_PIN_FILE" ] && old_pin="$(read_nowhere_pin)"
     _CACHED_TLS_FP=""
-    if svc_restart_wait nowhere 1 15; then
+    if svc_restart_wait nowhere 1 15 && nowhere_healthy; then
         success "$(L '已重启')"
     else
         error "$(L '重启失败，请按上方日志排查')"
@@ -12767,7 +12757,6 @@ do_restart() {
     print_tls_fingerprint
     if [[ "${TLS_MODE:-}" == "1" ]]; then
         _nowhere_refresh_pin_after_restart "$old_pin"
-        warn "$(L '自签证书指纹已随本次重启变化，请用 pz / Nowhere 菜单 4 重新生成带新 pin= 的 Vector/Egress 连接串并同步到对端')"
     fi
     return 0
 }
@@ -12863,9 +12852,10 @@ do_probe() {
 svc_restart_wait() {
     local unit="$1" secs="${2:-2}" lines="${3:-20}"
     _systemd_available || return 1
-    systemctl restart "$unit" 2>/dev/null || true
-    sleep "$secs"
-    if systemctl is-active --quiet "$unit" 2>/dev/null; then return 0; fi
+    if systemctl restart "$unit" 2>/dev/null; then
+        sleep "$secs"
+        if systemctl is-active --quiet "$unit" 2>/dev/null; then return 0; fi
+    fi
     journalctl -u "$unit" -n "$lines" --no-pager 2>/dev/null || true
     return 1
 }
@@ -12874,7 +12864,6 @@ do_migrate_tls2() {
     maint_lock_manual || return 1
     step "$(L 'tls=1 升级为真实证书') (tls=2)"
     divider
-    local MIG_BAK="" MIG_SVC_BAK=""
     if [ "$(current_role)" != "portal" ]; then
         warn "$(L '本机不是 Portal 角色（当前：')$(current_role)$(L '），无需迁移证书')"
         return 0
@@ -12961,60 +12950,22 @@ do_migrate_tls2() {
         ufw allow 80/tcp >/dev/null 2>&1 || true
     fi
 
-    # 同步保存的配置：域名 / TLS 模式 / 证书路径 / 重建的 Portal URL / 握手超时（整文件重写，与 do_install 一致）
-    # 低权用户运行时：先把新证书同步到服务可读的副本，再生成 URL（URL 里嵌证书路径）；同步失败自动回退 root
-    if grep -q '^User=nowhere' "$SERVICE_FILE" 2>/dev/null; then
-        NOWHERE_USER="nowhere"
-        if ! sync_portal_cert_copy; then
-            warn "$(L '证书副本同步失败，服务可能无法读取新证书')"
-            NOWHERE_USER="root"
-            CRT_RUNTIME="$CRT"
-            KEY_PEM_RUNTIME="$KEY_PEM"
-        fi
-    else
-        NOWHERE_USER="root"
+    local candidate="" target_tag=""
+    if ! nowhere_portal_transaction; then
+        return 1
     fi
-    NOWHERE_PORTAL="$(build_portal_url)"
-    MIG_BAK="${CONFIG_FILE}.bak.$(date +%Y%m%d-%H%M%S)"
-    MIG_SVC_BAK="${SERVICE_FILE}.bak.$(date +%Y%m%d-%H%M%S)"
-    ( umask 077; cp -f "$CONFIG_FILE" "$MIG_BAK" && chmod 600 "$MIG_BAK" ) 2>/dev/null || { MIG_BAK=""; warn "$(L '旧配置备份失败，迁移继续（失败时无法自动恢复）')"; }
-    if [ -f "$SERVICE_FILE" ]; then
-        ( umask 077; cp -p "$SERVICE_FILE" "$MIG_SVC_BAK" ) 2>/dev/null || MIG_SVC_BAK=""
-    else
-        MIG_SVC_BAK=""
-    fi
-    write_portal_env || error "$(L '配置保存失败，已中止')"
-    # v8.6：统一由 nowhere_write_portal_unit 同步 unit（auto 时不写 NOW_HANDSHAKE_TIMEOUT，避免旧 unit 残留或写入字面量 auto）
-    nowhere_write_portal_unit
-    nowhere_fix_perms
-    if _systemd_available; then systemctl daemon-reload; fi
-    _CACHED_TLS_FP=""
-    if restart_nowhere_with_fallback 1; then
-        [ -n "$MIG_BAK" ] && rm -f "$MIG_BAK"
-        [ -n "$MIG_SVC_BAK" ] && rm -f "$MIG_SVC_BAK"
-        success "$(L '迁移完成：已是 tls=2，服务运行中')"
-    else
-        warn "$(L '迁移重启失败，已恢复旧配置并再次重启，请按日志排查')"
-        if [ -n "$MIG_BAK" ] && [ -f "$MIG_BAK" ]; then mv -f "$MIG_BAK" "$CONFIG_FILE"; fi
-        if [ -n "$MIG_SVC_BAK" ] && [ -f "$MIG_SVC_BAK" ]; then mv -f "$MIG_SVC_BAK" "$SERVICE_FILE"; if _systemd_available; then systemctl daemon-reload 2>/dev/null || true; fi; fi
-        cleanup_nowhere_cert_hooks all
-        nowhere_fix_perms
-        if svc_restart_wait nowhere 2 15; then
-            ( load_saved_config 2>/dev/null && save_current_pin >/dev/null 2>&1 ) || true
-            warn "$(L '已恢复旧配置，服务已恢复运行（仍为 tls=1）')"
-            return 1
-        fi
-        error "$(L '迁移失败：已恢复旧配置，但服务仍未启动，请按上方日志排查')"
-    fi
+    success "$(L '迁移完成：已是 tls=2，服务运行中')"
     rm -f "$TLS_PIN_FILE"
     load_saved_config
     NOWHERE_PORTAL="$(build_portal_url)"
-    build_client_links; build_vector_info; build_egress_info
-    print_all_info
+    build_client_links || return 1
+    build_vector_info; build_egress_info
+    print_all_info || return 1
     warn "$(L '请把上面新的连接串同步到全部 Vector / Egress / Anywhere 对端，旧 pin= 连接串已失效')"
 }
 
 do_cert_status() {
+    maint_lock_manual || return 1
     step "$(L '证书状态与续期')"
     divider
     if [ "$(current_role)" = "egress" ]; then
@@ -13080,9 +13031,11 @@ do_cert_status() {
             else
                 warn "$(L '未发现有效的自动续期任务！')"
             fi
-            [ -x /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh ] \
-                && success "$(L '续期 deploy hook 存在（续期后自动重启 nowhere）')" \
-                || warn "$(L '续期 deploy hook 缺失（续期后不会自动重启 nowhere）')"
+            if [ -x "${CERT_REG_HOOK_DIR}/adam-sync-nowhere.sh" ] || [ -x "${CERT_REG_HOOK_DIR}/restart-nowhere.sh" ]; then
+                success "$(L '续期 deploy hook 存在（续期后自动重启 nowhere）')"
+            else
+                warn "$(L '续期 deploy hook 缺失（续期后不会自动重启 nowhere）')"
+            fi
             ;;
         letsencrypt-dns)
             if crontab -l 2>/dev/null | awk '/acme\.sh.*--cron/{f=1} END{exit !f}'; then
@@ -13098,7 +13051,7 @@ do_cert_status() {
         [ -f "$CRT" ] && pre_hash="$(sha256sum "$CRT" 2>/dev/null | awk '{print $1}' || true)"
         case "$CERT_METHOD" in
             letsencrypt-http|cloudflare-dns)
-                if certbot renew --cert-name "${DOMAIN}"; then
+                if nowhere_certbot_renew --cert-name "${DOMAIN}"; then
                     [ -f "$CRT" ] && post_hash="$(sha256sum "$CRT" 2>/dev/null | awk '{print $1}' || true)"
                     nowhere_sync_cert_copy || true
                     if [ "$pre_hash" != "$post_hash" ]; then
@@ -15113,8 +15066,7 @@ write_service_unit() {
         [ -n "$svc_extra" ] && printf '%s\n' "$svc_extra"
         printf '\n[Install]\nWantedBy=multi-user.target\n'
     } > "$tmp" || { rm -f "$tmp"; return 1; }
-    chmod 644 "$tmp"
-    mv -f "$tmp" "$file"
+    chmod 644 "$tmp" && mv -fT -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
 }
 
 # ask_free_port DEFAULT [TAKEN_FN] [CONFLICT_FN] RESULT_VAR：问一个空闲端口；EOF 返回 1（M15）

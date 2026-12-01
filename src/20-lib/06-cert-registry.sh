@@ -14,9 +14,10 @@ cert_reg_acquire_port80() {
     local owner="${1:-adam}" wait_s="${2:-30}" lock_parent mlock waited=0 holder=""
     _CERT_REG_PAUSED_SVCS=()
     lock_parent="$(dirname "$CERT_REG_LOCK")"
+    if [ ! -w "$lock_parent" ] && [ ! -w "$CERT_REG_LOCK" ]; then return 1; fi
     if [ -w "$lock_parent" ] || [ -w "$CERT_REG_LOCK" ]; then
         if command -v flock >/dev/null 2>&1; then
-            { exec 8> "$CERT_REG_LOCK"; } 2>/dev/null || true
+            { exec 8> "$CERT_REG_LOCK"; } 2>/dev/null || return 1
             if ! _flock_acquire "$wait_s" 8; then
                 { exec 8>&-; } 2>/dev/null || true
                 warn "$(L '80 端口 ACME 租约正被其他证书任务占用，请稍后重试')"
@@ -117,19 +118,66 @@ cert_reg_sync_copy() {
     if [ -f "$dst_crt" ] && [ -f "$dst_key" ] && cmp -s "$src_crt" "$dst_crt" && cmp -s "$src_key" "$dst_key"; then
         return 0
     fi
-    tc="$(umask 077; mktemp "${dst_dir}/.fullchain.XXXXXX")" || return 1
-    tk="$(umask 077; mktemp "${dst_dir}/.privkey.XXXXXX")" || { rm -f "$tc"; return 1; }
-    if ! cp -f "$src_crt" "$tc" || ! cp -f "$src_key" "$tk" \
-        || ! chown "root:${grp}" "$tc" "$tk" 2>/dev/null \
-        || ! chmod 640 "$tc" "$tk" \
-        || ! mv -f "$tc" "$dst_crt" \
-        || ! mv -f "$tk" "$dst_key"; then
-        rm -f "$tc" "$tk"
-        warn "$(L '证书副本同步失败，保持原运行副本不变')"
+    local pair
+    pair="$(mktemp -d "${dst_dir}/.pair.XXXXXX")" || return 1
+    tc="$pair/fullchain.pem"; tk="$pair/privkey.pem"
+    if ! cp -f -- "$src_crt" "$tc" || ! cp -f -- "$src_key" "$tk" ||
+        ! cert_key_matches "$tc" "$tk" ||
+        ! chown "root:${grp}" "$tc" "$tk" || ! chmod 640 "$tc" "$tk"; then
+        rm -rf -- "$pair"
         return 1
     fi
-    return 0
+    if [ -e "$dst_crt" ] || [ -L "$dst_crt" ]; then
+        cp -a -- "$dst_crt" "$pair/previous" || { rm -rf -- "$pair"; return 1; }
+    fi
+    if ! mv -fT -- "$tc" "$dst_crt"; then
+        rm -rf -- "$pair"
+        return 1
+    fi
+    if ! mv -fT -- "$tk" "$dst_key"; then
+        if [ -e "$pair/previous" ] || [ -L "$pair/previous" ]; then
+            mv -fT -- "$pair/previous" "$dst_crt" || {
+                warn "Failed to restore certificate. Recovery files: $pair" >&2
+                return 1
+            }
+        else
+            rm -f -- "$dst_crt" || return 1
+        fi
+        rm -rf -- "$pair"
+        return 1
+    fi
+    rm -rf -- "$pair"
 }
+
+# Nowhere readers switch generations through one rename. The previous generation remains
+# available for rollback and for any process that already opened a certificate.
+nowhere_publish_cert_pair() (
+    local crt="$1" key="$2" dest="$3" group="$4" generation="" link_dir="" previous=""
+    local -i published=0
+    install -d -m 750 "$dest" && chown "root:$group" "$dest" || return 1
+    if command -v flock >/dev/null 2>&1; then
+        exec 7> "$dest/.pair.lock" || return 1
+        _flock_acquire 30 7 || return 1
+    fi
+    previous="$(readlink -- "$dest/active" || true)"
+    if [ -n "$previous" ] &&
+        cmp -s "$crt" "$dest/active/fullchain.pem" && cmp -s "$key" "$dest/active/privkey.pem"; then
+        cert_key_matches "$crt" "$key"
+        return $?
+    fi
+    trap 'if [ "$published" = 0 ] && [ -n "$generation" ]; then rm -rf -- "$generation"; fi
+          if [ -n "$link_dir" ]; then rm -rf -- "$link_dir"; fi' EXIT
+    generation="$(mktemp -d "$dest/.pair.XXXXXX")" || return 1
+    cp -- "$crt" "$generation/fullchain.pem" && cp -- "$key" "$generation/privkey.pem" || return 1
+    cert_key_matches "$generation/fullchain.pem" "$generation/privkey.pem" || return 1
+    chown "root:$group" "$generation" "$generation/fullchain.pem" "$generation/privkey.pem" || return 1
+    chmod 750 "$generation" && chmod 640 "$generation/fullchain.pem" "$generation/privkey.pem" || return 1
+    link_dir="$(mktemp -d "$dest/.link.XXXXXX")" || return 1
+    ln -s "${generation##*/}" "$link_dir/active" || return 1
+    mv -fT -- "$link_dir/active" "$dest/active" || return 1
+    published=1
+    find "$dest" -mindepth 1 -maxdepth 1 -type d -name '.pair.*' -mtime +7 ! -name "${generation##*/}" ! -name "$previous" -exec rm -rf -- {} + || true
+)
 
 # cert_reg_install_hook SERVICE_ID DOMAIN SRC_CRT SRC_KEY DST_CRT DST_KEY UNIT [GROUP]
 # 安装 $RENEWED_LINEAGE 作用域的原子 deploy hook（支持多域名互不干扰、失败不破坏目标）
@@ -140,47 +188,37 @@ cert_reg_install_hook() {
     install -d -m 755 "$CERT_REG_HOOK_DIR" || return 1
     hook_path="${CERT_REG_HOOK_DIR}/adam-sync-${sid}.sh"
     tmp_h="$(umask 077; mktemp "${CERT_REG_HOOK_DIR}/.adam-sync-${sid}.XXXXXX")" || return 1
-    cat > "$tmp_h" << HOOKEOF
-#!/usr/bin/env bash
-set -euo pipefail
-# Managed by Adam Unified Cert Registry (service=${sid}, domain=${domain})
-TARGET_DOM="${domain}"
-SRC_CRT="${src_crt}"
-SRC_KEY="${src_key}"
-DST_CRT="${dst_crt}"
-DST_KEY="${dst_key}"
-UNIT="${unit}"
-GRP="${grp}"
-
-if [ -n "\${RENEWED_LINEAGE:-}" ] && [ "\${RENEWED_LINEAGE%/}" != "/etc/letsencrypt/live/\${TARGET_DOM}" ]; then
+    (
+        printf '%s\n' '#!/bin/bash' 'set -euo pipefail'
+        printf 'TARGET_DOM=%q\nSRC_CRT=%q\nSRC_KEY=%q\nDST_CRT=%q\nDST_KEY=%q\nUNIT=%q\nGRP=%q\n' \
+            "$domain" "$src_crt" "$src_key" "$dst_crt" "$dst_key" "$unit" "$grp"
+        printf 'NOWHERE_STATE=%q\nNOWHERE_ROLE=%q\n' "$CONFIG_FILE" "$ROLE_FILE"
+        declare -f cert_key_matches cert_reg_sync_copy nowhere_publish_cert_pair _flock_acquire
+        cat << 'HOOKEOF'
+L() { printf '%s' "$1"; }
+warn() { printf '%s\n' "$*" >&2; }
+if [ -n "${RENEWED_LINEAGE:-}" ] && [ "${RENEWED_LINEAGE%/}" != "/etc/letsencrypt/live/${TARGET_DOM}" ]; then
     exit 0
 fi
-[ -f "\$SRC_CRT" ] && [ -f "\$SRC_KEY" ] || exit 1
-_p1="\$(openssl x509 -in "\$SRC_CRT" -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform PEM 2>/dev/null || true)"
-_p2="\$(openssl pkey -in "\$SRC_KEY" -pubout -outform PEM 2>/dev/null || true)"
-if [ -z "\$_p1" ] || [ "\$_p1" != "\$_p2" ]; then
-    echo "adam cert-hook (\${UNIT}): cert/key mismatch, aborting" >&2
-    exit 1
+if [ "$UNIT" = nowhere ] && [ "${DST_CRT%/*}" = "${DST_KEY%/*}" ] && [[ "$DST_CRT" == */active/fullchain.pem ]]; then
+    [ -f "$NOWHERE_ROLE" ] && [ "$(cat "$NOWHERE_ROLE")" = portal ] || exit 0
+    [ -f "$NOWHERE_STATE" ] && [ ! -L "$NOWHERE_STATE" ] || exit 0
+    grep -Fxq 'TLS_MODE_VALUE="2"' "$NOWHERE_STATE" || exit 0
+    grep -Fxq "DOMAIN_VALUE=\"$TARGET_DOM\"" "$NOWHERE_STATE" || exit 0
+    grep -Fxq "CRT_VALUE=\"$SRC_CRT\"" "$NOWHERE_STATE" || exit 0
+    if ! getent group "$GRP" >/dev/null 2>&1; then GRP=root; fi
+    nowhere_publish_cert_pair "$SRC_CRT" "$SRC_KEY" "${DST_CRT%/active/fullchain.pem}" "$GRP"
+else
+    cert_reg_sync_copy "$SRC_CRT" "$SRC_KEY" "$DST_CRT" "$DST_KEY" "$GRP"
 fi
-_dir="\$(dirname "\$DST_CRT")"
-if [ "\$GRP" != "root" ] && ! getent group "\$GRP" >/dev/null 2>&1; then _grp="root"; else _grp="\$GRP"; fi
-install -d -m 750 "\$_dir"
-_tc="\$(umask 077; mktemp "\${_dir}/.fullchain.XXXXXX")"
-_tk="\$(umask 077; mktemp "\${_dir}/.privkey.XXXXXX")"
-cp -f "\$SRC_CRT" "\$_tc" && cp -f "\$SRC_KEY" "\$_tk"
-chown "root:\${_grp}" "\$_tc" "\$_tk" 2>/dev/null || true
-chmod 640 "\$_tc" "\$_tk"
-mv -f "\$_tc" "\$DST_CRT"
-mv -f "\$_tk" "\$DST_KEY"
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
-    systemctl restart "\$UNIT" 2>/dev/null || true
+    systemctl restart "$UNIT"
 elif command -v rc-service >/dev/null 2>&1; then
-    rc-service "\$UNIT" restart 2>/dev/null || true
+    rc-service "$UNIT" restart
 fi
 HOOKEOF
-    chmod 700 "$tmp_h"
-    mv -f "$tmp_h" "$hook_path"
-    return 0
+    ) > "$tmp_h" && chmod 700 "$tmp_h" && mv -fT -- "$tmp_h" "$hook_path" || { rm -f -- "$tmp_h"; return 1; }
+
 }
 
 # cert_reg_issue OWNER METHOD DOMAIN EMAIL [DST_CRT] [DST_KEY] [UNIT] [GROUP]
@@ -335,8 +373,12 @@ cert_reg_cli() {
                 return 1
             fi
             ;;
+        sync-nowhere)
+            maint_lock_manual && nowhere_sync_cert_copy
+            ;;
         sync)
-            nowhere_sync_cert_copy || true
+            maint_lock_manual || return 1
+            nowhere_sync_cert_copy || return 1
             if [ -x "$XRAY_BIN" ]; then xray_sync_certs || true; fi
             success "$(L '已完成受管证书同步检查')"
             ;;

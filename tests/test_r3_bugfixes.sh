@@ -62,6 +62,7 @@ mkdir -p "$TMP/r03/etc_adam" "$TMP/r03/bdir"
 printf 'MAINT_WATCHDOG="1"\n' > "$TMP/r03/etc_adam/maintain.env"
 if bash -c '
     set -euo pipefail; source "'"$TMP/lib.sh"'"
+    MAINT_LOCK="'"$TMP/r03/maint.lock"'"
     # Override /root and /etc/adam inside do_backup via temp wrapper
     eval "$(declare -f do_backup | sed -e "s#/root#'"$TMP/r03/bdir"'#g" -e "s#/etc/adam #'"$TMP/r03/etc_adam"' #g")"
     do_backup >/dev/null 2>&1
@@ -204,6 +205,7 @@ User=adam-caddy
 Group=adam-caddy
 ExecStart=/usr/local/bin/caddy run
 EOF
+    _systemd_available() { return 0; }
     caddy_rebuild_all() { return 0; }
     caddy_enabled_count() { echo 1; }
     caddy_validate_config() { return 0; }
@@ -301,6 +303,7 @@ if bash -c '
             disable) DISABLED="${!#}" ;;
         esac
     }
+    _systemd_available() { return 0; }
     snell_start_extras() { return 0; }
     snell_sync_extras_after_restore >/dev/null 2>&1
     [ -f "'"$TMP/r13/plain_seen"'" ] && [ "$DISABLED" = "snell-port@20001.service" ]
@@ -386,7 +389,7 @@ if bash -c '
 if bash -c '
     set -eo pipefail; source "'"$TMP/lib.sh"'"
     NET="udp"; PORT_MODE="single"; PORT="4433"; PORT_UDP="4433"; PORT_TCP=""; UDP_FAMILY=""; TCP_FAMILY=""
-    VECTOR_CARRIER="tcp"; SHARED_KEY="0123456789abcdef0123456789abcdef"; TLS_MODE="0"; MORPH="1"
+    VECTOR_CARRIER="tcp"; SHARED_KEY="0123456789abcdef0123456789abcdef"; TLS_MODE="2"; MORPH="1"
     PUBLIC_HOST="203.0.113.10"
     u="$(build_probe_vector_url)"
     [[ "$u" == *"/udp:4433"* ]]
@@ -408,7 +411,13 @@ if bash -c '
     BIN_NAME="nowhere-linux-amd64.tar.gz"
     github_asset_sha256() { return 1; }
     secure_curl() {
-        printf "0000000000000000000000000000000000000000000000000000000000000000  nowhere-linux-amd64.tar.gz.sig\n%s  nowhere-linux-amd64.tar.gz\n" "'"$REAL_SHA"'"
+        local output=""
+        while [ "$#" -gt 0 ]; do
+            case "$1" in -o) output="$2"; shift ;; esac
+            shift
+        done
+        [ -n "$output" ] || return 1
+        printf "0000000000000000000000000000000000000000000000000000000000000000  nowhere-linux-amd64.tar.gz.sig\n%s  nowhere-linux-amd64.tar.gz\n" "'"$REAL_SHA"'" > "$output"
     }
     verify_release_checksum "v3.4.0" "'"$TMP/r18/wd"'" >/dev/null 2>&1
     # _doctor_json with non-English ufw status falls back cleanly via LC_ALL=C

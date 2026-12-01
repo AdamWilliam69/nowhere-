@@ -1,9 +1,9 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS Manager (v8.8)
+# Adam VPS Manager (v8.9)
 
 [![CI — Build, Lint & Test](https://github.com/AdamWilliam69/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/AdamWilliam69/nowhere-/actions/workflows/ci.yml)
-[![Release v8.8](https://img.shields.io/badge/release-v8.8-blue)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.8)
+[![Release v8.9](https://img.shields.io/badge/release-v8.9-blue)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9)
 
 An all-in-one interactive & declarative VPS management suite for Linux. From a single menu, direct CLI subcommands, headless `adam apply` profiles, or the static single-binary Go core (`adam-core`), it installs, hardens, and maintains **Nowhere v3.5.0 (NW3)**, **Snell v6**, **Xray (SS2022 / VLESS REALITY / XHTTP / dokodemo-door)**, **Realm**, and **Domain Reverse Proxy (Caddy / Cloudflare Tunnel)** — together with unified certificate/port/service registries, UFW / `firewalld`, Fail2ban, system & network tuning, encrypted backup/restore, alert notifications, multi-client config export, and two-stage self-healing maintenance.
 
@@ -13,19 +13,20 @@ The interactive UI and CLI support both **Simplified Chinese** and **English** (
 
 ## Quick Start & Upgrade
 
-### Option 1 — Combined Bash Manager (`nowhere-install.sh`, v8.8)
+### Option 1 — Combined Bash Manager (`nowhere-install.sh`, v8.9)
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh)
+curl -fsSL https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh -o nowhere-install.sh
+bash nowhere-install.sh
 ```
 
-> Use the `bash <(...)` form above, not `curl ... | bash`. With a pipe, the script's own text is fed in as keyboard input and the interactive wizards break.
+> Run the installer from the downloaded file. This preserves the script used by the wizard when Adam installs its shortcuts.
 
-Or download and SHA-256-verify directly from [Release v8.8 (`nowhereV8.8`)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.8):
+Or download and SHA-256-verify directly from [Release v8.9 (`nowhereV8.9`)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9):
 
 ```bash
-curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.8/nowhere-install.sh -o nowhere-install.sh
-curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.8/nowhere-install.sh.sha256 -o nowhere-install.sh.sha256
+curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh -o nowhere-install.sh
+curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh.sha256 -o nowhere-install.sh.sha256
 sha256sum -c nowhere-install.sh.sha256 && bash nowhere-install.sh
 ```
 
@@ -35,17 +36,17 @@ On first run (or after installing any component), the script installs itself as 
 adam
 ```
 
-### Option 2 — Single-Binary Go Core (`adam-core 8.8-core`) via Thin Bootstrap
+### Option 2 — Single-Binary Go Core (`adam-core 8.9-core`) via Thin Bootstrap
 
 ```bash
-bash <(curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.8/adam-bootstrap.sh)
+bash <(curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.9/adam-bootstrap.sh)
 ```
 
-`adam-bootstrap.sh` downloads from a **pinned release tag** (default `nowhereV8.8`, configurable via `--tag <tag>` or `--version <ver>`, never `releases/latest` or `main`), verifies SHA-256 and native ELF headers, and installs **both** `/usr/local/bin/adam-core` and the companion Bash manager `/usr/local/bin/adam-nowhere-manager.sh` together with unified `/usr/local/bin/{adam,zt,pz,cxpz,cq}` entrypoints — so `adam` (or `adam menu`), shortcuts, `ports sync`, full `backup`, and all protocol wizards work right after install. Use `--legacy-bash` to install only the pinned Bash manager.
+`adam-bootstrap.sh` downloads from a **pinned release tag** (default `nowhereV8.9`, configurable via `--tag <tag>` or `--version <ver>`, never `releases/latest` or `main`), verifies SHA-256 and native ELF headers, and installs **both** `/usr/local/bin/adam-core` and the companion Bash manager `/usr/local/bin/adam-nowhere-manager.sh` together with unified `/usr/local/bin/{adam,zt,pz,cxpz,cq}` entrypoints — so `adam` (or `adam menu`), shortcuts, `ports sync`, full `backup`, and all protocol wizards work right after install. Use `--legacy-bash` to install only the pinned Bash manager.
 
 ### Upgrading an Existing Installation
 
-Run `adam` → **Menu 4 (`Script`)** or `adam update-script` to upgrade in place (enforces strict `.sha256` verification, refuses version downgrades, and rolls back on failure). All 9 release artifacts and `SHA256SUMS` are published at [Release v8.8 (`nowhereV8.8`)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.8).
+Run `adam` → **Menu 4 (`Script`)** or `adam update-script` to upgrade in place (enforces strict `.sha256` verification, refuses version downgrades, and rolls back on failure). All 9 release artifacts and `SHA256SUMS` are published at [Release v8.9 (`nowhereV8.9`)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9).
 
 For unattended automation / provisioning, use `--yes` / `-y`, `--non-interactive`, `ADAM_ASSUME_YES=1`, or declarative `adam apply <profile.env|--env> [--dry-run]`.
 
@@ -64,6 +65,12 @@ For unattended automation / provisioning, use `--yes` / `-y`, `--non-interactive
 The XanMod kernel is `x86_64` only and cannot be used in container-based virtualization such as LXC or OpenVZ.
 
 ---
+
+## What's New in v8.9
+
+- Nowhere's Portal wizard shows prompts while holding its maintenance lock and hides authenticated Vector SOCKS input. TLS=1 and TLS=2 connection reports include concrete Anywhere share and import links, plus enabled Vector and Egress links when their trust settings are available.
+- Portal apply on systemd uses the same deployment path from Bash and adam-core. It validates the public address and TLS certificate, retains the existing shared key unless explicitly replaced, and reports activation failures. Install the Nowhere binary before applying. Use `adam install-egress` for a local Egress service.
+- Binary installs and updates require an upstream SHA-256 digest. Nowhere stages service changes, switches certificate generations as a pair, and restores the previous deployment when activation fails.
 
 ## What's New in v8.8
 
@@ -149,13 +156,13 @@ This repository maintains modular Bash sources under `src/` (assembled into `now
 ├── nowhere-install.sh             # Built single-file release (generated by scripts/build.sh — do not edit directly)
 ├── nowhere-install.sh.sha256      # Official SHA-256 checksum for script self-update verification
 ├── adam-bootstrap.sh              # Thin bootstrap installer for static adam-core binaries (with Bash fallback)
-├── core/                          # Pure Go 1.24 single-binary core (adam-core 8.8-core, CGO_ENABLED=0)
+├── core/                          # Pure Go 1.24 single-binary core (adam-core 8.9-core, CGO_ENABLED=0)
 │   ├── cmd/adam/                  # CLI entrypoint & end-to-end tests
 │   └── internal/                  # apply, backup, cert, config, doctor, i18n, ports, service packages
 ├── docs/
 │   └── adr-single-binary-core.md  # ADR-001: Go vs Rust single-binary core architecture decision
 ├── src/
-│   ├── 00-header.sh               # Version metadata (v8.8 / Nowhere v3.5.0), globals, logging, language loader
+│   ├── 00-header.sh               # Version metadata (v8.9 / Nowhere v3.5.0), globals, logging, language loader
 │   ├── 10-i18n/en.tsv             # Bilingual zh->en dictionary (auto-validated at build time)
 │   ├── 20-lib/                    # Core utils, CSPRNG/sec, FW, F2B, maintain, cert/service/port registries, apply
 │   ├── 30-modules/                # Nowhere (v3.5.0), Snell, Xray, Tuning, Realm, Xray-Fwd, Caddy/CF-Tunnel
@@ -163,7 +170,7 @@ This repository maintains modular Bash sources under `src/` (assembled into `now
 ├── scripts/
 │   ├── build.sh                   # Assemble src/ -> nowhere-install.sh + .sha256 (--check for CI)
 │   └── lint.sh                    # Build sync + bash -n + security invariants + zero-warning ShellCheck
-├── tests/                         # 9 automated Bash suites (regressions, security, E2E, v8.7, v8.8, Nowhere v3.5.0)
+├── tests/                         # 10 automated Bash suites (regressions, security, E2E, v8.7, v8.8, Nowhere v3.5.0)
 └── .github/workflows/             # CI gate (ci.yml) & automated release asset uploader (release.yml)
 ```
 
@@ -182,8 +189,8 @@ for t in tests/test_*.sh; do bash "$t"; done            # run all 9 automated Ba
 
 | Path | Contents |
 | --- | --- |
-| `/usr/local/bin/adam-nowhere-manager.sh` | Combined Bash management script (`SCRIPT_VERSION="8.8"`) |
-| `/usr/local/bin/adam-core` | Static single-binary Go core (`adam-core 8.8-core`, when installed via `adam-bootstrap.sh`) |
+| `/usr/local/bin/adam-nowhere-manager.sh` | Combined Bash management script (`SCRIPT_VERSION="8.9"`) |
+| `/usr/local/bin/adam-core` | Static single-binary Go core (`adam-core 8.9-core`, when installed via `adam-bootstrap.sh`) |
 | `/etc/nowhere/` | Nowhere configuration, keys, and certificates |
 | `/etc/snell/` | Snell main configuration; extra ports under `ports/` |
 | `/opt/adam-xray/`, `/etc/adam-xray/` | Isolated Xray binary, node configs, forwards, and certificates |

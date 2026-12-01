@@ -29,8 +29,9 @@ const (
 )
 
 var (
-	symSrcRe = regexp.MustCompile(`^etc/letsencrypt/live/[A-Za-z0-9._-]+/(fullchain|privkey|cert|chain)\.pem$`)
-	symDstRe = regexp.MustCompile(`^\.\./\.\./archive/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$`)
+	nowhereCertGeneration = regexp.MustCompile(`^\.pair\.[A-Za-z0-9]{6}$`)
+	symSrcRe              = regexp.MustCompile(`^etc/letsencrypt/live/[A-Za-z0-9._-]+/(fullchain|privkey|cert|chain)\.pem$`)
+	symDstRe              = regexp.MustCompile(`^\.\./\.\./archive/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$`)
 
 	allowedDirs = []*regexp.Regexp{
 		regexp.MustCompile(`^etc/nowhere(/certs)?$`),
@@ -183,6 +184,9 @@ func ValidateArchive(archivePath string) error {
 			dst := hdr.Linkname
 			if dst == "" || hasCtrl(dst) || strings.Contains(dst, "//") || strings.Contains(dst, "/./") || strings.HasPrefix(dst, "/") {
 				return fmt.Errorf("unsafe symlink target: %s -> %s", raw, dst)
+			}
+			if norm == "etc/nowhere/certs/active" && nowhereCertGeneration.MatchString(dst) {
+				continue
 			}
 			if !symSrcRe.MatchString(norm) {
 				return fmt.Errorf("disallowed symlink source path: %s", raw)

@@ -69,6 +69,7 @@ if bash -c '
     # Scoped deploy hook ignores unrelated domain and syncs matching domain
     cert_reg_install_hook "nowhere" "app.example.com" "$T/src/c2.pem" "$T/src/k2.pem" "$T/dst/fullchain.pem" "$T/dst/privkey.pem" "nowhere" "root"
     [ -x "$T/hooks/adam-sync-nowhere.sh" ]
+    export -f chown
     RENEWED_LINEAGE="/etc/letsencrypt/live/other.example.com" bash "$T/hooks/adam-sync-nowhere.sh"
     cmp -s "$T/src/c1.pem" "$T/dst/fullchain.pem"
     RENEWED_LINEAGE="/etc/letsencrypt/live/app.example.com" bash "$T/hooks/adam-sync-nowhere.sh"
@@ -232,12 +233,20 @@ if bash -c '
     SVC_SYSTEMD_DIR="$T/systemd"; SVC_INIT_OVERRIDE="systemd"
     CERT_REG_HOOK_DIR="$T/hooks"; RESERVED_PORTS_FILE="$T/sysctl.d/99-adam-reserved-ports.conf"
     PORT_REG_FW_BACKEND="firewalld"
+    MAINT_LOCK="$T/maint.lock"
+    _systemd_available() { return 0; }
+    nowhere_binary_version() { echo v3.5.0; }
+    nowhere_configure_renewal() { return 0; }
+    setup_nowhere_user() { NOWHERE_USER=root; }
+    tcp_listening() { return 0; }
+    sleep() { :; }
     firewall-cmd() { printf "firewall-cmd %s\n" "$*" >> "$T/fwd.log"; return 0; }
     systemctl() { return 0; }
     chown() { return 0; }
     detect_ssh_ports() { printf "22"; }
     tcp_port_conflict() { return 1; }
-    udp_listening() { return 1; }
+    udp_listening() { return 0; }
+    check_port_occupied_by_other() { :; }
     reserved_ports_writable() { return 1; }
     maint_install_timers() { return 0; }
 
@@ -287,7 +296,7 @@ EOF
     grep -q -- "--add-port=34567/tcp" "$T/fwd.log"
 
     # 5) Live apply tls=2 with manual cert sync + zh switch back
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$T/src/k.pem" -out "$T/src/c.pem" -days 60 -subj "/CN=apply.example.com" >/dev/null 2>&1
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$T/src/k.pem" -out "$T/src/c.pem" -days 60 -subj "/CN=apply.example.com" -addext "subjectAltName=DNS:apply.example.com" >/dev/null 2>&1
     cat > "$T/tls2.env" << EOF
 APPLY_LANG="zh"
 APPLY_NOWHERE_ENABLE="1"
@@ -305,13 +314,13 @@ EOF
     do_apply "$T/tls2.env" >/dev/null 2>&1
     [ "$(cat "$LANG_FILE")" = "zh" ]
     grep -q "^TLS_MODE_VALUE=\"2\"$" "$CONFIG_FILE"
-    cmp -s "$T/src/c.pem" "$CONFIG_DIR/certs/fullchain.pem"
+    cmp -s "$T/src/c.pem" "$CONFIG_DIR/certs/active/fullchain.pem"
     cert_reg_list_all | grep -q "^nowhere|apply.example.com|manual|.*|ok$"
     cert_reg_check_expiry 14
 
     # 6) Non-root CLI check for --version and caps in en & zh
     ver_out="$(bash "'"$SCRIPT"'" --version)"
-    [ "$ver_out" = "nowhere-install.sh 8.8" ]
+    [ "$ver_out" = "nowhere-install.sh 8.9" ]
     caps_en="$(bash "'"$SCRIPT"'" --lang en caps)"
     grep -q "^distro=" <<< "$caps_en"
     grep -q "^init=" <<< "$caps_en"
@@ -366,6 +375,8 @@ EOF
     # Mock ACME & system helpers for migrate-tls2
     systemctl() { return 0; }
     apt_install() { return 0; }
+    nowhere_configure_renewal() { return 0; }
+    setup_nowhere_user() { NOWHERE_USER=root; }
     install_dependencies() { return 0; }
     command() { if [ "${1:-}" = "-v" ] && [ "${2:-}" = "certbot" ]; then return 0; fi; builtin command "$@"; }
     maint_lock_manual() { return 0; }
@@ -374,13 +385,7 @@ EOF
         KEY_PEM="$T/le/live/mig.example.com/privkey.pem"
         return 0
     }
-    sync_portal_cert_copy() {
-        CRT_RUNTIME="$CONFIG_DIR/certs/fullchain.pem"
-        KEY_PEM_RUNTIME="$CONFIG_DIR/certs/privkey.pem"
-        cert_reg_sync_copy "$CRT" "$KEY_PEM" "$CRT_RUNTIME" "$KEY_PEM_RUNTIME" "root"
-    }
     chown() { return 0; }
-    write_service_unit() { printf "[Unit]\nDescription=tls2\nExecStart=%s\n" "$NOWHERE_PORTAL" > "$SERVICE_FILE"; }
     write_config_summary() { :; }
     restart_nowhere_with_fallback() { return 0; }
     fw_allow_for_service() { return 0; }
@@ -397,7 +402,7 @@ EOF
     do_migrate_tls2 < <(printf "1\nmig.example.com\nops@example.com\ny\n") >/dev/null 2>&1
     grep -q "^TLS_MODE_VALUE=\"2\"$" "$CONFIG_FILE"
     grep -q "^DOMAIN_VALUE=\"mig.example.com\"$" "$CONFIG_FILE"
-    cmp -s "$T/le/archive/mig.example.com/fullchain1.pem" "$CONFIG_DIR/certs/fullchain.pem"
+    cmp -s "$T/le/archive/mig.example.com/fullchain1.pem" "$CONFIG_DIR/certs/active/fullchain.pem"
     [ ! -f "$TLS_PIN_FILE" ]
 
     # 3) Encrypted backup + restore validation E2E (good archive passes, tampered archive rejected)

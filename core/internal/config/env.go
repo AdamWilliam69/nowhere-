@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,7 +16,7 @@ var (
 	EnvKeyRe    = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
 	DomainRe    = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 	HexKey32Re  = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	SafeHostRe  = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:]+\]|[0-9A-Fa-f:]+)$`)
+	SafeHostRe  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
 	EmailRe     = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$`)
 	MaxEnvBytes = 1024 * 1024
 )
@@ -269,6 +270,23 @@ func IsValidKey(k string) bool {
 func IsSafeHost(h string) bool {
 	if h == "" || strings.HasPrefix(h, "-") || len(h) > 253 {
 		return false
+	}
+	if strings.ContainsAny(h, "[]:") {
+		inner, bracketed := strings.CutPrefix(h, "[")
+		if bracketed {
+			var closed bool
+			inner, closed = strings.CutSuffix(inner, "]")
+			if !closed {
+				return false
+			}
+		}
+		addr, err := netip.ParseAddr(inner)
+		return err == nil && addr.Is6() && addr.Zone() == ""
+	}
+	labels := strings.Split(h, ".")
+	if len(labels) == 4 && strings.Trim(h, "0123456789.") == "" {
+		addr, err := netip.ParseAddr(h)
+		return err == nil && addr.Is4()
 	}
 	return SafeHostRe.MatchString(h)
 }

@@ -516,8 +516,7 @@ write_service_unit() {
         [ -n "$svc_extra" ] && printf '%s\n' "$svc_extra"
         printf '\n[Install]\nWantedBy=multi-user.target\n'
     } > "$tmp" || { rm -f "$tmp"; return 1; }
-    chmod 644 "$tmp"
-    mv -f "$tmp" "$file"
+    chmod 644 "$tmp" && mv -fT -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
 }
 
 # ask_free_port DEFAULT [TAKEN_FN] [CONFLICT_FN] RESULT_VAR：问一个空闲端口；EOF 返回 1（M15）

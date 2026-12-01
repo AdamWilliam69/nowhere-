@@ -16,7 +16,7 @@ _apply_parse_profile() {
         esac
         case "$key" in
             APPLY_LANG|APPLY_NOWHERE_ENABLE|APPLY_NOWHERE_ROLE|APPLY_NOWHERE_TLS_MODE|\
-            APPLY_NOWHERE_CERT_METHOD|APPLY_NOWHERE_DOMAIN|APPLY_NOWHERE_EMAIL|\
+            APPLY_NOWHERE_CERT_METHOD|APPLY_NOWHERE_DOMAIN|APPLY_NOWHERE_EMAIL|APPLY_NOWHERE_DNS_API|\
             APPLY_NOWHERE_PUBLIC_HOST|APPLY_NOWHERE_PORT|APPLY_NOWHERE_NET|\
             APPLY_NOWHERE_KEY|APPLY_NOWHERE_CRT|APPLY_NOWHERE_KEY_PEM|\
             APPLY_NOWHERE_MORPH|APPLY_NOWHERE_MORPH_GRADE|APPLY_NOWHERE_MORPH_CIPHER|\
@@ -52,7 +52,8 @@ _apply_validate_plan() {
         local port="${APPLY_NOWHERE_PORT:-443}" net="${APPLY_NOWHERE_NET:-mix}"
         local morph="${APPLY_NOWHERE_MORPH:-1}" mgrade="${APPLY_NOWHERE_MORPH_GRADE:-full}" mcipher="${APPLY_NOWHERE_MORPH_CIPHER:-chacha}"
         local dom="${APPLY_NOWHERE_DOMAIN:-}" pub="${APPLY_NOWHERE_PUBLIC_HOST:-}" key="${APPLY_NOWHERE_KEY:-}"
-        case "$role" in portal|egress) ;; *) warn "$(L '非法 APPLY_NOWHERE_ROLE:') ${role}"; return 1 ;; esac
+        [ "$role" = portal ] || { warn "Declarative Nowhere apply supports the portal role. Use adam install-egress for Egress."; return 1; }
+        case "${APPLY_NOWHERE_OUT_TYPE:-direct}" in direct|egress) ;; *) warn "APPLY_NOWHERE_OUT_TYPE must be direct or egress."; return 1 ;; esac
         case "$tls" in 1|2) ;; *) warn "$(L '非法 APPLY_NOWHERE_TLS_MODE:') ${tls}"; return 1 ;; esac
         case "$net" in mix|tcp|udp) ;; *) warn "$(L '非法 APPLY_NOWHERE_NET:') ${net}"; return 1 ;; esac
         case "$morph" in 0|1) ;; *) warn "$(L '非法 APPLY_NOWHERE_MORPH（仅支持 0/1）:') ${morph}"; return 1 ;; esac
@@ -67,15 +68,24 @@ _apply_validate_plan() {
             warn "$(L '非法 APPLY_NOWHERE_PUBLIC_HOST:') ${pub}"
             return 1
         fi
+        port=$((10#$port))
         if [ "$tls" = "2" ]; then
             [ -n "$dom" ] && is_valid_domain "$dom" || { warn "$(L 'tls=2 模式必须提供合法 APPLY_NOWHERE_DOMAIN')"; return 1; }
             case "${APPLY_NOWHERE_CERT_METHOD:-manual}" in
                 manual)
                     [ -f "${APPLY_NOWHERE_CRT:-}" ] && [ -f "${APPLY_NOWHERE_KEY_PEM:-}" ] || { warn "$(L 'manual 证书模式必须提供存在的 APPLY_NOWHERE_CRT 与 APPLY_NOWHERE_KEY_PEM')"; return 1; }
-                    cert_key_matches "$APPLY_NOWHERE_CRT" "$APPLY_NOWHERE_KEY_PEM" || { warn "$(L '提供的证书与私钥不匹配')"; return 1; }
+                    verify_issued_cert "$dom" "$APPLY_NOWHERE_CRT" "$APPLY_NOWHERE_KEY_PEM" >/dev/null || {
+                        warn "Manual TLS requires a matching, currently valid certificate for $dom."
+                        return 1
+                    }
                     ;;
                 letsencrypt-http|cloudflare-dns|letsencrypt-dns)
                     [[ "${APPLY_NOWHERE_EMAIL:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { warn "$(L 'ACME 模式必须提供合法 APPLY_NOWHERE_EMAIL')"; return 1; }
+                    if [ "${APPLY_NOWHERE_CERT_METHOD}" = letsencrypt-dns ] &&
+                        [[ ! "${APPLY_NOWHERE_DNS_API:-}" =~ ^dns_[a-zA-Z0-9_]+$ ]]; then
+                        warn "APPLY_NOWHERE_DNS_API is required for letsencrypt-dns (for example, dns_cf)."
+                        return 1
+                    fi
                     ;;
                 *)
                     warn "$(L '非法 APPLY_NOWHERE_CERT_METHOD:') ${APPLY_NOWHERE_CERT_METHOD}"
@@ -97,7 +107,7 @@ _apply_validate_plan() {
             warn "$(L 'APPLY_SNELL_PSK 长度须在 16-128 之间')"
             return 1
         fi
-        if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ] && [ "${APPLY_NOWHERE_PORT:-443}" = "$sp" ]; then
+        if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ] && [ "${APPLY_NOWHERE_NET:-mix}" != udp ] && [ "$port" = "$((10#$sp))" ]; then
             warn "$(L '配置档内部端口冲突：Snell 与 Nowhere 不能共用同一端口') (${sp})"
             return 1
         fi
@@ -124,6 +134,7 @@ do_apply() {
         [ -n "$profile" ] || { warn "$(L '请指定配置档文件或传入 --env')"; return 1; }
         _apply_parse_profile "$profile" || return 1
     fi
+    if [ "$dry_run" = 0 ] && [ "${APPLY_NOWHERE_ENABLE:-0}" = 1 ]; then maint_lock_manual || return 1; fi
     _apply_validate_plan || return 1
 
     step "$(L '声明式配置应用') (adam apply)"
@@ -139,6 +150,12 @@ do_apply() {
     [ -n "${APPLY_MAINT_WATCHDOG:-}" ] && info "  watchdog   = ${APPLY_MAINT_WATCHDOG}"
     [ "${APPLY_FIREWALL_SYNC:-0}" = "1" ] && info "  firewall   = sync ($(port_reg_backend))"
 
+    if [ "${APPLY_NOWHERE_ENABLE:-0}" = 1 ]; then
+        DOMAIN="${APPLY_NOWHERE_DOMAIN:-}"
+        PUBLIC_HOST="${APPLY_NOWHERE_PUBLIC_HOST:-}"
+        resolve_nowhere_public_host || return 1
+    fi
+
     if [ "$dry_run" = "1" ]; then
         success "$(L '预演校验通过（--dry-run 未做任何修改）')"
         return 0
@@ -151,15 +168,27 @@ do_apply() {
 
     # 2) Nowhere 声明式配置落盘与证书同步
     if [ "${APPLY_NOWHERE_ENABLE:-0}" = "1" ]; then
-        DOMAIN="${APPLY_NOWHERE_DOMAIN:-}"
-        PUBLIC_HOST="${APPLY_NOWHERE_PUBLIC_HOST:-${DOMAIN:-$(detect_public_host 2>/dev/null || echo 127.0.0.1)}}"
+        _systemd_available && [ -x "$BIN_PATH" ] || { warn "Nowhere apply requires systemd and an installed Nowhere binary."; return 1; }
         LISTEN_HOST=""
         PORT_MODE="same"
         PORT="${APPLY_NOWHERE_PORT:-443}"
+        PORT=$((10#$PORT))
         TCP_PORT="$PORT"
         UDP_PORT="$PORT"
         NET="${APPLY_NOWHERE_NET:-mix}"
-        SHARED_KEY="${APPLY_NOWHERE_KEY:-$(csprng_hex 16)}"
+        local SHARED_KEY_VALUE=""
+        if [ -e "$CONFIG_FILE" ] || [ -L "$CONFIG_FILE" ]; then
+            if [ -z "${APPLY_NOWHERE_KEY:-}" ]; then
+                SHARED_KEY_VALUE="$(nowhere_env_safe "$CONFIG_FILE" load && printf '%s' "$SHARED_KEY_VALUE")" || SHARED_KEY_VALUE=""
+                is_valid_key "$SHARED_KEY_VALUE" || {
+                    warn "Current Nowhere key could not be read. Supply APPLY_NOWHERE_KEY explicitly."
+                    return 1
+                }
+            fi
+        fi
+        SHARED_KEY="${APPLY_NOWHERE_KEY:-$SHARED_KEY_VALUE}"
+        if [ -z "$SHARED_KEY" ]; then SHARED_KEY="$(csprng_hex 16)" || return 1; fi
+        is_valid_key "$SHARED_KEY" || return 1
         TLS_MODE="${APPLY_NOWHERE_TLS_MODE:-1}"
         CERT_METHOD="${APPLY_NOWHERE_CERT_METHOD:-manual}"
         CRT=""
@@ -192,35 +221,20 @@ do_apply() {
         EGRESS_DIAL4="auto"
         EGRESS_DIAL6="auto"
 
-        install -d -m 750 "$CONFIG_DIR" "${CONFIG_DIR}/certs" || return 1
-        printf '%s\n' "${APPLY_NOWHERE_ROLE:-portal}" > "$ROLE_FILE"
-        chmod 640 "$ROLE_FILE"
-
+        nowhere_require_version "$(nowhere_binary_version "$BIN_PATH")" "$MORPH" "$MORPH_GRADE" "$MORPH_CIPHER" || return 1
+        local candidate="" target_tag=""
         if [ "$TLS_MODE" = "2" ]; then
-            CRT_RUNTIME="${CONFIG_DIR}/certs/fullchain.pem"
-            KEY_PEM_RUNTIME="${CONFIG_DIR}/certs/privkey.pem"
-            if [ "$CERT_METHOD" = "manual" ]; then
-                CRT="$APPLY_NOWHERE_CRT"
-                KEY_PEM="$APPLY_NOWHERE_KEY_PEM"
-                cert_reg_sync_copy "$CRT" "$KEY_PEM" "$CRT_RUNTIME" "$KEY_PEM_RUNTIME" "nowhere" || return 1
-            else
-                cert_reg_issue "nowhere" "$CERT_METHOD" "$DOMAIN" "$APPLY_NOWHERE_EMAIL" "$CRT_RUNTIME" "$KEY_PEM_RUNTIME" "nowhere" "nowhere" || return 1
-                if [ "$CERT_METHOD" = "letsencrypt-dns" ]; then
-                    CRT="$CRT_RUNTIME"; KEY_PEM="$KEY_PEM_RUNTIME"
-                else
-                    CRT="/etc/letsencrypt/live/${DOMAIN}/fullchain.pem"
-                    KEY_PEM="/etc/letsencrypt/live/${DOMAIN}/privkey.pem"
-                fi
-            fi
+            case "$CERT_METHOD" in
+                manual) CRT="$APPLY_NOWHERE_CRT"; KEY_PEM="$APPLY_NOWHERE_KEY_PEM" ;;
+                *)
+                    local EMAIL="$APPLY_NOWHERE_EMAIL" DNS_API="${APPLY_NOWHERE_DNS_API:-}"
+                    local ADAM_NON_INTERACTIVE=1 ADAM_ASSUME_YES=0 NOWHERE_HEADLESS=1
+                    nowhere_acme_source_paths
+                    obtain_portal_cert || return 1
+                    ;;
+            esac
         fi
-
-        NOWHERE_PORTAL="$(build_portal_url)"
-        write_portal_env || return 1
-        svc_install_unit "nowhere" "Adam Nowhere Portal" "${BIN_PATH} ${NOWHERE_PORTAL}" "root" "root" "$CONFIG_DIR" "net_bind" || return 1
-        if [ "$(svc_init_backend)" != "none" ] && [ -x "$BIN_PATH" ]; then
-            svc_control enable nowhere || true
-            svc_control restart nowhere || true
-        fi
+        NOWHERE_HEADLESS=1 nowhere_portal_transaction || return 1
         success "$(L 'Nowhere 声明式配置已应用')"
     fi
 

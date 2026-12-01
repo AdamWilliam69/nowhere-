@@ -2495,3 +2495,4 @@ v3.5.0，本机现有二进制为	v3.5.0, local binary is
 （当前 morph=0 未生效）	 (inactive while morph=0)
 ，cipher=	, cipher=
 ，grade=	, grade=
+无法取得官方 SHA256 校验值，已中止安装	Could not obtain an official SHA-256 digest. Installation aborted.

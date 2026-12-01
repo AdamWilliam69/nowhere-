@@ -1,9 +1,9 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS 一键管理脚本（v8.8）
+# Adam VPS 一键管理脚本（v8.9）
 
 [![CI — Build, Lint & Test](https://github.com/AdamWilliam69/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/AdamWilliam69/nowhere-/actions/workflows/ci.yml)
-[![Release v8.8](https://img.shields.io/badge/release-v8.8-blue)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.8)
+[![Release v8.9](https://img.shields.io/badge/release-v8.9-blue)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9)
 
 一个面向 Linux VPS 的一体化交互式与声明式管理套件：通过统一菜单、命令行子命令、无头声明式 `adam apply` 或静态单二进制 Go 核心（`adam-core`），安装、加固并维护 **Nowhere v3.5.0（NW3）**、**Snell v6**、**Xray（SS2022 / VLESS REALITY / XHTTP / dokodemo-door）**、**Realm 端口转发**、**域名反代（Caddy / Cloudflare Tunnel）**，并集成统一证书/端口/服务注册中心、UFW / `firewalld` 防火墙、Fail2ban、系统网络调优、加密备份恢复、告警推送、多客户端导出与两段式自愈维护。
 
@@ -13,19 +13,20 @@
 
 ## 快速开始与升级
 
-### 方式一：单文件 Bash 管理脚本（`nowhere-install.sh`，v8.8）
+### 方式一：单文件 Bash 管理脚本（`nowhere-install.sh`，v8.9）
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh)
+curl -fsSL https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh -o nowhere-install.sh
+bash nowhere-install.sh
 ```
 
-> 请使用上面的 `bash <(...)` 写法，不要用 `curl ... | bash`：后者会把脚本内容当作键盘输入，交互向导无法正常工作。
+> 请从下载的文件运行安装器，以便 Adam 安装快捷命令时保留当前向导所用的脚本。
 
-也可以直接从 [Release v8.8（`nowhereV8.8`）](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.8) 下载并校验 SHA-256 后运行：
+也可以直接从 [Release v8.9（`nowhereV8.9`）](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9) 下载并校验 SHA-256 后运行：
 
 ```bash
-curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.8/nowhere-install.sh -o nowhere-install.sh
-curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.8/nowhere-install.sh.sha256 -o nowhere-install.sh.sha256
+curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh -o nowhere-install.sh
+curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh.sha256 -o nowhere-install.sh.sha256
 sha256sum -c nowhere-install.sh.sha256 && bash nowhere-install.sh
 ```
 
@@ -37,17 +38,17 @@ adam
 
 即可打开主菜单。
 
-### 方式二：Go 单二进制核心（`adam-core 8.8-core`）轻量引导安装
+### 方式二：Go 单二进制核心（`adam-core 8.9-core`）轻量引导安装
 
 ```bash
-bash <(curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.8/adam-bootstrap.sh)
+bash <(curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.9/adam-bootstrap.sh)
 ```
 
-`adam-bootstrap.sh` 默认按**固定版本标签**下载（默认 `nowhereV8.8`，可通过 `--tag <tag>` 或 `--version <ver>` 指定，不再拉取 `releases/latest` 或 `main`），校验 SHA-256 及本机 ELF 架构头后**同时安装** `/usr/local/bin/adam-core` 与配套 Bash 管理脚本 `/usr/local/bin/adam-nowhere-manager.sh`，并创建统一入口 `/usr/local/bin/{adam,zt,pz,cxpz,cq}`——装完立即可用 `adam`（或 `adam menu`）、快捷命令、`ports sync`、完整 `backup` 及全部协议向导。使用 `--legacy-bash` 可仅安装同一固定标签的 Bash 管理脚本。
+`adam-bootstrap.sh` 默认按**固定版本标签**下载（默认 `nowhereV8.9`，可通过 `--tag <tag>` 或 `--version <ver>` 指定，不再拉取 `releases/latest` 或 `main`），校验 SHA-256 及本机 ELF 架构头后**同时安装** `/usr/local/bin/adam-core` 与配套 Bash 管理脚本 `/usr/local/bin/adam-nowhere-manager.sh`，并创建统一入口 `/usr/local/bin/{adam,zt,pz,cxpz,cq}`——装完立即可用 `adam`（或 `adam menu`）、快捷命令、`ports sync`、完整 `backup` 及全部协议向导。使用 `--legacy-bash` 可仅安装同一固定标签的 Bash 管理脚本。
 
 ### 已有安装升级方式
 
-运行 `adam` → **菜单 4（脚本更新）** 或执行 `adam update-script` 即可就地升级（默认开启严格 `.sha256` 校验、拒绝版本降级并在失败时自动回滚）。全部 9 份发布产物与 `SHA256SUMS` 均发布于 [Release v8.8（`nowhereV8.8`）](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.8)。
+运行 `adam` → **菜单 4（脚本更新）** 或执行 `adam update-script` 即可就地升级（默认开启严格 `.sha256` 校验、拒绝版本降级并在失败时自动回滚）。全部 9 份发布产物与 `SHA256SUMS` 均发布于 [Release v8.9（`nowhereV8.9`）](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9)。
 
 ---
 
@@ -64,6 +65,12 @@ bash <(curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/no
 XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化中使用。
 
 ---
+
+## v8.9 更新内容
+
+- Nowhere Portal 向导持有维护锁时仍显示提示，带认证的 Vector SOCKS 输入不会回显。TLS=1 和 TLS=2 的连接报告包含实际的 Anywhere 分享与导入链接，并在信任参数齐全时输出已启用的 Vector 和 Egress 链接。
+- systemd 上的 Bash 和 adam-core 共用 Portal 声明式部署流程。应用时校验公网地址与 TLS 证书，默认保留现有共享密钥，服务启动失败时返回错误。请先安装 Nowhere 二进制。本机 Egress 服务通过 `adam install-egress` 安装。
+- 二进制安装与升级要求上游 SHA-256 校验值。Nowhere 通过同一次切换发布证书与私钥，服务激活失败时恢复原配置。
 
 ## v8.8 更新内容
 
@@ -146,13 +153,13 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 ├── nowhere-install.sh             # 构建产物：单文件发行版（由 scripts/build.sh 生成，勿手工直接编辑）
 ├── nowhere-install.sh.sha256      # 构建产物：官方 SHA-256 校验文件
 ├── adam-bootstrap.sh              # 轻量引导脚本：下载校验静态 adam-core（自动回退 Bash 版）
-├── core/                          # 纯 Go 1.24 单二进制核心（adam-core 8.8-core，CGO_ENABLED=0）
+├── core/                          # 纯 Go 1.24 单二进制核心（adam-core 8.9-core，CGO_ENABLED=0）
 │   ├── cmd/adam/                  # CLI 入口与端到端测试
 │   └── internal/                  # apply、backup、cert、config、doctor、i18n、ports、service 内部包
 ├── docs/
 │   └── adr-single-binary-core.md  # ADR-001：单二进制核心 Go vs Rust 架构选型文档
 ├── src/
-│   ├── 00-header.sh               # 版本元数据（v8.8 / Nowhere v3.5.0）、全局变量、颜色日志、语言加载
+│   ├── 00-header.sh               # 版本元数据（v8.9 / Nowhere v3.5.0）、全局变量、颜色日志、语言加载
 │   ├── 10-i18n/en.tsv             # 中英双语词典（构建期自动查重与查漏）
 │   ├── 20-lib/                    # 核心基础、CSPRNG/安全、防火墙、Fail2ban、自动维护、证书/服务/端口注册表、apply
 │   ├── 30-modules/                # Nowhere（v3.5.0）、Snell、Xray、系统调优、Realm、Xray 转发、Caddy/CF Tunnel
@@ -160,7 +167,7 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 ├── scripts/
 │   ├── build.sh                   # 拼接 src/ -> nowhere-install.sh + .sha256（--check 供 CI 检测漂移）
 │   └── lint.sh                    # 构建同步 + bash -n + 安全不变量 + 零警告 ShellCheck
-├── tests/                         # 9 套自动化 Bash 测试（回归、安全、E2E、v8.7、v8.8、Nowhere v3.5.0）
+├── tests/                         # 10 套自动化 Bash 测试（回归、安全、E2E、v8.7、v8.8、Nowhere v3.5.0）
 └── .github/workflows/             # CI 门禁（ci.yml）与自动发布产物工作流（release.yml）
 ```
 
@@ -169,7 +176,7 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 ```bash
 ./scripts/build.sh                                      # 从 src/ 构建 nowhere-install.sh 与 .sha256
 ./scripts/lint.sh                                       # 校验构建同步、I18N、安全不变量与 0 警告 ShellCheck
-for t in tests/test_*.sh; do bash "$t"; done            # 运行全部 9 套自动化 Bash 测试
+for t in tests/test_*.sh; do bash "$t"; done            # 运行全部 10 套自动化 Bash 测试
 (cd core && go vet ./... && go test -race ./...)        # 静态检查并测试 Go 单二进制核心
 ```
 
@@ -179,8 +186,8 @@ for t in tests/test_*.sh; do bash "$t"; done            # 运行全部 9 套自�
 
 | 路径 | 内容 |
 | --- | --- |
-| `/usr/local/bin/adam-nowhere-manager.sh` | 单文件 Bash 管理脚本本体（`SCRIPT_VERSION="8.8"`） |
-| `/usr/local/bin/adam-core` | 静态 Go 单二进制核心（`adam-core 8.8-core`，经 `adam-bootstrap.sh` 安装时存在） |
+| `/usr/local/bin/adam-nowhere-manager.sh` | 单文件 Bash 管理脚本本体（`SCRIPT_VERSION="8.9"`） |
+| `/usr/local/bin/adam-core` | 静态 Go 单二进制核心（`adam-core 8.9-core`，经 `adam-bootstrap.sh` 安装时存在） |
 | `/etc/nowhere/` | Nowhere 配置、密钥、证书 |
 | `/etc/snell/` | Snell 主配置；附加端口配置在 `ports/` 下 |
 | `/opt/adam-xray/`、`/etc/adam-xray/` | 独立 Xray 二进制、节点配置、转发规则与证书 |
