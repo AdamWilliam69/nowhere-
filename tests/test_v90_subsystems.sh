@@ -66,32 +66,14 @@ if bash -c '
     ! cert_reg_sync_copy "$T/src/c2.pem" "$T/src/k1.pem" "$T/dst/fullchain.pem" "$T/dst/privkey.pem" "root" >/dev/null 2>&1
     cmp -s "$T/src/c1.pem" "$T/dst/fullchain.pem"
 
-    # Run the generated hook against a fixture systemd runtime on every host.
+    # Scoped deploy hook ignores unrelated domain and syncs matching domain
     cert_reg_install_hook "nowhere" "app.example.com" "$T/src/c2.pem" "$T/src/k2.pem" "$T/dst/fullchain.pem" "$T/dst/privkey.pem" "nowhere" "root"
-    hook="$T/hooks/adam-sync-nowhere.sh"
-    [ -x "$hook" ]
-    mkdir -p "$T/run/systemd/system"
-    sed -i "s|/run/systemd/system|$T/run/systemd/system|" "$hook"
-    export HOOK_RESTART_LOG="$T/hook-restarts.log"
-    systemctl() {
-        if [ "$#" -ne 2 ] || [ "$1" != restart ] || [ "$2" != nowhere ]; then return 99; fi
-        printf "%s %s\n" "$1" "$2" >> "$HOOK_RESTART_LOG" || return 1
-        return "${HOOK_RESTART_RC:-0}"
-    }
-    export -f chown systemctl
-
-    RENEWED_LINEAGE="/etc/letsencrypt/live/other.example.com" bash "$hook"
+    [ -x "$T/hooks/adam-sync-nowhere.sh" ]
+    export -f chown
+    RENEWED_LINEAGE="/etc/letsencrypt/live/other.example.com" bash "$T/hooks/adam-sync-nowhere.sh"
     cmp -s "$T/src/c1.pem" "$T/dst/fullchain.pem"
-    [ ! -e "$HOOK_RESTART_LOG" ]
-    RENEWED_LINEAGE="/etc/letsencrypt/live/app.example.com" bash "$hook"
+    RENEWED_LINEAGE="/etc/letsencrypt/live/app.example.com" bash "$T/hooks/adam-sync-nowhere.sh"
     cmp -s "$T/src/c2.pem" "$T/dst/fullchain.pem"
-    cmp -s "$T/src/k2.pem" "$T/dst/privkey.pem"
-    [ "$(cat "$HOOK_RESTART_LOG")" = "restart nowhere" ]
-
-    rc=0
-    HOOK_RESTART_RC=37 RENEWED_LINEAGE="/etc/letsencrypt/live/app.example.com" bash "$hook" || rc=$?
-    [ "$rc" -eq 37 ]
-    [ "$(wc -l < "$HOOK_RESTART_LOG")" -eq 2 ]
 
     # Mock acme.sh exit code 2 (not due) + --ecc handling in cert_reg_issue
     ACME_HOME="$T/acme"

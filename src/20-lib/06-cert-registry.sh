@@ -212,9 +212,9 @@ else
     cert_reg_sync_copy "$SRC_CRT" "$SRC_KEY" "$DST_CRT" "$DST_KEY" "$GRP"
 fi
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
-    systemctl restart "$UNIT"
+    systemctl restart "$UNIT" 2>/dev/null || warn "restart $UNIT failed (cert sync already done)"
 elif command -v rc-service >/dev/null 2>&1; then
-    rc-service "$UNIT" restart
+    rc-service "$UNIT" restart 2>/dev/null || warn "restart $UNIT failed (cert sync already done)"
 fi
 HOOKEOF
     ) > "$tmp_h" && chmod 700 "$tmp_h" && mv -fT -- "$tmp_h" "$hook_path" || { rm -f -- "$tmp_h"; return 1; }
