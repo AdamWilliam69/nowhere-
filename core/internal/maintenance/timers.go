@@ -2,6 +2,7 @@ package maintenance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,8 @@ const (
 	cronBegin     = "# BEGIN ADAM MAINTENANCE"
 	cronEnd       = "# END ADAM MAINTENANCE"
 )
+
+var ErrNoScheduler = errors.New("no maintenance scheduler is installed")
 
 type Timers struct {
 	Init       string
@@ -120,7 +123,7 @@ func (t Timers) installCron(watchdog bool) error {
 		const header = "SHELL=/bin/sh\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
 		return writeSchedule(cronFile, header+cronEntries(command, "root ", watchdog))
 	}
-	return fmt.Errorf("no maintenance scheduler is installed")
+	return ErrNoScheduler
 }
 
 func cronEntries(command, username string, watchdog bool) string {

@@ -218,7 +218,13 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		if len(rest) > 0 && rest[0] == "timers" {
 			return handleMaintenanceTimers(rest[1:], stdout, stderr, loc)
 		}
+		if len(rest) == 1 && (rest[0] == "notify-test" || rest[0] == "cert-check") {
+			return handleMaintenanceAlerts(rest[0], stdout, stderr)
+		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
+
+	case "watchdog", "repair":
+		return handleMaintenanceJob(action, stdout, stderr, loc)
 
 	case "maintain-log":
 		return handleMaintenanceLog(stdout, stderr, loc)

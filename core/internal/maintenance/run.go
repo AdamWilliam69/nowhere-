@@ -1,0 +1,224 @@
+package maintenance
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/lock"
+	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/service"
+)
+
+type Manager struct {
+	Output          io.Writer
+	Control         service.Controller
+	Timers          Timers
+	RepairComponent func(context.Context, Component) error
+}
+
+type maintenanceLease struct {
+	file *os.File
+}
+
+func (lease *maintenanceLease) take(ctx context.Context, wait time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	file, err := lock.Acquire(ctx, LockPath)
+	if err == nil {
+		lease.file = file
+	}
+	return err
+}
+
+func (lease *maintenanceLease) close() {
+	if lease.file != nil {
+		_ = lease.file.Close()
+		lease.file = nil
+	}
+}
+
+// The component's existing command owns its own maintenance lock while it runs.
+func (m Manager) repairComponent(ctx context.Context, lease *maintenanceLease, c Component) (repairErr, leaseErr error) {
+	if m.RepairComponent == nil {
+		return fmt.Errorf("%s has no repair command", c.Name), nil
+	}
+	lease.close()
+	repairErr = m.RepairComponent(ctx, c)
+	leaseErr = lease.take(ctx, 30*time.Second)
+	return
+}
+
+// Repair runs independent component repairs before reconciling shared host state.
+func (m Manager) Repair(ctx context.Context) error {
+	var lease maintenanceLease
+	if err := lease.take(ctx, 30*time.Second); err != nil {
+		return err
+	}
+	defer lease.close()
+	var result error
+	for _, c := range installedComponents(ctx) {
+		if strings.HasPrefix(c.Unit, "snell-port@") {
+			continue
+		}
+		fmt.Fprintf(m.Output, ">>> %s\n", c.Name)
+		repair, reacquire := m.repairComponent(ctx, &lease, c)
+		if repair != nil {
+			result = errors.Join(result, fmt.Errorf("%s repair: %w", c.Name, repair))
+		}
+		if reacquire != nil {
+			return errors.Join(result, reacquire)
+		}
+	}
+	settings, err := settings()
+	if err != nil {
+		return errors.Join(result, err)
+	}
+	result = errors.Join(result, repairPrivateModes())
+	registry := ports.Collect(ports.Discover(ctx, ""))
+	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
+	if status, err := runner.Output(ctx, "ufw", "status"); err == nil && strings.Contains(string(status), "Status: active") {
+		if err := registry.Sync(ctx, "ufw"); err != nil {
+			result = errors.Join(result, err, registry.Reserve())
+		}
+	} else {
+		result = errors.Join(result, registry.Reserve())
+	}
+	if err := m.Timers.Install(ctx, settings["MAINT_WATCHDOG"] != "0"); err != nil && !errors.Is(err, ErrNoScheduler) {
+		result = errors.Join(result, err)
+	}
+	if result == nil {
+		fmt.Fprintln(m.Output, "Maintenance repair complete")
+	}
+	return result
+}
+
+// Watchdog restarts enabled services with bounded retries and a separate repair cooldown.
+func (m Manager) Watchdog(ctx context.Context) error {
+	var lease maintenanceLease
+	if err := lease.take(ctx, 100*time.Millisecond); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return nil
+		}
+		return err
+	}
+	defer lease.close()
+	active, err := WatchdogEnabled()
+	if err != nil || !active || m.Control.Init == "none" {
+		return err
+	}
+	notifier, err := LoadNotifier(NotifyPath)
+	if err != nil {
+		m.log(ctx, err.Error())
+	}
+	for _, c := range installedComponents(ctx) {
+		if m.Control.Control(ctx, "is-enabled", c.Unit) != nil || renewing(c) {
+			continue
+		}
+		if c.healthy(ctx, m.Control) == nil {
+			continue
+		}
+		oldPin := readPin()
+		now := time.Now()
+		normal, err := spendAttempt(stamp(c.Unit, 1), now, 3)
+		if err != nil {
+			return err
+		}
+		if normal {
+			m.log(ctx, "[watchdog] "+c.Unit+" unhealthy; restarting")
+			_ = m.Control.Control(ctx, "reset-failed", c.Unit)
+			if err := m.Control.Control(ctx, "restart", c.Unit); err == nil {
+				wait, cancel := context.WithTimeout(ctx, 4*time.Second)
+				err = service.WaitHealthy(wait, func() error { return c.healthy(wait, m.Control) })
+				cancel()
+				if err == nil {
+					m.log(ctx, "[watchdog] "+c.Unit+" recovered")
+					m.refreshPin(ctx, notifier, c, oldPin)
+					continue
+				}
+			}
+		}
+		healKey := c.Unit
+		if c.Name == "snell" {
+			healKey = "snell"
+		}
+		allowed, err := spendAttempt(stamp(healKey, 2), now, 1)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			m.log(ctx, "[watchdog] "+c.Unit+" repair cooldown is active")
+			continue
+		}
+		m.log(ctx, "[watchdog] "+c.Unit+" attempting component repair")
+		repairErr, reacquire := m.repairComponent(ctx, &lease, c)
+		if reacquire != nil {
+			return errors.Join(repairErr, reacquire)
+		}
+		if repairErr == nil && c.healthy(ctx, m.Control) == nil {
+			m.log(ctx, "[watchdog] "+c.Unit+" recovered after component repair")
+			m.alert(ctx, notifier, "Service Self-Healed: "+c.Unit, c.Unit+" recovered after component repair.")
+			m.refreshPin(ctx, notifier, c, oldPin)
+		} else {
+			m.log(ctx, "[watchdog] "+c.Unit+" remains unhealthy after component repair")
+			m.alert(ctx, notifier, "Service Down Alert: "+c.Unit, c.Unit+" remains unhealthy after repair.")
+		}
+	}
+	return nil
+}
+
+func renewing(c Component) bool {
+	_, err := os.Stat("/run/nowhere-certbot-renewing")
+	if err != nil {
+		return false
+	}
+	return c.Name == "nowhere" || c.Name == "xray" || c.Name == "caddy"
+}
+
+func spendAttempt(path string, now time.Time, maximum int) (bool, error) {
+	lines, err := Tail(path, maximum+4)
+	if err != nil {
+		return false, err
+	}
+	valid := make([]string, 0, maximum+1)
+	for _, line := range lines {
+		ts, err := strconv.ParseInt(strings.TrimSpace(line), 10, 64)
+		if err == nil && ts <= now.Unix() && now.Unix()-ts < 1800 {
+			valid = append(valid, line)
+		}
+	}
+	if len(valid) >= maximum {
+		return false, nil
+	}
+	valid = append(valid, strconv.FormatInt(now.Unix(), 10))
+	return true, config.WriteAtomic(path, []byte(strings.Join(valid, "\n")+"\n"), 0o600)
+}
+
+func (m Manager) log(ctx context.Context, message string) {
+	fmt.Fprintln(m.Output, message)
+	_ = AppendEvent(ctx, LogPath, message, time.Now())
+}
+
+func (m Manager) alert(ctx context.Context, n Notifier, title, body string) {
+	if err := n.Send(ctx, title, body, false); err != nil {
+		m.log(ctx, err.Error())
+	}
+}
+
+func (m Manager) refreshPin(ctx context.Context, n Notifier, c Component, oldPin string) {
+	if c.Name != "nowhere" {
+		return
+	}
+	if newPin, err := refreshNowherePin(ctx, m.Control.Init); err != nil {
+		m.log(ctx, err.Error())
+	} else if newPin != "" && newPin != oldPin {
+		m.alert(ctx, n, "Nowhere TLS Pin Changed", "Nowhere restarted and its TLS pin changed. Check "+pinPath+".")
+	}
+}

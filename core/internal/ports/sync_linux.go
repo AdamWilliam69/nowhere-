@@ -51,6 +51,11 @@ func (r Registry) Sync(ctx context.Context, backend string) error {
 			return fmt.Errorf("%s: %w", strings.Join(argv, " "), err)
 		}
 	}
+	return r.Reserve()
+}
+
+// Reserve writes the persisted set and safely adds it to the live kernel set.
+func (r Registry) Reserve() error {
 	csv, err := r.WriteReservedPorts(ReservedPortsFile)
 	if err != nil || csv == "" {
 		return err

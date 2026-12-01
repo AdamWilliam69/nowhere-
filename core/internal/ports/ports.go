@@ -42,6 +42,15 @@ type Paths struct {
 
 // Collect reads reservations from the manager's persisted configuration.
 func Collect(p Paths) Registry {
+	return collect(p, false)
+}
+
+// CollectListeners excludes certificate challenge ports that are only reserved temporarily.
+func CollectListeners(p Paths) Registry {
+	return collect(p, true)
+}
+
+func collect(p Paths, listenerOnly bool) Registry {
 	seen := make(map[Reservation]bool)
 	var list []Reservation
 	add := func(svc string, port int, proto string) {
@@ -61,17 +70,14 @@ func Collect(p Paths) Registry {
 	for _, sp := range sshPorts {
 		add("ssh", sp, "tcp")
 	}
-	collectNowhere(p, add)
-	if p.SnellConf != "" {
-		add("snell", parseSnellListenPort(p.SnellConf), "tcp")
-	}
-	for _, entry := range configFiles(p.SnellPortDir, ".conf") {
-		// The systemd template selects each extra listener by the filename.
-		port := portNumber(strings.TrimSuffix(filepath.Base(entry), ".conf"))
-		if port == 0 {
-			port = parseSnellListenPort(entry)
-		}
+	collectNowhere(p, add, listenerOnly)
+	main, extra := SnellPorts(p)
+	add("snell", main, "tcp")
+	for _, port := range extra {
 		add("snell", port, "tcp")
+	}
+	if listenerOnly {
+		p.ACMERenewal = ""
 	}
 	collectXray(p, add)
 	collectForwardRules(p.RealmRules, "realm", "RULE_", add)
@@ -87,6 +93,22 @@ func Collect(p Paths) Registry {
 		return list[i].Proto < list[j].Proto
 	})
 	return Registry{Entries: list}
+}
+
+// SnellPorts identifies the primary listener and instantiated systemd listeners.
+func SnellPorts(p Paths) (int, []int) {
+	main := parseSnellListenPort(p.SnellConf)
+	var extra []int
+	for _, entry := range configFiles(p.SnellPortDir, ".conf") {
+		port := portNumber(strings.TrimSuffix(filepath.Base(entry), ".conf"))
+		if port == 0 {
+			port = parseSnellListenPort(entry)
+		}
+		if port != 0 {
+			extra = append(extra, port)
+		}
+	}
+	return main, extra
 }
 
 func parseSnellListenPort(path string) int {

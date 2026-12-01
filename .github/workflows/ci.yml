@@ -93,5 +93,7 @@ jobs:
                 /bin/sh /contract/maintenance-log.sh /adam-core
                 /bin/sh /contract/cert-registry.sh /adam-core /cert-fixture
                 /bin/sh /contract/maintenance-timers.sh /adam-core
+                /bin/sh /contract/maintenance-alerts.sh /adam-core
+                /bin/sh /contract/maintenance-jobs.sh /adam-core
               '
           done

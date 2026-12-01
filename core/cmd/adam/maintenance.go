@@ -127,3 +127,82 @@ func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.L
 	fmt.Fprintln(stdout, loc.T("维护定时任务已更新"))
 	return 0
 }
+
+func handleMaintenanceAlerts(action string, stdout, stderr io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	root := os.Getenv("ADAM_ROOT_PREFIX")
+	var err error
+	switch action {
+	case "cert-check":
+		if root != "" {
+			root, err = isolatedRoot(root)
+		}
+		if err == nil {
+			err = maintenance.CheckCertificates(ctx, stdout, root)
+		}
+	case "notify-test":
+		if root != "" {
+			err = fmt.Errorf("notification tests require a live host")
+			break
+		}
+		var notifier maintenance.Notifier
+		notifier, err = maintenance.LoadNotifier(maintenance.NotifyPath)
+		if err == nil {
+			err = notifier.Send(ctx, "Adam test notification", "Maintenance notifications are configured.", true)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+	if os.Getenv("ADAM_ROOT_PREFIX") != "" || os.Geteuid() != 0 {
+		fmt.Fprintln(stderr, "maintenance requires root on the live host")
+		return 1
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	init := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
+	runner := execx.Runner{Out: stdout, Err: stderr}
+	manager := maintenance.Manager{
+		Output:  stdout,
+		Control: service.Controller{Init: init},
+		Timers:  maintenance.Timers{Init: init, Executable: binary, Runner: runner},
+		RepairComponent: func(ctx context.Context, component maintenance.Component) error {
+			script := legacyManagerPath()
+			if !legacyManagerExists(script) {
+				return fmt.Errorf("component repair requires the installed %s manager", component.Name)
+			}
+			args := []string{"--lang", loc.Lang, "--non-interactive"}
+			if component.Name == "nowhere" {
+				args = append(args, "nowhere-repair")
+			} else {
+				args = append(args, component.Name, "repair")
+			}
+			if info, err := os.Stat(script); err == nil && info.Mode().Perm()&0o111 != 0 {
+				return runner.Run(ctx, script, args...)
+			}
+			return runner.Run(ctx, "bash", append([]string{"--", script}, args...)...)
+		},
+	}
+	switch action {
+	case "watchdog":
+		err = manager.Watchdog(ctx)
+	case "repair":
+		err = manager.Repair(ctx)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}

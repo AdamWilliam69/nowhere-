@@ -73,7 +73,7 @@ func configFiles(dir, suffix string) []string {
 
 type addReservation func(string, int, string)
 
-func collectNowhere(p Paths, add addReservation) {
+func collectNowhere(p Paths, add addReservation, listenerOnly bool) {
 	if p.NowhereEnv == "" {
 		return
 	}
@@ -114,7 +114,7 @@ func collectNowhere(p Paths, add addReservation) {
 	case "udp":
 		add("nowhere", udp, "udp")
 	}
-	if kv["CERT_METHOD_VALUE"] == "letsencrypt-http" && (port != 0 || tcp != 0 || udp != 0) {
+	if !listenerOnly && kv["CERT_METHOD_VALUE"] == "letsencrypt-http" && (port != 0 || tcp != 0 || udp != 0) {
 		add("nowhere", 80, "tcp")
 	}
 }
