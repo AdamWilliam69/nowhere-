@@ -158,11 +158,11 @@ This repository maintains modular Bash sources under `src/` (assembled into `now
 ├── core/                          # Pure Go 1.24 single-binary core (adam-core 8.9-core, CGO_ENABLED=0)
 │   ├── cmd/adam/                  # CLI entrypoint & end-to-end tests
 │   └── internal/                  # apply, backup, cert, config, doctor, i18n, ports, service packages
+│       └── i18n/en.tsv           # Bilingual zh->en dictionary (auto-validated at build time)
 ├── docs/
 │   └── adr-single-binary-core.md  # ADR-001: Go vs Rust single-binary core architecture decision
 ├── src/
 │   ├── 00-header.sh               # Version metadata (v8.9 / Nowhere v3.5.0), globals, logging, language loader
-│   ├── 10-i18n/en.tsv             # Bilingual zh->en dictionary (auto-validated at build time)
 │   ├── 20-lib/                    # Core utils, CSPRNG/sec, FW, F2B, maintain, cert/service/port registries, apply
 │   ├── 30-modules/                # Nowhere (v3.5.0), Snell, Xray, Tuning, Realm, Xray-Fwd, Caddy/CF-Tunnel
 │   └── 99-main.sh                 # usage(), interactive menu, CLI dispatcher

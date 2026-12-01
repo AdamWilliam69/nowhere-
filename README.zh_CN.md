@@ -155,11 +155,11 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 ├── core/                          # 纯 Go 1.24 单二进制核心（adam-core 8.9-core，CGO_ENABLED=0）
 │   ├── cmd/adam/                  # CLI 入口与端到端测试
 │   └── internal/                  # apply、backup、cert、config、doctor、i18n、ports、service 内部包
+│       └── i18n/en.tsv           # 中英双语词典（构建期自动查重与查漏）
 ├── docs/
 │   └── adr-single-binary-core.md  # ADR-001：单二进制核心 Go vs Rust 架构选型文档
 ├── src/
 │   ├── 00-header.sh               # 版本元数据（v8.9 / Nowhere v3.5.0）、全局变量、颜色日志、语言加载
-│   ├── 10-i18n/en.tsv             # 中英双语词典（构建期自动查重与查漏）
 │   ├── 20-lib/                    # 核心基础、CSPRNG/安全、防火墙、Fail2ban、自动维护、证书/服务/端口注册表、apply
 │   ├── 30-modules/                # Nowhere（v3.5.0）、Snell、Xray、系统调优、Realm、Xray 转发、Caddy/CF Tunnel
 │   └── 99-main.sh                 # usage()、主菜单与 CLI 分发

@@ -71,13 +71,16 @@ def unescape_tsv(s: str) -> str:
 def bash_sq(s: str) -> str:
     return "'" + s.replace("'", "'\\''") + "'"
 
-tsv_path = os.path.join(src_dir, "10-i18n/en.tsv")
+tsv_path = os.path.join(repo_root, "core/internal/i18n/en.tsv")
 i18n_entries = []
 seen_keys = set()
 dup_keys = []
 with open(tsv_path, "r", encoding="utf-8") as f:
     for lineno, raw in enumerate(f, 1):
         line = raw.rstrip("\r\n")
+        # Keep the v8.9 Bash artifact identical when adding Go UI messages.
+        if line == "# Go-only messages":
+            break
         if not line or line.startswith("#"):
             continue
         parts = line.split("\t")
@@ -145,7 +148,7 @@ for m in re.finditer(r"""(?<![A-Za-z0-9_])L\s+(?:'([^']*)'|"([^"$`\\]*)")""", fu
 
 if missing:
     for k in sorted(missing)[:30]:
-        print(f"ERROR: missing I18N key in src/10-i18n/en.tsv: {k!r}", file=sys.stderr)
+        print(f"ERROR: missing I18N key in {tsv_path}: {k!r}", file=sys.stderr)
     raise SystemExit(f"Found {len(missing)} missing I18N keys")
 
 with open(out_path, "w", encoding="utf-8", newline="\n") as f:
