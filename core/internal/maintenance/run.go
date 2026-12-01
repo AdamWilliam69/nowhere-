@@ -57,17 +57,19 @@ func (m Manager) repairComponent(ctx context.Context, lease *maintenanceLease, c
 }
 
 // Repair runs independent component repairs before reconciling shared host state.
-func (m Manager) Repair(ctx context.Context) error {
+func (m Manager) Repair(ctx context.Context, only string) error {
 	var lease maintenanceLease
 	if err := lease.take(ctx, 30*time.Second); err != nil {
 		return err
 	}
 	defer lease.close()
 	var result error
+	found := false
 	for _, c := range installedComponents(ctx) {
-		if strings.HasPrefix(c.Unit, "snell-port@") {
+		if strings.HasPrefix(c.Unit, "snell-port@") || (only != "" && c.Name != only) {
 			continue
 		}
+		found = true
 		fmt.Fprintf(m.Output, ">>> %s\n", c.Name)
 		repair, reacquire := m.repairComponent(ctx, &lease, c)
 		if repair != nil {
@@ -77,19 +79,28 @@ func (m Manager) Repair(ctx context.Context) error {
 			return errors.Join(result, reacquire)
 		}
 	}
+	if only != "" && !found {
+		return fmt.Errorf("%s is not installed", only)
+	}
 	settings, err := settings()
 	if err != nil {
 		return errors.Join(result, err)
 	}
 	result = errors.Join(result, repairPrivateModes())
 	registry := ports.Collect(ports.Discover(ctx, ""))
+	result = errors.Join(result, registry.Reserve())
 	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
 	if status, err := runner.Output(ctx, "ufw", "status"); err == nil && strings.Contains(string(status), "Status: active") {
-		if err := registry.Sync(ctx, "ufw"); err != nil {
-			result = errors.Join(result, err, registry.Reserve())
+		firewall := registry
+		if only != "" {
+			firewall = ports.Registry{}
+			for _, entry := range registry.Entries {
+				if entry.Service == only || entry.Service == "ssh" {
+					firewall.Entries = append(firewall.Entries, entry)
+				}
+			}
 		}
-	} else {
-		result = errors.Join(result, registry.Reserve())
+		result = errors.Join(result, firewall.SyncFirewall(ctx, "ufw"))
 	}
 	if err := m.Timers.Install(ctx, settings["MAINT_WATCHDOG"] != "0"); err != nil && !errors.Is(err, ErrNoScheduler) {
 		result = errors.Join(result, err)

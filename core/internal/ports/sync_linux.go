@@ -23,6 +23,14 @@ const (
 // Sync applies the SSH-first firewall plan and updates managed kernel reservations.
 // The caller holds the maintenance lock while collecting and applying the registry.
 func (r Registry) Sync(ctx context.Context, backend string) error {
+	if err := r.SyncFirewall(ctx, backend); err != nil {
+		return err
+	}
+	return r.Reserve()
+}
+
+// SyncFirewall applies the SSH-first plan without touching kernel reservations.
+func (r Registry) SyncFirewall(ctx context.Context, backend string) error {
 	commands, err := r.BuildSyncCommands(backend)
 	if err != nil {
 		return err
@@ -51,7 +59,7 @@ func (r Registry) Sync(ctx context.Context, backend string) error {
 			return fmt.Errorf("%s: %w", strings.Join(argv, " "), err)
 		}
 	}
-	return r.Reserve()
+	return nil
 }
 
 // Reserve writes the persisted set and safely adds it to the live kernel set.

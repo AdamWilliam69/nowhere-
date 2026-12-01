@@ -273,6 +273,10 @@ WantedBy=multi-user.target
 		if len(parts) == 2 {
 			args = parts[1]
 		}
+		netBind := ""
+		if spec.NetBindCap {
+			netBind = "capabilities=\"cap_net_bind_service\"\n"
+		}
 		content := fmt.Sprintf(`#!/sbin/openrc-run
 # Managed by adam-core Unified Service Lifecycle Manager
 name="%s"
@@ -280,14 +284,14 @@ description="%s"
 command="%s"
 command_args="%s"
 command_user="%s:%s"
-command_background="yes"
+%scommand_background="yes"
 pidfile="/run/%s.pid"
 
 depend() {
     need net
     after firewall
 }
-`, spec.Name, spec.Description, cmd, args, spec.User, spec.Group, spec.Name)
+`, spec.Name, spec.Description, cmd, args, spec.User, spec.Group, netBind, spec.Name)
 		target := filepath.Join(baseDir, spec.Name)
 		return target, atomicWrite(target, []byte(content), 0o755)
 

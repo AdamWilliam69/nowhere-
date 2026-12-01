@@ -16,6 +16,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/service"
+	"github.com/siyep/nowhere-/core/internal/snell"
 )
 
 func handleMaintenanceLog(stdout, stderr io.Writer, loc i18n.Localizer) int {
@@ -178,6 +179,9 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		Control: service.Controller{Init: init},
 		Timers:  maintenance.Timers{Init: init, Executable: binary, Runner: runner},
 		RepairComponent: func(ctx context.Context, component maintenance.Component) error {
+			if component.Name == "snell" {
+				return snell.Repair(ctx, service.Controller{Init: init, Runner: runner})
+			}
 			script := legacyManagerPath()
 			if !legacyManagerExists(script) {
 				return fmt.Errorf("component repair requires the installed %s manager", component.Name)
@@ -198,7 +202,9 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 	case "watchdog":
 		err = manager.Watchdog(ctx)
 	case "repair":
-		err = manager.Repair(ctx)
+		err = manager.Repair(ctx, "")
+	case "snell-repair":
+		err = manager.Repair(ctx, "snell")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
