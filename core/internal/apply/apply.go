@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -50,6 +51,7 @@ var allowedProfileKeys = map[string]bool{
 
 // TargetPaths allows running Execute against real "/" or an isolated sandbox/test root.
 type TargetPaths struct {
+	RootPrefix        string
 	NowhereDir        string
 	NowhereBin        string
 	SnellDir          string
@@ -98,11 +100,7 @@ func Validate(kv map[string]string, p TargetPaths) error {
 	if lang := kv["APPLY_LANG"]; lang != "" && lang != "zh" && lang != "en" {
 		return fmt.Errorf("invalid APPLY_LANG %q (expected zh or en)", lang)
 	}
-	reg := ports.Collect(ports.Paths{
-		NowhereEnv:   filepath.Join(p.NowhereDir, "nowhere.env"),
-		SnellConf:    filepath.Join(p.SnellDir, "snell-server.conf"),
-		SnellPortDir: filepath.Join(p.SnellDir, "ports"),
-	})
+	reg := p.portRegistry()
 
 	nwEnable := kv["APPLY_NOWHERE_ENABLE"] == "1"
 	snEnable := kv["APPLY_SNELL_ENABLE"] == "1"
@@ -410,11 +408,7 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 	}
 
 	if kv["APPLY_FIREWALL_SYNC"] == "1" {
-		reg := ports.Collect(ports.Paths{
-			NowhereEnv:   filepath.Join(p.NowhereDir, "nowhere.env"),
-			SnellConf:    filepath.Join(p.SnellDir, "snell-server.conf"),
-			SnellPortDir: filepath.Join(p.SnellDir, "ports"),
-		})
+		reg := p.portRegistry()
 		if p.ReservedPortsFile != "" {
 			if _, err := reg.WriteReservedPorts(p.ReservedPortsFile); err != nil {
 				return actions, err
@@ -422,6 +416,15 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 		}
 	}
 	return actions, nil
+}
+
+func (p TargetPaths) portRegistry() ports.Registry {
+	paths := ports.Discover(context.Background(), p.RootPrefix)
+	// Declarative apply also checks staged files whose unit is not installed yet.
+	paths.NowhereEnv = filepath.Join(p.NowhereDir, "nowhere.env")
+	paths.SnellConf = filepath.Join(p.SnellDir, "snell-server.conf")
+	paths.SnellPortDir = filepath.Join(p.SnellDir, "ports")
+	return ports.Collect(paths)
 }
 
 func encodePath(path string) string {

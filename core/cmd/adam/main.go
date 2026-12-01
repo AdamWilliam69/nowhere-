@@ -19,6 +19,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
@@ -96,15 +97,15 @@ func printMissingLegacyError(stderr io.Writer, cmdLabel, mgr string, loc i18n.Lo
 	dlURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/nowhere-install.sh", DefaultRepo, DefaultTag)
 	if loc.Lang == "en" {
 		fmt.Fprintf(stderr, "Error: command %q requires the Bash manager script, which is missing: %s\n", cmdLabel, mgr)
-		fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), 'ports sync', full 'backup', and protocol wizards are provided by the Bash manager.")
+		fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), full 'backup', and protocol wizards are provided by the Bash manager.")
 		fmt.Fprintf(stderr, "Install it with:\n  curl -fsSL %s -o %s && chmod 755 %s\n", dlURL, mgr, mgr)
 		fmt.Fprintf(stderr, "Or re-run: adam-bootstrap.sh --tag %s\n", DefaultTag)
 		return
 	}
 	// Default zh mode includes bilingual English guidance so non-Chinese users also understand immediately.
 	fmt.Fprintf(stderr, "错误：命令 %q 需要 Bash 管理脚本，但文件不存在 / Command %q requires the Bash manager script (missing): %s\n", cmdLabel, cmdLabel, mgr)
-	fmt.Fprintln(stderr, "说明：交互菜单、快捷命令 zt(status) / pz(config) / cxpz(reconfig) / cq(restart)、ports sync、完整 backup 及协议向导均由 Bash 管理脚本提供。")
-	fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), 'ports sync', full 'backup', and wizards require the Bash manager.")
+	fmt.Fprintln(stderr, "说明：交互菜单、快捷命令 zt(status) / pz(config) / cxpz(reconfig) / cq(restart)、完整 backup 及协议向导均由 Bash 管理脚本提供。")
+	fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), full 'backup', and wizards require the Bash manager.")
 	fmt.Fprintf(stderr, "修复 / Install:\n  curl -fsSL %s -o %s && chmod 755 %s\n", dlURL, mgr, mgr)
 	fmt.Fprintf(stderr, "或重新运行 / Or run: adam-bootstrap.sh --tag %s\n", DefaultTag)
 }
@@ -340,19 +341,41 @@ func handlePorts(args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Loc
 	if len(args) > 0 {
 		sub = args[0]
 	}
-	nwDir := os.Getenv("ADAM_NOWHERE_DIR")
-	if nwDir == "" {
-		nwDir = "/etc/nowhere"
+	ctx := context.Background()
+	root := os.Getenv("ADAM_ROOT_PREFIX")
+	var syncDryRun bool
+	if sub == "sync" {
+		syncDryRun = len(args) == 2 && args[1] == "--dry-run"
+		if len(args) != 1 && !syncDryRun {
+			fmt.Fprintln(stderr, "usage: adam ports sync [--dry-run]")
+			return 1
+		}
+		if !syncDryRun {
+			if root != "" || os.Geteuid() != 0 {
+				fmt.Fprintln(stderr, "ports sync requires root on the live host; use --dry-run to inspect the plan")
+				return 1
+			}
+			lockCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			lease, err := lock.Acquire(lockCtx, "/run/adam-maintain.lock")
+			cancel()
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			defer lease.Close()
+		}
 	}
-	snDir := os.Getenv("ADAM_SNELL_DIR")
-	if snDir == "" {
-		snDir = "/etc/snell"
+	paths := ports.Discover(ctx, root)
+	if dir := os.Getenv("ADAM_NOWHERE_DIR"); dir != "" {
+		paths.NowhereEnv = filepath.Join(dir, "nowhere.env")
+		paths.NowhereRole = filepath.Join(dir, "role")
 	}
-	reg := ports.Collect(ports.Paths{
-		NowhereEnv:   filepath.Join(nwDir, "nowhere.env"),
-		SnellConf:    filepath.Join(snDir, "snell-server.conf"),
-		SnellPortDir: filepath.Join(snDir, "ports"),
-	})
+	if dir := os.Getenv("ADAM_SNELL_DIR"); dir != "" {
+		paths.SnellConf = filepath.Join(dir, "snell-server.conf")
+		paths.SnellPortDir = filepath.Join(dir, "ports")
+	}
+	reg := ports.Collect(paths)
+
 	switch sub {
 	case "list":
 		fmt.Fprintf(stdout, "%-12s %s\n", "SERVICE", "PORT/PROTO")
@@ -361,30 +384,53 @@ func handlePorts(args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Loc
 		}
 		return 0
 	case "check":
-		if len(args) < 2 {
+		if len(args) != 2 {
 			fmt.Fprintln(stderr, "usage: adam-core ports check <port[/proto]>")
 			return 1
 		}
-		spec := args[1]
-		proto := "tcp"
-		portStr := spec
-		if idx := strings.IndexByte(spec, '/'); idx > 0 {
-			portStr = spec[:idx]
-			proto = spec[idx+1:]
-		}
-		var port int
-		if _, err := fmt.Sscanf(portStr, "%d", &port); err != nil || port < 1 || port > 65535 {
-			fmt.Fprintf(stderr, "invalid port %q\n", spec)
+		port, proto, err := ports.ParseSpec(args[1])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		if owner, conflict := reg.CheckConflict(port, proto, ""); conflict {
 			fmt.Fprintf(stderr, "conflict: %d/%s owned by %s\n", port, proto, owner)
 			return 1
 		}
+		inUse, err := ports.Listening(ctx, root, port, proto)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if inUse {
+			fmt.Fprintf(stderr, "conflict: %d/%s is already listening\n", port, proto)
+			return 1
+		}
 		fmt.Fprintf(stdout, "%s %d/%s\n", loc.T("端口可用，无冲突:"), port, proto)
 		return 0
+	case "sync":
+		backend := os.Getenv("PORT_REG_FW_BACKEND")
+		if backend == "" {
+			backend = service.DetectFirewall()
+		}
+		if syncDryRun {
+			commands, err := reg.BuildSyncCommands(backend)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			for _, args := range commands {
+				fmt.Fprintln(stdout, strings.Join(args, " "))
+			}
+			return 0
+		}
+		if err := reg.Sync(ctx, backend); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintln(stdout, loc.T("已完成统一端口注册表与防火墙/保留端口同步"))
+		return 0
 	default:
-		// Hand off unimplemented port subcommands (e.g. 'ports sync') to the Bash manager.
 		return delegateOrMissing("ports "+sub, fullArgv, stdout, stderr, loc)
 	}
 }
@@ -427,6 +473,7 @@ func handleApply(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 			return 1
 		}
 		paths = apply.TargetPaths{
+			RootPrefix:        root,
 			NowhereDir:        filepath.Join(root, "etc/nowhere"),
 			NowhereBin:        filepath.Join(root, "usr/local/bin/nowhere"),
 			SnellDir:          filepath.Join(root, "etc/snell"),
@@ -573,7 +620,7 @@ func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "  %-46s %s\n", "caps [--json]", loc.T("检测发行版、init 后端、防火墙与内核能力"))
 	fmt.Fprintf(w, "  %-46s %s\n", "certs [list|check|sync]", loc.T("检查/同步 Nowhere 证书（仅限 Nowhere；ACME 签发续期及 Caddy/Xray 走 Bash 版）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "cert-status [--json]", loc.T("查看 Nowhere tls=1/tls=2 证书状态（ACME 续期走 Bash 版）"))
-	fmt.Fprintf(w, "  %-46s %s\n", "ports [list|check <spec>|sync]", loc.T("统一 TCP/UDP 端口注册表（ports sync 委派给 Bash 版）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "ports [list|check <spec>|sync [--dry-run]]", loc.T("统一 TCP/UDP 端口注册表与防火墙同步"))
 	fmt.Fprintf(w, "  %-46s %s\n", "apply <file|--env> [--dry-run]", loc.T("声明式无头部署（支持 KEY=VAL 或 KEY=\"VAL\" 配置档）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "doctor [--json]", loc.T("系统、服务与权限一键诊断"))
 	fmt.Fprintf(w, "  %-46s %s\n", "restore <file> [--validate-only] [--root <d>]", loc.T("C1/C2 加固归档安全校验与恢复"))

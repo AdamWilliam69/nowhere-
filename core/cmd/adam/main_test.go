@@ -193,14 +193,13 @@ func TestCLI_BareAdamMenuAndDelegation(t *testing.T) {
 		t.Fatalf("bare adam without manager expected help exit 0, got rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
 	}
 
-	// Missing Bash manager errors for menu, shortcuts, ports sync, backup, backup --encrypt, migrate-tls2
+	// Missing Bash manager errors for menu, shortcuts, backup, backup --encrypt, migrate-tls2
 	delegated := [][]string{
 		{"menu"},
 		{"status"},
 		{"config"},
 		{"reconfig"},
 		{"restart"},
-		{"ports", "sync"},
 		{"backup"},
 		{"backup", "--encrypt"},
 		{"migrate-tls2"},
@@ -226,7 +225,7 @@ func TestCLI_BareAdamMenuAndDelegation(t *testing.T) {
 		t.Fatalf("expected usage error for backup --in without --out, got rc=%d err=%q", rc, errBuf.String())
 	}
 
-	// Install stub Bash manager -> bare adam, menu, shortcuts, ports sync, backup, migrate-tls2 all delegate cleanly
+	// Install stub Bash manager -> bare adam, menu, shortcuts, backup, migrate-tls2 all delegate cleanly
 	stubMgr := filepath.Join(dir, "adam-nowhere-manager.sh")
 	_ = os.WriteFile(stubMgr, []byte("#!/usr/bin/env bash\nprintf 'DELEGATED:%s\\n' \"$*\"\n"), 0o755)
 	t.Setenv("ADAM_LEGACY_SCRIPT", stubMgr)
@@ -315,7 +314,7 @@ func TestCLI_DoctorPlainTextAndCompleteI18n(t *testing.T) {
 		t.Fatalf("zh help failed: rc=%d", rc)
 	}
 	zhHelp := out.String()
-	for _, must := range []string{"用法:", "全局选项:", "命令:", "menu", "仅限 Nowhere", "ports sync", "zt/pz/cxpz/cq"} {
+	for _, must := range []string{"用法:", "全局选项:", "命令:", "menu", "仅限 Nowhere", "防火墙同步", "zt/pz/cxpz/cq"} {
 		if !strings.Contains(zhHelp, must) {
 			t.Fatalf("zh help missing %q:\n%s", must, zhHelp)
 		}
@@ -332,7 +331,7 @@ func TestCLI_DoctorPlainTextAndCompleteI18n(t *testing.T) {
 		t.Fatalf("en help failed: rc=%d", rc)
 	}
 	enHelp := out.String()
-	for _, must := range []string{"Usage:", "Global options:", "Commands:", "menu", "Nowhere certs only", "'ports sync' delegates to Bash"} {
+	for _, must := range []string{"Usage:", "Global options:", "Commands:", "menu", "Nowhere certs only", "firewall synchronization"} {
 		if !strings.Contains(enHelp, must) {
 			t.Fatalf("en help missing %q:\n%s", must, enHelp)
 		}

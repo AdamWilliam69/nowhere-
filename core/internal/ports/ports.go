@@ -7,8 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/siyep/nowhere-/core/internal/config"
 )
 
 // Reservation represents one managed TCP or UDP port ownership entry.
@@ -30,25 +28,31 @@ type Registry struct {
 // Paths locates service config files for building the unified registry.
 type Paths struct {
 	NowhereEnv   string
+	NowhereRole  string
+	NowhereUnit  string
 	SnellConf    string
 	SnellPortDir string
+	XrayNodes    string
+	XrayForwards string
+	RealmRules   string
+	CaddySites   string
+	ACMERenewal  string
 	SSHPorts     []int
 }
 
-// Collect reads managed ports across SSH, Nowhere, and Snell into a deduplicated sorted Registry.
+// Collect reads reservations from the manager's persisted configuration.
 func Collect(p Paths) Registry {
-	seen := make(map[string]bool)
+	seen := make(map[Reservation]bool)
 	var list []Reservation
 	add := func(svc string, port int, proto string) {
 		if port < 1 || port > 65535 {
 			return
 		}
-		k := fmt.Sprintf("%s|%d|%s", svc, port, proto)
-		if seen[k] {
-			return
+		entry := Reservation{Service: svc, Port: port, Proto: proto}
+		if !seen[entry] {
+			seen[entry] = true
+			list = append(list, entry)
 		}
-		seen[k] = true
-		list = append(list, Reservation{Service: svc, Port: port, Proto: proto})
 	}
 	sshPorts := p.SSHPorts
 	if len(sshPorts) == 0 {
@@ -57,47 +61,22 @@ func Collect(p Paths) Registry {
 	for _, sp := range sshPorts {
 		add("ssh", sp, "tcp")
 	}
-	if p.NowhereEnv != "" {
-		if kv, err := config.ParseSafeEnvFile(p.NowhereEnv, nil); err == nil {
-			mode := kv["PORT_MODE_VALUE"]
-			netMode := kv["NET_VALUE"]
-			if netMode == "" {
-				netMode = "mix"
-			}
-			if mode == "split" {
-				if tp, err := strconv.Atoi(kv["TCP_PORT_VALUE"]); err == nil {
-					add("nowhere", tp, "tcp")
-				}
-				if up, err := strconv.Atoi(kv["UDP_PORT_VALUE"]); err == nil {
-					add("nowhere", up, "udp")
-				}
-			} else if port, err := strconv.Atoi(kv["PORT_VALUE"]); err == nil {
-				if netMode == "mix" || netMode == "tcp" {
-					add("nowhere", port, "tcp")
-				}
-				if netMode == "mix" || netMode == "udp" {
-					add("nowhere", port, "udp")
-				}
-			}
-			if kv["TLS_MODE_VALUE"] == "2" && kv["CERT_METHOD_VALUE"] == "letsencrypt-http" {
-				add("nowhere", 80, "tcp")
-			}
-		}
-	}
+	collectNowhere(p, add)
 	if p.SnellConf != "" {
-		if sp := parseSnellListenPort(p.SnellConf); sp > 0 {
-			add("snell", sp, "tcp")
-		}
+		add("snell", parseSnellListenPort(p.SnellConf), "tcp")
 	}
-	if p.SnellPortDir != "" {
-		if matches, err := filepath.Glob(filepath.Join(p.SnellPortDir, "*.conf")); err == nil {
-			for _, m := range matches {
-				if sp := parseSnellListenPort(m); sp > 0 {
-					add("snell", sp, "tcp")
-				}
-			}
+	for _, entry := range configFiles(p.SnellPortDir, ".conf") {
+		// The systemd template selects each extra listener by the filename.
+		port := portNumber(strings.TrimSuffix(filepath.Base(entry), ".conf"))
+		if port == 0 {
+			port = parseSnellListenPort(entry)
 		}
+		add("snell", port, "tcp")
 	}
+	collectXray(p, add)
+	collectForwardRules(p.RealmRules, "realm", "RULE_", add)
+	collectCaddy(p.CaddySites, add)
+
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].Service != list[j].Service {
 			return list[i].Service < list[j].Service
@@ -117,14 +96,15 @@ func parseSnellListenPort(path string) int {
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "listen") {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(key) != "listen" {
 			continue
 		}
-		idx := strings.LastIndexByte(line, ':')
+		idx := strings.LastIndexByte(value, ':')
 		if idx < 0 {
 			continue
 		}
-		if p, err := strconv.Atoi(strings.TrimSpace(line[idx+1:])); err == nil && p >= 1 && p <= 65535 {
+		if p, err := strconv.Atoi(strings.TrimSpace(value[idx+1:])); err == nil && p >= 1 && p <= 65535 {
 			return p
 		}
 	}
@@ -149,67 +129,34 @@ func (r Registry) BuildSyncCommands(backend string) ([][]string, error) {
 	var sshSpecs, otherSpecs []string
 	seenSpec := make(map[string]bool)
 	for _, e := range r.Entries {
-		sp := e.Spec()
-		if seenSpec[sp] {
-			continue
-		}
-		seenSpec[sp] = true
-		if e.Service == "ssh" {
-			sshSpecs = append(sshSpecs, sp)
-		} else {
-			otherSpecs = append(otherSpecs, sp)
+		if e.Service == "ssh" && e.Proto == "tcp" && !seenSpec[e.Spec()] {
+			sshSpecs = append(sshSpecs, e.Spec())
+			seenSpec[e.Spec()] = true
 		}
 	}
 	if len(sshSpecs) == 0 {
 		return nil, fmt.Errorf("no SSH ports registered; aborting firewall sync to prevent lockout")
 	}
+	for _, e := range r.Entries {
+		if e.Service != "ssh" && !seenSpec[e.Spec()] {
+			otherSpecs = append(otherSpecs, e.Spec())
+			seenSpec[e.Spec()] = true
+		}
+	}
+	specs := append(sshSpecs, otherSpecs...)
 	var cmds [][]string
 	switch backend {
 	case "ufw":
-		for _, sp := range sshSpecs {
-			cmds = append(cmds, []string{"ufw", "allow", sp})
-		}
-		for _, sp := range otherSpecs {
+		for _, sp := range specs {
 			cmds = append(cmds, []string{"ufw", "allow", sp})
 		}
 	case "firewalld":
-		for _, sp := range sshSpecs {
-			cmds = append(cmds, []string{"firewall-cmd", "--permanent", "--add-port=" + sp})
-		}
-		for _, sp := range otherSpecs {
+		for _, sp := range specs {
 			cmds = append(cmds, []string{"firewall-cmd", "--permanent", "--add-port=" + sp})
 		}
 		cmds = append(cmds, []string{"firewall-cmd", "--reload"})
 	default:
-		return nil, nil
+		return nil, fmt.Errorf("firewall synchronization requires UFW or firewalld")
 	}
 	return cmds, nil
-}
-
-// WriteReservedPorts writes net.ipv4.ip_local_reserved_ports for all non-SSH managed ports.
-func (r Registry) WriteReservedPorts(sysctlFile string) (string, error) {
-	pMap := make(map[int]bool)
-	var nums []int
-	for _, e := range r.Entries {
-		if e.Service == "ssh" || pMap[e.Port] {
-			continue
-		}
-		pMap[e.Port] = true
-		nums = append(nums, e.Port)
-	}
-	sort.Ints(nums)
-	if len(nums) == 0 {
-		_ = os.Remove(sysctlFile)
-		return "", nil
-	}
-	parts := make([]string, len(nums))
-	for i, n := range nums {
-		parts[i] = strconv.Itoa(n)
-	}
-	csv := strings.Join(parts, ",")
-	if err := os.MkdirAll(filepath.Dir(sysctlFile), 0o755); err != nil {
-		return "", err
-	}
-	body := fmt.Sprintf("# Managed by adam-core Unified Port Registry\nnet.ipv4.ip_local_reserved_ports = %s\n", csv)
-	return csv, os.WriteFile(sysctlFile, []byte(body), 0o644)
 }
