@@ -71,7 +71,7 @@ jobs:
           ../scripts/build-core.sh "${RUNNER_TEMP}/adam-core"
           ls -lh "${RUNNER_TEMP}/adam-core"
 
-      - name: Run adam-core port, backup and certificate contracts on Debian, Rocky and Alpine
+      - name: Run adam-core contracts on Debian, Rocky and Alpine
         run: |
           shellcheck -s sh -S warning tests/contract/*.sh
           fixture="${RUNNER_TEMP}/cert-fixture"
@@ -88,5 +88,6 @@ jobs:
                 /bin/sh /contract/ports.sh /adam-core --container-live
                 /bin/sh /contract/backup.sh /adam-core
                 /bin/sh /contract/certs.sh /adam-core /cert-fixture
+                /bin/sh /contract/fail2ban.sh /adam-core
               '
           done

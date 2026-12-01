@@ -31,6 +31,12 @@ func (r Runner) Output(ctx context.Context, name string, args ...string) ([]byte
 	return cmd.Output()
 }
 
+func (r Runner) CombinedOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdin, cmd.Env = r.In, append(os.Environ(), r.Env...)
+	return cmd.CombinedOutput()
+}
+
 // ExitCode reports a tool's exit status. The second result is false if it could not start.
 func ExitCode(err error) (int, bool) {
 	if err == nil {

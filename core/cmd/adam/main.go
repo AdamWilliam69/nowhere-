@@ -216,6 +216,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	case "ports":
 		return handlePorts(rest, argv, stdout, stderr, loc)
 
+	case "f2b", "fail2ban":
+		return handleFail2ban(rest, argv, stdout, stderr, opts, loc)
+
 	case "apply":
 		if os.Getenv("ADAM_ROOT_PREFIX") == "" {
 			return delegateOrMissing("apply", argv, stdout, stderr, loc)

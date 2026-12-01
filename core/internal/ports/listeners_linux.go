@@ -14,7 +14,8 @@ import (
 	"github.com/siyep/nowhere-/core/internal/execx"
 )
 
-func discoverSSH(ctx context.Context, root string) []int {
+// SSHPorts gathers valid SSH listen ports from the session, configuration and sockets.
+func SSHPorts(ctx context.Context, root string) []int {
 	seen := make(map[int]bool)
 	add := func(raw string) {
 		if port := portNumber(raw); port != 0 {
