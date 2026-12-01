@@ -1,11 +1,14 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/siyep/nowhere-/core/internal/execx"
 )
 
 func TestDistroInitUnitsAndRollback(t *testing.T) {
@@ -68,5 +71,72 @@ func TestDistroInitUnitsAndRollback(t *testing.T) {
 	got, _ := os.ReadFile(tgt)
 	if string(got) != "V1_GOOD" {
 		t.Fatalf("expected rollback to V1_GOOD, got %q", got)
+	}
+}
+
+func TestServiceControlUsesFixedArguments(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"systemctl", "rc-service", "rc-update", "dnf", "rpm"} {
+		script := "#!/bin/sh\nprintf '%s %s\\n' \"${0##*/}\" \"$*\" >> \"$MOCK_COMMAND_LOG\"\n"
+		if name == "rpm" {
+			script += "exit 1\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logPath := filepath.Join(dir, "calls")
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("MOCK_COMMAND_LOG", logPath)
+	ctx := context.Background()
+	systemd := Controller{Init: "systemd"}
+	openrc := Controller{Init: "openrc"}
+	if err := systemd.Control(ctx, "restart", "nowhere"); err != nil {
+		t.Fatal(err)
+	}
+	if err := openrc.Control(ctx, "enable", "snell"); err != nil {
+		t.Fatal(err)
+	}
+	if err := openrc.Control(ctx, "restart", "snell"); err != nil {
+		t.Fatal(err)
+	}
+	if err := systemd.Control(ctx, "start", "--bad"); err == nil {
+		t.Fatal("accepted option as service name")
+	}
+	if err := EnsureEPEL(ctx, "rhel", "dnf", execx.Runner{}); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "systemctl restart -- nowhere\nrc-update add snell default\nrc-service snell restart\nrpm -q epel-release\ndnf install -y -q epel-release\n"
+	if string(log) != want {
+		t.Fatalf("tool calls = %q, want %q", log, want)
+	}
+}
+
+func TestRestartFailureRestoresExistingBinary(t *testing.T) {
+	dir := t.TempDir()
+	target, candidate, backup := filepath.Join(dir, "target"), filepath.Join(dir, "new"), filepath.Join(dir, "previous")
+	for path, version := range map[string]string{target: "working", candidate: "candidate"} {
+		if err := os.WriteFile(path, []byte(version), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail := errors.New("test restart failure")
+	count := 0
+	err := UpgradeBinary(target, candidate, backup, func() error {
+		count++
+		if count == 1 {
+			return fail
+		}
+		return nil
+	}, nil)
+	if !errors.Is(err, fail) || count != 2 {
+		t.Fatalf("restart attempts = %d, error = %v", count, err)
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "working" {
+		t.Fatalf("previous binary was not restored: %q, %v", data, err)
 	}
 }

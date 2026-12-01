@@ -1,13 +1,16 @@
 package doctor
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
@@ -135,12 +138,15 @@ func Collect(opts Options) Report {
 	}
 
 	initB := service.DetectInit("")
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	control := service.Controller{Init: initB}
 	wdSt, mtSt := "inactive", "inactive"
 	if initB == "systemd" {
-		if exec.Command("systemctl", "is-active", "--quiet", "adam-watchdog.timer").Run() == nil {
+		if control.Control(ctx, "is-active", "adam-watchdog.timer") == nil {
 			wdSt = "active"
 		}
-		if exec.Command("systemctl", "is-active", "--quiet", "adam-maintain.timer").Run() == nil {
+		if control.Control(ctx, "is-active", "adam-maintain.timer") == nil {
 			mtSt = "active"
 		}
 	} else if fileExists(p("/etc/cron.d/adam-maintain")) {
@@ -152,20 +158,20 @@ func Collect(opts Options) Report {
 		TargetNWVersion: opts.TargetNWVersion,
 		Hostname:        host,
 		Lang:            opts.Lang,
-		NTPSync:         detectNTP(),
+		NTPSync:         detectNTP(ctx),
 		DiskAvailMB:     diskAvailMB("/"),
-		Firewall:        detectFirewallState(),
+		Firewall:        detectFirewallState(ctx),
 		Timers: TimersReport{
 			Watchdog: wdSt,
 			Maintain: mtSt,
 		},
 		Services: ServicesReport{
-			Nowhere:     NowhereServiceReport{Installed: nwInstalled, Role: role, State: svcState("nowhere", nwInstalled, initB)},
-			Snell:       BasicServiceReport{Installed: snInstalled, State: svcState("snell", snInstalled, initB)},
-			Xray:        XrayServiceReport{Installed: xrInstalled, Nodes: xrNodes, State: svcState("adam-xray", xrInstalled, initB)},
-			Realm:       BasicServiceReport{Installed: rmInstalled, State: svcState("adam-realm", rmInstalled, initB)},
-			Caddy:       BasicServiceReport{Installed: cdInstalled, State: svcState("adam-caddy", cdInstalled, initB)},
-			Cloudflared: BasicServiceReport{Installed: cfInstalled, State: svcState("adam-cloudflared", cfInstalled, initB)},
+			Nowhere:     NowhereServiceReport{Installed: nwInstalled, Role: role, State: svcState(ctx, control, "nowhere", nwInstalled)},
+			Snell:       BasicServiceReport{Installed: snInstalled, State: svcState(ctx, control, "snell", snInstalled)},
+			Xray:        XrayServiceReport{Installed: xrInstalled, Nodes: xrNodes, State: svcState(ctx, control, "adam-xray", xrInstalled)},
+			Realm:       BasicServiceReport{Installed: rmInstalled, State: svcState(ctx, control, "adam-realm", rmInstalled)},
+			Caddy:       BasicServiceReport{Installed: cdInstalled, State: svcState(ctx, control, "adam-caddy", cdInstalled)},
+			Cloudflared: BasicServiceReport{Installed: cfInstalled, State: svcState(ctx, control, "adam-cloudflared", cfInstalled)},
 		},
 		PermIssueCount: len(permIssues),
 		PermIssues:     permIssues,
@@ -209,9 +215,9 @@ func diskAvailMB(path string) uint64 {
 	return (st.Bavail * uint64(st.Bsize)) / (1024 * 1024)
 }
 
-func detectNTP() string {
+func detectNTP(ctx context.Context) string {
 	if _, err := exec.LookPath("timedatectl"); err == nil {
-		if out, err := exec.Command("timedatectl", "show", "-p", "NTPSynchronized", "--value").Output(); err == nil {
+		if out, err := (execx.Runner{}).Output(ctx, "timedatectl", "show", "-p", "NTPSynchronized", "--value"); err == nil {
 			v := strings.TrimSpace(string(out))
 			if v == "yes" {
 				return "synced"
@@ -224,11 +230,10 @@ func detectNTP() string {
 	return "unknown"
 }
 
-func detectFirewallState() string {
+func detectFirewallState(ctx context.Context) string {
 	if _, err := exec.LookPath("ufw"); err == nil {
-		cmd := exec.Command("ufw", "status")
-		cmd.Env = append(os.Environ(), "LC_ALL=C")
-		if out, err := cmd.Output(); err == nil {
+		runner := execx.Runner{Env: []string{"LC_ALL=C"}}
+		if out, err := runner.Output(ctx, "ufw", "status"); err == nil {
 			fields := strings.Fields(strings.Split(string(out), "\n")[0])
 			if len(fields) >= 2 {
 				return fields[1]
@@ -237,7 +242,7 @@ func detectFirewallState() string {
 		return "unknown"
 	}
 	if _, err := exec.LookPath("firewall-cmd"); err == nil {
-		if exec.Command("firewall-cmd", "--state").Run() == nil {
+		if (execx.Runner{}).Run(ctx, "firewall-cmd", "--state") == nil {
 			return "firewalld-active"
 		}
 		return "firewalld-inactive"
@@ -245,21 +250,15 @@ func detectFirewallState() string {
 	return "not-installed"
 }
 
-func svcState(unit string, installed bool, initB string) string {
+func svcState(ctx context.Context, control service.Controller, unit string, installed bool) string {
 	if !installed {
 		return "not-installed"
 	}
-	if initB == "systemd" {
-		if exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil {
-			return "active"
-		}
-		return "inactive"
+	if control.Init == "none" {
+		return "no-init"
 	}
-	if initB == "openrc" {
-		if exec.Command("rc-service", unit, "status").Run() == nil {
-			return "active"
-		}
-		return "inactive"
+	if control.Control(ctx, "is-active", unit) == nil {
+		return "active"
 	}
-	return "no-init"
+	return "inactive"
 }

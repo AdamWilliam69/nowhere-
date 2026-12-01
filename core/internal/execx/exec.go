@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 )
 
@@ -13,17 +14,20 @@ type Runner struct {
 	In  io.Reader
 	Out io.Writer
 	Err io.Writer
+	Env []string
 }
 
 func (r Runner) Run(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = r.In, r.Out, r.Err
+	cmd.Env = append(os.Environ(), r.Env...)
 	return cmd.Run()
 }
 
 func (r Runner) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin, cmd.Stderr = r.In, r.Err
+	cmd.Env = append(os.Environ(), r.Env...)
 	return cmd.Output()
 }
 

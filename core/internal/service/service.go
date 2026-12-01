@@ -1,12 +1,17 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
+
+	"github.com/siyep/nowhere-/core/internal/execx"
 )
 
 // Capabilities reports detected OS, init, firewall, virtualization, and kernel features.
@@ -86,12 +91,12 @@ func DetectInit(override string) string {
 
 // DetectVirt detects container/virtualization environment safely without failing on missing tools.
 func DetectVirt() string {
-	if p, err := exec.LookPath("systemd-detect-virt"); err == nil {
-		if out, err := exec.Command(p).Output(); err == nil {
-			v := strings.TrimSpace(string(out))
-			if v != "" && v != "none" {
-				return v
-			}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if out, err := (execx.Runner{}).Output(ctx, "systemd-detect-virt"); err == nil {
+		v := strings.TrimSpace(string(out))
+		if v != "" && v != "none" {
+			return v
 		}
 	}
 	if _, err := os.Stat("/.dockerenv"); err == nil {
@@ -139,8 +144,12 @@ func DetectCapabilities(osReleasePath, initOverride string) Capabilities {
 	sched := "none"
 	if initB == "systemd" {
 		sched = "systemd-timer"
-	} else if st, err := os.Stat("/etc/cron.d"); err == nil && st.IsDir() {
-		sched = "cron"
+	} else {
+		_, crond := exec.LookPath("crond")
+		_, crontab := exec.LookPath("crontab")
+		if st, err := os.Stat("/etc/cron.d"); (err == nil && st.IsDir()) || crond == nil || crontab == nil {
+			sched = "cron"
+		}
 	}
 	isContainer := false
 	switch virt {
@@ -174,6 +183,10 @@ func RequireCapability(caps Capabilities, name string) error {
 	case "init":
 		if caps.Init == "none" {
 			return fmt.Errorf("no supported init system (systemd/openrc) detected")
+		}
+	case "kernel_tuning":
+		if !caps.ReservedPortsRW {
+			return fmt.Errorf("kernel parameters are read-only or unavailable")
 		}
 	case "firewall":
 		if caps.Firewall == "none" {
@@ -292,35 +305,53 @@ depend() {
 // UpgradeBinary atomically backs up targetBin -> backupBin, installs newBin -> targetBin,
 // runs restartFn & healthFn, and automatically rolls back to backupBin if healthFn fails.
 func UpgradeBinary(targetBin, newBin, backupBin string, restartFn func() error, healthFn func() error) error {
+	if targetBin == newBin || targetBin == backupBin || newBin == backupBin {
+		return fmt.Errorf("new, target and backup binary paths must differ")
+	}
 	newBytes, err := os.ReadFile(newBin)
 	if err != nil {
 		return fmt.Errorf("read new binary: %w", err)
 	}
-	hadPrev := false
-	if prevBytes, err := os.ReadFile(targetBin); err == nil {
-		if err := atomicWrite(backupBin, prevBytes, 0o755); err != nil {
+	previous, err := os.ReadFile(targetBin)
+	hadPrevious := err == nil
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read existing binary: %w", err)
+	}
+	if hadPrevious {
+		if err := atomicWrite(backupBin, previous, 0o755); err != nil {
 			return fmt.Errorf("backup previous binary: %w", err)
 		}
-		hadPrev = true
 	}
 	if err := atomicWrite(targetBin, newBytes, 0o755); err != nil {
 		return fmt.Errorf("install new binary: %w", err)
 	}
-	if restartFn != nil {
-		_ = restartFn()
-	}
-	if healthFn == nil || healthFn() == nil {
-		return nil
-	}
-	if hadPrev {
-		if prevBytes, err := os.ReadFile(backupBin); err == nil {
-			_ = atomicWrite(targetBin, prevBytes, 0o755)
-			if restartFn != nil {
-				_ = restartFn()
+	activate := func() error {
+		if restartFn != nil {
+			if err := restartFn(); err != nil {
+				return fmt.Errorf("restart service: %w", err)
 			}
 		}
+		if healthFn != nil {
+			if err := healthFn(); err != nil {
+				return fmt.Errorf("check service health: %w", err)
+			}
+		}
+		return nil
 	}
-	return fmt.Errorf("new binary failed health check; rolled back to %s", backupBin)
+	failed := activate()
+	if failed == nil {
+		return nil
+	}
+	if !hadPrevious {
+		return errors.Join(failed, os.Remove(targetBin))
+	}
+	if err := atomicWrite(targetBin, previous, 0o755); err != nil {
+		return errors.Join(failed, fmt.Errorf("restore previous binary from %s: %w", backupBin, err))
+	}
+	if err := activate(); err != nil {
+		return errors.Join(failed, fmt.Errorf("activate previous binary after rollback: %w", err))
+	}
+	return fmt.Errorf("rolled back to the previous binary: %w", failed)
 }
 
 func atomicWrite(path string, data []byte, mode os.FileMode) error {
