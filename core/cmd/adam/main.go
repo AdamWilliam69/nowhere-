@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/apply"
-	"github.com/siyep/nowhere-/core/internal/backup"
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/doctor"
@@ -39,7 +38,7 @@ type cliOpts struct {
 }
 
 func parseGlobalFlags(argv []string) (cliOpts, error) {
-	var o cliOpts
+	o := cliOpts{AssumeYes: os.Getenv("ADAM_ASSUME_YES") == "1", NonInteractive: os.Getenv("ADAM_NON_INTERACTIVE") == "1"}
 	for i := 0; i < len(argv); i++ {
 		a := argv[i]
 		switch {
@@ -97,15 +96,15 @@ func printMissingLegacyError(stderr io.Writer, cmdLabel, mgr string, loc i18n.Lo
 	dlURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/nowhere-install.sh", DefaultRepo, DefaultTag)
 	if loc.Lang == "en" {
 		fmt.Fprintf(stderr, "Error: command %q requires the Bash manager script, which is missing: %s\n", cmdLabel, mgr)
-		fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), full 'backup', and protocol wizards are provided by the Bash manager.")
+		fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), live 'restore', and protocol wizards are provided by the Bash manager.")
 		fmt.Fprintf(stderr, "Install it with:\n  curl -fsSL %s -o %s && chmod 755 %s\n", dlURL, mgr, mgr)
 		fmt.Fprintf(stderr, "Or re-run: adam-bootstrap.sh --tag %s\n", DefaultTag)
 		return
 	}
 	// Default zh mode includes bilingual English guidance so non-Chinese users also understand immediately.
 	fmt.Fprintf(stderr, "错误：命令 %q 需要 Bash 管理脚本，但文件不存在 / Command %q requires the Bash manager script (missing): %s\n", cmdLabel, cmdLabel, mgr)
-	fmt.Fprintln(stderr, "说明：交互菜单、快捷命令 zt(status) / pz(config) / cxpz(reconfig) / cq(restart)、完整 backup 及协议向导均由 Bash 管理脚本提供。")
-	fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), full 'backup', and wizards require the Bash manager.")
+	fmt.Fprintln(stderr, "说明：交互菜单、快捷命令 zt(status) / pz(config) / cxpz(reconfig) / cq(restart)、实机 restore 及协议向导均由 Bash 管理脚本提供。")
+	fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), live 'restore', and wizards require the Bash manager.")
 	fmt.Fprintf(stderr, "修复 / Install:\n  curl -fsSL %s -o %s && chmod 755 %s\n", dlURL, mgr, mgr)
 	fmt.Fprintf(stderr, "或重新运行 / Or run: adam-bootstrap.sh --tag %s\n", DefaultTag)
 }
@@ -226,10 +225,10 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleApply(rest, stdout, stderr, loc)
 
 	case "restore":
-		return handleRestore(rest, stdout, stderr, loc)
+		return handleRestore(rest, argv, stdout, stderr, opts, loc)
 
 	case "backup":
-		return handleBackup(rest, argv, stdout, stderr, loc)
+		return handleBackup(rest, stdout, stderr, opts, loc)
 
 	default:
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
@@ -501,113 +500,6 @@ func handleApply(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 	return 0
 }
 
-func handleRestore(args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
-	var archive string
-	validateOnly := false
-	rootDir := os.Getenv("ADAM_ROOT_PREFIX")
-	if rootDir == "" {
-		rootDir = "/"
-	}
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--validate-only":
-			validateOnly = true
-		case "--root":
-			if i+1 < len(args) {
-				i++
-				rootDir = args[i]
-			}
-		default:
-			if archive == "" {
-				archive = args[i]
-			}
-		}
-	}
-	if archive == "" {
-		fmt.Fprintln(stderr, "usage: adam-core restore <archive.tgz|.tgz.enc> [--validate-only] [--root <dir>]")
-		return 1
-	}
-	work := archive
-	if strings.HasSuffix(archive, ".enc") || backup.IsEncryptedFile(archive) {
-		pass := os.Getenv("ADAM_BACKUP_PASSPHRASE")
-		if pass == "" {
-			fmt.Fprintln(stderr, "ADAM_BACKUP_PASSPHRASE required for encrypted backup")
-			return 1
-		}
-		tmp, err := os.CreateTemp("", "adam-restore-*.tgz")
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		work = tmp.Name()
-		_ = tmp.Close()
-		defer os.Remove(work)
-		if err := backup.DecryptFile(archive, work, pass); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-	}
-	if validateOnly {
-		if err := backup.ValidateArchive(work); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		fmt.Fprintln(stdout, loc.T("备份归档安全校验通过"))
-		return 0
-	}
-	if err := backup.ExtractValidated(work, rootDir); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	fmt.Fprintln(stdout, loc.T("恢复完成"))
-	return 0
-}
-
-func handleBackup(args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
-	var src, dst string
-	encrypt := false
-	hasInOut := false
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--encrypt", "-e":
-			encrypt = true
-		case "--in":
-			hasInOut = true
-			if i+1 < len(args) {
-				i++
-				src = args[i]
-			}
-		case "--out":
-			hasInOut = true
-			if i+1 < len(args) {
-				i++
-				dst = args[i]
-			}
-		}
-	}
-	// Pure-Go archive encryption mode is explicitly triggered via --in and --out.
-	if encrypt && src != "" && dst != "" {
-		pass := os.Getenv("ADAM_BACKUP_PASSPHRASE")
-		if pass == "" {
-			fmt.Fprintln(stderr, "ADAM_BACKUP_PASSPHRASE required for --encrypt")
-			return 1
-		}
-		if err := backup.EncryptFile(src, dst, pass); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		fmt.Fprintf(stdout, "%s: %s\n", loc.T("备份完成"), dst)
-		return 0
-	}
-	if hasInOut {
-		fmt.Fprintln(stderr, "usage: adam-core backup --encrypt --in <file.tgz> --out <file.tgz.enc>")
-		return 1
-	}
-	// 'backup' without --in/--out (e.g. 'adam backup' or 'adam backup --encrypt') delegates
-	// to the Bash manager's full backup creation flow.
-	return delegateOrMissing("backup", fullArgv, stdout, stderr, loc)
-}
-
 func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "%s: adam [--lang zh|en] [--yes|-y] [--non-interactive] [%s]\n\n", loc.T("用法"), loc.T("命令"))
 	fmt.Fprintln(w, loc.T("全局选项:"))
@@ -624,7 +516,7 @@ func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "  %-46s %s\n", "apply <file|--env> [--dry-run]", loc.T("声明式无头部署（支持 KEY=VAL 或 KEY=\"VAL\" 配置档）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "doctor [--json]", loc.T("系统、服务与权限一键诊断"))
 	fmt.Fprintf(w, "  %-46s %s\n", "restore <file> [--validate-only] [--root <d>]", loc.T("C1/C2 加固归档安全校验与恢复"))
-	fmt.Fprintf(w, "  %-46s %s\n", "backup [--encrypt [--in <f> --out <f.enc>]]", loc.T("纯 Go 加密已有 .tgz（不带 --in/--out 时委派给 Bash 创建备份）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "backup [--encrypt [--in <f> --out <f.enc>]]", loc.T("备份受管配置，也可加密已有归档"))
 	fmt.Fprintf(w, "  %-46s %s\n", "lang [zh|en]", loc.T("查看或切换持久化界面语言"))
 	fmt.Fprintf(w, "  %-46s %s\n", "generate-key", loc.T("生成 32 位十六进制 Nowhere v3 共享密钥"))
 	fmt.Fprintf(w, "\n%s\n", loc.T("其他交互向导、协议子命令（status/config/migrate-tls2 等）及快捷命令（zt/pz/cxpz/cq）均自动委派给 Bash 管理脚本。"))

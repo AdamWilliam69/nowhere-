@@ -5,16 +5,9 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/pbkdf2"
-	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -23,9 +16,9 @@ import (
 )
 
 const (
-	opensslMagic   = "Salted__"
-	pbkdf2Iter     = 600000
-	maxMemberBytes = 16 * 1024 * 1024
+	maxMemberBytes  = 16 << 20
+	maxArchiveBytes = 512 << 20
+	maxMembers      = 20000
 )
 
 var (
@@ -34,9 +27,9 @@ var (
 	symDstRe              = regexp.MustCompile(`^\.\./\.\./archive/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$`)
 
 	allowedDirs = []*regexp.Regexp{
-		regexp.MustCompile(`^etc/nowhere(/certs)?$`),
+		regexp.MustCompile(`^etc/nowhere(/certs(/\.pair\.[A-Za-z0-9]{6})?)?$`),
 		regexp.MustCompile(`^etc/snell(/ports)?$`),
-		regexp.MustCompile(`^etc/adam-xray(/(conf\.d|nodes|fwd|certs(/[A-Za-z0-9._-]+)?))?$`),
+		regexp.MustCompile(`^etc/adam-xray(/(conf\.d|nodes|fwd|forward|certs(/[A-Za-z0-9._-]+)?))?$`),
 		regexp.MustCompile(`^etc/adam-realm(/(conf\.d|rules))?$`),
 		regexp.MustCompile(`^etc/adam-caddy(/sites)?$`),
 		regexp.MustCompile(`^etc/adam-cloudflared$`),
@@ -49,15 +42,15 @@ var (
 	}
 
 	allowedFiles = []*regexp.Regexp{
-		regexp.MustCompile(`^etc/nowhere/(nowhere\.env|egress\.env|role|version\.txt|prev-version\.txt|tls-pin\.txt|config\.txt|egress-config\.txt|\.install-draft\.env)$`),
-		regexp.MustCompile(`^etc/nowhere/certs/[A-Za-z0-9._-]+\.pem$`),
-		regexp.MustCompile(`^etc/snell/(snell-server\.conf|adam-snell\.env)$`),
+		regexp.MustCompile(`^etc/nowhere/(nowhere\.env|egress\.env|role|version\.txt|prev-version\.txt|version\.previous\.txt|tls-pin\.txt|config\.txt|egress-config\.txt|\.install-draft\.env)$`),
+		regexp.MustCompile(`^etc/nowhere/certs/(\.pair\.[A-Za-z0-9]{6}/)?[A-Za-z0-9._-]+\.pem$`),
+		regexp.MustCompile(`^etc/snell/(snell-server\.conf|adam-snell\.env|version\.txt)$`),
 		regexp.MustCompile(`^etc/snell/ports/[0-9]+\.conf$`),
-		regexp.MustCompile(`^etc/adam-xray/(config\.json|state\.env|[A-Za-z0-9._-]+\.json)$`),
+		regexp.MustCompile(`^etc/adam-xray/(config\.json|state\.env|adam-xray\.env|[A-Za-z0-9._-]+\.json)$`),
 		regexp.MustCompile(`^etc/adam-xray/conf\.d/[A-Za-z0-9._-]+\.json$`),
-		regexp.MustCompile(`^etc/adam-xray/(nodes|fwd)/[A-Za-z0-9._-]+\.env$`),
+		regexp.MustCompile(`^etc/adam-xray/(nodes|fwd|forward)/[A-Za-z0-9._-]+\.env$`),
 		regexp.MustCompile(`^etc/adam-xray/certs/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$`),
-		regexp.MustCompile(`^etc/adam-realm/(config\.toml|state\.env)$`),
+		regexp.MustCompile(`^etc/adam-realm/(config\.toml|state\.env|version\.txt)$`),
 		regexp.MustCompile(`^etc/adam-realm/conf\.d/[A-Za-z0-9._-]+\.toml$`),
 		regexp.MustCompile(`^etc/adam-realm/rules/[A-Za-z0-9._-]+\.env$`),
 		regexp.MustCompile(`^etc/adam-caddy/(Caddyfile|adam-caddy\.env)$`),
@@ -134,301 +127,193 @@ func validateF2BJail(norm string, data []byte) error {
 
 // ValidateArchive performs full C1 + C2 static and content inspection on a .tar.gz backup archive.
 func ValidateArchive(archivePath string) error {
-	f, err := os.Open(archivePath)
+	f, err := openArchiveFile(archivePath)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	gz, err := gzip.NewReader(f)
+	return inspectArchive(f, nil)
+}
+
+type archiveVisitor func(*tar.Header, string, []byte) error
+
+// inspectArchive checks names, types and contents before exposing an entry to the visitor.
+func inspectArchive(input io.Reader, visit archiveVisitor) error {
+	gz, err := gzip.NewReader(input)
 	if err != nil {
 		return fmt.Errorf("corrupt gzip stream: %w", err)
 	}
 	defer gz.Close()
-
-	tr := tar.NewReader(gz)
+	limited := &io.LimitedReader{R: gz, N: maxArchiveBytes + 1}
+	reader := tar.NewReader(limited)
+	seen := make(map[string]bool)
 	for {
-		hdr, err := tr.Next()
+		hdr, err := reader.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			return fmt.Errorf("corrupt tar stream: %w", err)
 		}
-		raw := hdr.Name
-		if raw == "" || hasCtrl(raw) {
-			return fmt.Errorf("empty or control-char path in archive: %q", raw)
-		}
-		if strings.Contains(raw, "//") || strings.Contains(raw, "/./") || raw == "." || strings.HasPrefix(raw, "./") || strings.HasSuffix(raw, "/.") {
-			return fmt.Errorf("non-canonical path in archive: %s", raw)
-		}
-		if (hdr.Mode & 0o7000) != 0 {
-			return fmt.Errorf("special permission bits (SUID/SGID/sticky) forbidden: %s (%o)", raw, hdr.Mode)
-		}
-		norm := strings.TrimPrefix(raw, "/")
-		if hdr.Typeflag == tar.TypeDir {
-			norm = strings.TrimSuffix(norm, "/")
-		}
-		if norm == "" || strings.HasPrefix(norm, "/") {
-			return fmt.Errorf("illegal leading slash or empty path: %s", raw)
-		}
-		for _, p := range strings.Split(norm, "/") {
-			if p == "" || p == "." || p == ".." || strings.Contains(p, "..") {
-				return fmt.Errorf("path traversal component forbidden: %s", raw)
-			}
-		}
-
-		switch hdr.Typeflag {
-		case tar.TypeLink, tar.TypeChar, tar.TypeBlock, tar.TypeFifo:
-			return fmt.Errorf("unsafe archive member type (hardlink/device/fifo): %s", raw)
-		case tar.TypeSymlink:
-			dst := hdr.Linkname
-			if dst == "" || hasCtrl(dst) || strings.Contains(dst, "//") || strings.Contains(dst, "/./") || strings.HasPrefix(dst, "/") {
-				return fmt.Errorf("unsafe symlink target: %s -> %s", raw, dst)
-			}
-			if norm == "etc/nowhere/certs/active" && nowhereCertGeneration.MatchString(dst) {
-				continue
-			}
-			if !symSrcRe.MatchString(norm) {
-				return fmt.Errorf("disallowed symlink source path: %s", raw)
-			}
-			if !symDstRe.MatchString(dst) {
-				return fmt.Errorf("disallowed symlink target path: %s -> %s", raw, dst)
-			}
-			tparts := strings.Split(dst, "/")
-			if len(tparts) != 5 {
-				return fmt.Errorf("traversal in symlink target: %s -> %s", raw, dst)
-			}
-			for _, p := range tparts[3:] {
-				if p == "" || p == "." || p == ".." || strings.Contains(p, "..") {
-					return fmt.Errorf("traversal in symlink target: %s -> %s", raw, dst)
-				}
-			}
-			continue
-		case tar.TypeDir:
-			if !matchesAny(norm, allowedDirs) {
-				return fmt.Errorf("disallowed directory in archive: %s", raw)
-			}
-			continue
-		case tar.TypeReg:
-			// proceed to file allowlist + content validation
-		default:
-			return fmt.Errorf("unsupported tar member type %q: %s", hdr.Typeflag, raw)
-		}
-
-		if strings.HasSuffix(norm, ".sh") || norm == "etc/nowhere/cert-sync.sh" || strings.HasPrefix(norm, "etc/letsencrypt/renewal-hooks") {
-			return fmt.Errorf("executable script or renewal-hook forbidden in archive: %s", raw)
-		}
-		if !matchesAny(norm, allowedFiles) {
-			return fmt.Errorf("disallowed file path in archive: %s", raw)
-		}
-		if hdr.Size > maxMemberBytes {
-			return fmt.Errorf("archive member too large (%d bytes): %s", hdr.Size, raw)
-		}
-		data, err := io.ReadAll(io.LimitReader(tr, maxMemberBytes+1))
+		norm, err := inspectHeader(hdr)
 		if err != nil {
 			return err
 		}
-		if len(data) > maxMemberBytes {
-			return fmt.Errorf("archive member exceeds size limit: %s", raw)
+		if len(seen) >= maxMembers || seen[norm] {
+			return fmt.Errorf("duplicate entry or too many entries: %s", norm)
 		}
-
-		switch {
-		case strings.HasSuffix(norm, ".env"):
-			if _, err := config.ParseEnvBytes(data, nil); err != nil {
-				return fmt.Errorf("unsafe env file %s: %w", norm, err)
-			}
-		case norm == "etc/fail2ban/jail.d/adam-sshd.local":
-			if err := validateF2BJail(norm, data); err != nil {
-				return err
-			}
-		case strings.HasPrefix(norm, "etc/letsencrypt/renewal/") && strings.HasSuffix(norm, ".conf"):
-			sc := bufio.NewScanner(bytes.NewReader(data))
-			lineNo := 0
-			for sc.Scan() {
-				lineNo++
-				if renewalHookRe.MatchString(sc.Text()) {
-					return fmt.Errorf("forbidden renewal hook directive in %s:%d", norm, lineNo)
-				}
-			}
-		case norm == "etc/cloudflare/credentials.ini":
-			if !utf8.Valid(data) {
-				return fmt.Errorf("invalid utf-8 in %s", norm)
-			}
-			sc := bufio.NewScanner(bytes.NewReader(data))
-			lineNo := 0
-			for sc.Scan() {
-				lineNo++
-				line := strings.TrimSpace(sc.Text())
-				if line == "" || strings.HasPrefix(line, "#") {
-					continue
-				}
-				if !cfCredRe.MatchString(line) {
-					return fmt.Errorf("invalid cloudflare credentials line in %s:%d", norm, lineNo)
-				}
-			}
-		case norm == "etc/adam/lang":
-			v := strings.ToLower(strings.TrimSpace(string(data)))
-			if v != "zh" && v != "en" {
-				return fmt.Errorf("invalid lang value %q", v)
-			}
-		case norm == "etc/nowhere/role":
-			v := strings.ToLower(strings.TrimSpace(string(data)))
-			if v != "portal" && v != "egress" {
-				return fmt.Errorf("invalid role value %q", v)
-			}
-		}
-	}
-	return nil
-}
-
-// ExtractValidated validates archivePath first, then safely extracts into rootDir without SUID/SGID/sticky bits.
-func ExtractValidated(archivePath, rootDir string) error {
-	if err := ValidateArchive(archivePath); err != nil {
-		return err
-	}
-	f, err := os.Open(archivePath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-
-	absRoot, err := filepath.Abs(rootDir)
-	if err != nil {
-		return err
-	}
-	tr := tar.NewReader(gz)
-	for {
-		hdr, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		rel := strings.TrimPrefix(hdr.Name, "/")
-		rel = strings.TrimSuffix(rel, "/")
-		dst := filepath.Join(absRoot, filepath.FromSlash(rel))
-		if !strings.HasPrefix(dst, absRoot+string(os.PathSeparator)) && dst != absRoot {
-			return fmt.Errorf("escape outside target root: %s", dst)
-		}
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(dst, 0o750); err != nil {
-				return err
-			}
-		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
-				return err
-			}
-			_ = os.Remove(dst)
-			if err := os.Symlink(hdr.Linkname, dst); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
-				return err
-			}
-			mode := os.FileMode(0o600)
-			if strings.HasSuffix(rel, ".conf") || strings.HasSuffix(rel, ".pem") || strings.HasSuffix(rel, ".local") {
-				mode = 0o640
-			}
-			data, err := io.ReadAll(io.LimitReader(tr, maxMemberBytes))
+		seen[norm] = true
+		var data []byte
+		if hdr.Typeflag == tar.TypeReg {
+			data, err = io.ReadAll(reader)
 			if err != nil {
 				return err
 			}
-			if err := os.WriteFile(dst, data, mode); err != nil {
+			if err := inspectPayload(norm, data); err != nil {
+				return err
+			}
+		}
+		if visit != nil {
+			if err := visit(hdr, norm, data); err != nil {
 				return err
 			}
 		}
 	}
+	// Consume tar padding and check gzip CRC before accepting the archive.
+	if _, err := io.Copy(io.Discard, limited); err != nil {
+		return fmt.Errorf("corrupt gzip stream: %w", err)
+	}
+	if limited.N <= 0 {
+		return fmt.Errorf("archive exceeds %d uncompressed bytes", maxArchiveBytes)
+	}
 	return nil
 }
 
-// EncryptFile encrypts srcPath to dstPath using OpenSSL-interoperable AES-256-CBC + PBKDF2-HMAC-SHA256 (600,000 iters).
-func EncryptFile(srcPath, dstPath, passphrase string) error {
-	plain, err := os.ReadFile(srcPath)
-	if err != nil {
-		return err
+func inspectHeader(hdr *tar.Header) (string, error) {
+	raw := hdr.Name
+	if raw == "" || hasCtrl(raw) {
+		return "", fmt.Errorf("empty or control-char path in archive: %q", raw)
 	}
-	salt := make([]byte, 8)
-	if _, err := rand.Read(salt); err != nil {
-		return err
+	if strings.Contains(raw, "//") || strings.Contains(raw, "/./") || raw == "." || strings.HasPrefix(raw, "./") || strings.HasSuffix(raw, "/.") {
+		return "", fmt.Errorf("non-canonical path in archive: %s", raw)
 	}
-	dk, err := pbkdf2.Key(sha256.New, passphrase, salt, pbkdf2Iter, 48)
-	if err != nil {
-		return err
+	if (hdr.Mode & 0o7000) != 0 {
+		return "", fmt.Errorf("special permission bits (SUID/SGID/sticky) forbidden: %s (%o)", raw, hdr.Mode)
 	}
-	key, iv := dk[:32], dk[32:48]
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return err
+	norm := strings.TrimPrefix(raw, "/")
+	if hdr.Typeflag == tar.TypeDir {
+		norm = strings.TrimSuffix(norm, "/")
 	}
-	padLen := aes.BlockSize - (len(plain) % aes.BlockSize)
-	padded := make([]byte, len(plain)+padLen)
-	copy(padded, plain)
-	for i := len(plain); i < len(padded); i++ {
-		padded[i] = byte(padLen)
+	if norm == "" || strings.HasPrefix(norm, "/") {
+		return "", fmt.Errorf("illegal leading slash or empty path: %s", raw)
 	}
-	ciphertext := make([]byte, len(padded))
-	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext, padded)
-
-	out := make([]byte, 0, len(opensslMagic)+len(salt)+len(ciphertext))
-	out = append(out, []byte(opensslMagic)...)
-	out = append(out, salt...)
-	out = append(out, ciphertext...)
-	return os.WriteFile(dstPath, out, 0o600)
-}
-
-// DecryptFile decrypts an OpenSSL-compatible AES-256-CBC PBKDF2-HMAC-SHA256 (600,000 iters) file.
-func DecryptFile(srcPath, dstPath, passphrase string) error {
-	raw, err := os.ReadFile(srcPath)
-	if err != nil {
-		return err
-	}
-	if len(raw) < 16+aes.BlockSize || string(raw[:8]) != opensslMagic {
-		return fmt.Errorf("not an OpenSSL Salted__ encrypted file")
-	}
-	salt := raw[8:16]
-	ciphertext := raw[16:]
-	if len(ciphertext)%aes.BlockSize != 0 {
-		return fmt.Errorf("invalid ciphertext block alignment")
-	}
-	dk, err := pbkdf2.Key(sha256.New, passphrase, salt, pbkdf2Iter, 48)
-	if err != nil {
-		return err
-	}
-	key, iv := dk[:32], dk[32:48]
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return err
-	}
-	plain := make([]byte, len(ciphertext))
-	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, ciphertext)
-	padLen := int(plain[len(plain)-1])
-	if padLen < 1 || padLen > aes.BlockSize || padLen > len(plain) {
-		return fmt.Errorf("decryption failed (bad passphrase or corrupt padding)")
-	}
-	for i := len(plain) - padLen; i < len(plain); i++ {
-		if int(plain[i]) != padLen {
-			return fmt.Errorf("decryption failed (bad passphrase or corrupt padding)")
+	for _, p := range strings.Split(norm, "/") {
+		if p == "" || p == "." || p == ".." || strings.Contains(p, "..") {
+			return "", fmt.Errorf("path traversal component forbidden: %s", raw)
 		}
 	}
-	return os.WriteFile(dstPath, plain[:len(plain)-padLen], 0o600)
+
+	switch hdr.Typeflag {
+	case tar.TypeLink, tar.TypeChar, tar.TypeBlock, tar.TypeFifo:
+		return "", fmt.Errorf("unsafe archive member type (hardlink/device/fifo): %s", raw)
+	case tar.TypeSymlink:
+		dst := hdr.Linkname
+		if dst == "" || hasCtrl(dst) || strings.Contains(dst, "//") || strings.Contains(dst, "/./") || strings.HasPrefix(dst, "/") {
+			return "", fmt.Errorf("unsafe symlink target: %s -> %s", raw, dst)
+		}
+		if norm == "etc/nowhere/certs/active" && nowhereCertGeneration.MatchString(dst) {
+			return norm, nil
+		}
+		if !symSrcRe.MatchString(norm) {
+			return "", fmt.Errorf("disallowed symlink source path: %s", raw)
+		}
+		if !symDstRe.MatchString(dst) {
+			return "", fmt.Errorf("disallowed symlink target path: %s -> %s", raw, dst)
+		}
+		tparts := strings.Split(dst, "/")
+		if len(tparts) != 5 {
+			return "", fmt.Errorf("traversal in symlink target: %s -> %s", raw, dst)
+		}
+		for _, p := range tparts[3:] {
+			if p == "" || p == "." || p == ".." || strings.Contains(p, "..") {
+				return "", fmt.Errorf("traversal in symlink target: %s -> %s", raw, dst)
+			}
+		}
+		return norm, nil
+	case tar.TypeDir:
+		if !matchesAny(norm, allowedDirs) {
+			return "", fmt.Errorf("disallowed directory in archive: %s", raw)
+		}
+		return norm, nil
+	case tar.TypeReg:
+		// proceed to file allowlist + content validation
+	default:
+		return "", fmt.Errorf("unsupported tar member type %q: %s", hdr.Typeflag, raw)
+	}
+
+	if strings.HasSuffix(norm, ".sh") || norm == "etc/nowhere/cert-sync.sh" || strings.HasPrefix(norm, "etc/letsencrypt/renewal-hooks") {
+		return "", fmt.Errorf("executable script or renewal-hook forbidden in archive: %s", raw)
+	}
+	if !matchesAny(norm, allowedFiles) {
+		return "", fmt.Errorf("disallowed file path in archive: %s", raw)
+	}
+	if hdr.Size > maxMemberBytes {
+		return "", fmt.Errorf("archive member too large (%d bytes): %s", hdr.Size, raw)
+	}
+	return norm, nil
 }
 
-// IsEncryptedFile checks whether path begins with the OpenSSL "Salted__" header.
-func IsEncryptedFile(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
+func inspectPayload(norm string, data []byte) error {
+	switch {
+	case strings.HasSuffix(norm, ".env"):
+		if _, err := config.ParseEnvBytes(data, nil); err != nil {
+			return fmt.Errorf("unsafe env file %s: %w", norm, err)
+		}
+	case norm == "etc/fail2ban/jail.d/adam-sshd.local":
+		if err := validateF2BJail(norm, data); err != nil {
+			return err
+		}
+	case strings.HasPrefix(norm, "etc/letsencrypt/renewal/") && strings.HasSuffix(norm, ".conf"):
+		sc := bufio.NewScanner(bytes.NewReader(data))
+		lineNo := 0
+		for sc.Scan() {
+			lineNo++
+			if renewalHookRe.MatchString(sc.Text()) {
+				return fmt.Errorf("forbidden renewal hook directive in %s:%d", norm, lineNo)
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return err
+		}
+	case norm == "etc/cloudflare/credentials.ini":
+		if !utf8.Valid(data) {
+			return fmt.Errorf("invalid utf-8 in %s", norm)
+		}
+		sc := bufio.NewScanner(bytes.NewReader(data))
+		lineNo := 0
+		for sc.Scan() {
+			lineNo++
+			line := strings.TrimSpace(sc.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if !cfCredRe.MatchString(line) {
+				return fmt.Errorf("invalid cloudflare credentials line in %s:%d", norm, lineNo)
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return err
+		}
+	case norm == "etc/adam/lang":
+		v := strings.ToLower(strings.TrimSpace(string(data)))
+		if v != "zh" && v != "en" {
+			return fmt.Errorf("invalid lang value %q", v)
+		}
+	case norm == "etc/nowhere/role":
+		v := strings.ToLower(strings.TrimSpace(string(data)))
+		if v != "portal" && v != "egress" {
+			return fmt.Errorf("invalid role value %q", v)
+		}
 	}
-	defer f.Close()
-	buf := make([]byte, 8)
-	n, err := io.ReadFull(f, buf)
-	return err == nil && n == 8 && string(buf) == opensslMagic
+	return nil
 }

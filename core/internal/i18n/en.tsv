@@ -2521,7 +2521,7 @@ Nowhere 受管 TLS 证书状态正常	Nowhere managed TLS certificate is healthy
 声明式无头部署（支持 KEY=VAL 或 KEY="VAL" 配置档）	Declarative headless deployment (accepts KEY=VAL or KEY="VAL" profiles)
 系统、服务与权限一键诊断	System, service & permission diagnostics
 C1/C2 加固归档安全校验与恢复	C1/C2 hardened archive validation & restore
-纯 Go 加密已有 .tgz（不带 --in/--out 时委派给 Bash 创建备份）	Encrypt an existing .tgz (without --in/--out delegates to Bash full backup)
+备份受管配置，也可加密已有归档	Back up managed configuration or encrypt an existing archive
 查看或切换持久化界面语言	Show or switch persisted UI language
 生成 32 位十六进制 Nowhere v3 共享密钥	Generate CSPRNG 32-hex Nowhere v3 shared key
 其他交互向导、协议子命令（status/config/migrate-tls2 等）及快捷命令（zt/pz/cxpz/cq）均自动委派给 Bash 管理脚本。	Other interactive wizards, protocol commands (status/config/migrate-tls2, etc.), and shortcuts (zt/pz/cxpz/cq) automatically delegate to the Bash manager.

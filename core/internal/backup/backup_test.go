@@ -109,7 +109,7 @@ func TestValidateAndExtract_GoodArchiveAndSymlink(t *testing.T) {
 func TestOpenSSLPBKDF2Interoperability(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "plain.bin")
-	want := []byte("adam-core openssl pbkdf2 600000 cross-compatibility payload\n")
+	want := bytes.Repeat([]byte("adam-core openssl pbkdf2 600000 cross-compatibility payload\n"), 3000)
 	if err := os.WriteFile(src, want, 0o600); err != nil {
 		t.Fatal(err)
 	}

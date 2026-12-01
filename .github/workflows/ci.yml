@@ -71,12 +71,12 @@ jobs:
           ../scripts/build-core.sh "${RUNNER_TEMP}/adam-core"
           ls -lh "${RUNNER_TEMP}/adam-core"
 
-      - name: Run adam-core port contracts on Debian, Rocky and Alpine
+      - name: Run adam-core port and backup contracts on Debian, Rocky and Alpine
         run: |
-          shellcheck -s sh -S warning tests/contract/ports.sh
+          shellcheck -s sh -S warning tests/contract/*.sh
           for image in debian:12-slim rockylinux:9 alpine:3.22; do
             docker run --rm --network=none \
               --mount "type=bind,source=${RUNNER_TEMP}/adam-core/adam-core-linux-amd64,target=/adam-core,readonly" \
-              --mount "type=bind,source=${GITHUB_WORKSPACE}/tests/contract/ports.sh,target=/contract.sh,readonly" \
-              "$image" /bin/sh /contract.sh /adam-core --container-live
+              --mount "type=bind,source=${GITHUB_WORKSPACE}/tests/contract,target=/contract,readonly" \
+              "$image" /bin/sh -ec '/bin/sh /contract/ports.sh /adam-core --container-live; /bin/sh /contract/backup.sh /adam-core'
           done

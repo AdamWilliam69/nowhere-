@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 	"unsafe"
 )
 
@@ -52,7 +53,8 @@ func (p *Prompter) Secret(label string) (answer string, err error) {
 		return "", fmt.Errorf("read terminal settings: %w", err)
 	}
 	hidden := original
-	hidden.Lflag &^= syscall.ECHO | syscall.ECHONL
+	hidden.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.ISIG | syscall.IEXTEN
+	hidden.Cc[syscall.VMIN], hidden.Cc[syscall.VTIME] = 1, 0
 	if err := ioctl(p.tty, syscall.TCSETS, &hidden); err != nil {
 		return "", fmt.Errorf("disable terminal echo: %w", err)
 	}
@@ -61,7 +63,39 @@ func (p *Prompter) Secret(label string) (answer string, err error) {
 		_, printErr := fmt.Fprintln(p.output)
 		err = errors.Join(err, restoreErr, printErr)
 	}()
-	return p.Line(label)
+	if _, err := fmt.Fprint(p.output, label); err != nil {
+		return "", err
+	}
+	// Handle interrupt and editing characters while echo is off so a keyboard
+	// interrupt can return through the terminal restoration above.
+	var data []byte
+	isControl := func(c byte, index int) bool {
+		return original.Cc[index] != 0 && c == original.Cc[index]
+	}
+	for {
+		c, err := p.in.ReadByte()
+		if err != nil {
+			return "", err
+		}
+		switch {
+		case c == '\n' || c == '\r':
+			return string(data), nil
+		case isControl(c, syscall.VINTR) || isControl(c, syscall.VQUIT) || isControl(c, syscall.VSUSP):
+			return "", fmt.Errorf("terminal input interrupted")
+		case isControl(c, syscall.VEOF):
+			if len(data) == 0 {
+				return "", io.EOF
+			}
+			return string(data), nil
+		case isControl(c, syscall.VERASE):
+			_, size := utf8.DecodeLastRune(data)
+			data = data[:len(data)-size]
+		case isControl(c, syscall.VKILL):
+			data = data[:0]
+		default:
+			data = append(data, c)
+		}
+	}
 }
 
 func ioctl(file *os.File, request uintptr, state *syscall.Termios) error {
