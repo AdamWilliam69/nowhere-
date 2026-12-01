@@ -105,6 +105,28 @@ func Validate(kv map[string]string, p TargetPaths) error {
 	}
 	reg := p.portRegistry()
 
+	ctx := context.Background()
+	check := func(port int, proto, component, process string) error {
+		if owner, conflict := reg.CheckConflict(port, proto, component); conflict {
+			return fmt.Errorf("port conflict: %d/%s owned by %s", port, proto, owner)
+		}
+		if p.RootPrefix != "" {
+			return nil
+		}
+		owner, _ := reg.CheckConflict(port, proto, "")
+		if owner != component {
+			process = ""
+		}
+		used, err := ports.ListeningOther(ctx, port, proto, process)
+		if err != nil {
+			return err
+		}
+		if used {
+			return fmt.Errorf("port conflict: %d/%s already listening", port, proto)
+		}
+		return nil
+	}
+
 	nwEnable := kv["APPLY_NOWHERE_ENABLE"] == "1"
 	snEnable := kv["APPLY_SNELL_ENABLE"] == "1"
 	nwPort := 443
@@ -180,13 +202,13 @@ func Validate(kv map[string]string, p TargetPaths) error {
 			}
 		}
 		if netMode == "mix" || netMode == "tcp" {
-			if owner, conflict := reg.CheckConflict(nwPort, "tcp", "nowhere"); conflict {
-				return fmt.Errorf("port conflict: %d/tcp owned by %s", nwPort, owner)
+			if err := check(nwPort, "tcp", "nowhere", "nowhere"); err != nil {
+				return err
 			}
 		}
 		if netMode == "mix" || netMode == "udp" {
-			if owner, conflict := reg.CheckConflict(nwPort, "udp", "nowhere"); conflict {
-				return fmt.Errorf("port conflict: %d/udp owned by %s", nwPort, owner)
+			if err := check(nwPort, "udp", "nowhere", "nowhere"); err != nil {
+				return err
 			}
 		}
 	}
@@ -206,8 +228,8 @@ func Validate(kv map[string]string, p TargetPaths) error {
 		if nwEnable && kv["APPLY_NOWHERE_NET"] != "udp" && sp == nwPort {
 			return fmt.Errorf("internal profile conflict: Snell and Nowhere share port %d", sp)
 		}
-		if owner, conflict := reg.CheckConflict(sp, "tcp", "snell"); conflict {
-			return fmt.Errorf("port conflict: %d/tcp owned by %s", sp, owner)
+		if err := check(sp, "tcp", "snell", "snell-server"); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -215,8 +237,20 @@ func Validate(kv map[string]string, p TargetPaths) error {
 
 // Execute validates and applies a declarative profile (when dryRun is true, no files are written).
 func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error) {
+	if p.RootPrefix == "" && !dryRun {
+		return nil, fmt.Errorf("native apply writes require a sandbox root")
+	}
 	if err := Validate(kv, p); err != nil {
 		return nil, err
+	}
+	if p.RootPrefix == "" && kv["APPLY_NOWHERE_ENABLE"] == "1" {
+		host := def(kv["APPLY_NOWHERE_PUBLIC_HOST"], kv["APPLY_NOWHERE_DOMAIN"])
+		if host == "" {
+			host = discoverPublicHost(context.Background())
+		}
+		if !config.IsSafeHost(host) {
+			return nil, fmt.Errorf("could not determine a public host; specify APPLY_NOWHERE_PUBLIC_HOST")
+		}
 	}
 	var actions []string
 	initB := service.DetectInit(p.InitOverride)

@@ -68,6 +68,26 @@ func (c *Client) get(ctx context.Context, address string) (io.ReadCloser, error)
 	return resp.Body, nil
 }
 
+// Read returns a small HTTPS response subject to a caller-supplied byte limit.
+func (c *Client) Read(ctx context.Context, address string, limit int64) ([]byte, error) {
+	if limit <= 0 || limit == math.MaxInt64 {
+		return nil, fmt.Errorf("invalid response limit")
+	}
+	body, err := c.get(ctx, address)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("HTTPS response exceeds %d bytes", limit)
+	}
+	return data, nil
+}
+
 type Asset struct {
 	Name   string `json:"name"`
 	URL    string `json:"browser_download_url"`
@@ -90,17 +110,9 @@ func (c *Client) GitHubRelease(ctx context.Context, repository, tag string) (Rel
 	if tag != "" {
 		suffix = "/tags/" + tag
 	}
-	body, err := c.get(ctx, "https://api.github.com/repos/"+repository+"/releases"+suffix)
+	data, err := c.Read(ctx, "https://api.github.com/repos/"+repository+"/releases"+suffix, maxMetadataBytes)
 	if err != nil {
 		return Release{}, err
-	}
-	defer body.Close()
-	data, err := io.ReadAll(io.LimitReader(body, maxMetadataBytes+1))
-	if err != nil {
-		return Release{}, err
-	}
-	if len(data) > maxMetadataBytes {
-		return Release{}, fmt.Errorf("GitHub release response exceeds %d bytes", maxMetadataBytes)
 	}
 	var release Release
 	if err := json.Unmarshal(data, &release); err != nil {

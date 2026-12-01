@@ -1,0 +1,56 @@
+package apply
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/siyep/nowhere-/core/internal/netdl"
+)
+
+var nonPublic = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("2001:db8::/32"),
+}
+
+func isPublic(addr netip.Addr) bool {
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
+		return false
+	}
+	for _, space := range nonPublic {
+		if space.Contains(addr) {
+			return false
+		}
+	}
+	return true
+}
+
+func discoverPublicHost(ctx context.Context) string {
+	client := netdl.New()
+	for _, endpoint := range []string{
+		"https://api.ipify.org", "https://ipv4.icanhazip.com", "https://ifconfig.me/ip", "https://api64.ipify.org",
+	} {
+		try, cancel := context.WithTimeout(ctx, 4*time.Second)
+		body, err := client.Read(try, endpoint, 128)
+		cancel()
+		if err != nil {
+			continue
+		}
+		addr, err := netip.ParseAddr(strings.TrimSpace(string(body)))
+		if err == nil && addr.Zone() == "" && isPublic(addr.Unmap()) {
+			return addr.Unmap().String()
+		}
+	}
+	addresses, _ := net.InterfaceAddrs()
+	for _, address := range addresses {
+		prefix, err := netip.ParsePrefix(address.String())
+		if err == nil && isPublic(prefix.Addr().Unmap()) {
+			return prefix.Addr().Unmap().String()
+		}
+	}
+	return ""
+}

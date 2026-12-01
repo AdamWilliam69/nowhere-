@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -220,7 +221,10 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleFail2ban(rest, argv, stdout, stderr, opts, loc)
 
 	case "apply":
-		if os.Getenv("ADAM_ROOT_PREFIX") == "" {
+		if os.Getenv("ADAM_ROOT_PREFIX") == "" &&
+			!slices.Contains(rest, "--dry-run") &&
+			!slices.Contains(rest, "--help") &&
+			!slices.Contains(rest, "-h") {
 			return delegateOrMissing("apply", argv, stdout, stderr, loc)
 		}
 		return handleApply(rest, stdout, stderr, loc)
@@ -366,14 +370,19 @@ func handleApply(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 	var dryRun, useEnv bool
 	for _, a := range args {
 		switch a {
+		case "--help", "-h":
+			fmt.Fprintln(stdout, "usage: adam apply <profile.env|--env> [--dry-run]")
+			return 0
 		case "--dry-run":
 			dryRun = true
 		case "--env":
 			useEnv = true
 		default:
-			if profile == "" && !strings.HasPrefix(a, "-") {
-				profile = a
+			if profile != "" || strings.HasPrefix(a, "-") {
+				fmt.Fprintln(stderr, "usage: adam apply <profile.env|--env> [--dry-run]")
+				return 1
 			}
+			profile = a
 		}
 	}
 	var kv map[string]string
@@ -392,10 +401,11 @@ func handleApply(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 		return 1
 	}
 	paths := apply.DefaultPaths()
+	paths.InitOverride = os.Getenv("SVC_INIT_OVERRIDE")
 	if root := os.Getenv("ADAM_ROOT_PREFIX"); root != "" {
-		realRoot, err := filepath.EvalSymlinks(root)
-		if filepath.Clean(root) == "/" || (err == nil && realRoot == "/") {
-			fmt.Fprintln(stderr, "ADAM_ROOT_PREFIX must name an isolated sandbox root")
+		root, err := isolatedRoot(root)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		paths = apply.TargetPaths{

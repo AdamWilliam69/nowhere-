@@ -86,24 +86,50 @@ func endpointPort(endpoint string) string {
 
 // Listening checks socket addresses independently of whether the kernel shares process details.
 func Listening(ctx context.Context, root string, port int, proto string) (bool, error) {
+	return listeningOther(ctx, root, port, proto, "")
+}
+
+// ListeningOther excludes a service's verified process for a socket it already owns.
+func ListeningOther(ctx context.Context, port int, proto, process string) (bool, error) {
+	return listeningOther(ctx, "", port, proto, process)
+}
+
+func listeningOther(ctx context.Context, root string, port int, proto, process string) (bool, error) {
 	flag := "-tln"
 	if proto == "udp" {
 		flag = "-uln"
+	}
+	if process != "" {
+		flag += "p"
 	}
 	var ssErr error
 	if root == "" {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		var out []byte
-		out, ssErr = (execx.Runner{}).Output(ctx, "ss", "-H", flag)
+		runner := execx.Runner{}
+		out, ssErr = runner.Output(ctx, "ss", "-H", flag)
 		if ssErr == nil {
+			hidden, visibleOwner := false, false
 			for line := range strings.SplitSeq(string(out), "\n") {
 				fields := strings.Fields(line)
-				if len(fields) >= 4 && portNumber(endpointPort(fields[3])) == port {
+				if len(fields) < 4 || portNumber(endpointPort(fields[3])) != port {
+					continue
+				}
+				if process == "" {
 					return true, nil
 				}
+				if _, users, visible := strings.Cut(line, "users:("); visible {
+					visibleOwner = true
+					if !onlyOwner(users, process) {
+						return true, nil
+					}
+				} else {
+					hidden = true
+				}
 			}
-			return false, nil
+			// Some container mounts hide the process field even from the manager.
+			return hidden && (visibleOwner || runner.Run(ctx, "pgrep", "-x", process) != nil), nil
 		}
 	}
 
@@ -119,6 +145,9 @@ func Listening(ctx context.Context, root string, port int, proto string) (bool, 
 			continue
 		}
 		if found {
+			if process != "" && (execx.Runner{}).Run(ctx, "pgrep", "-x", process) == nil {
+				return false, nil
+			}
 			return true, nil
 		}
 		readable = true
@@ -130,6 +159,22 @@ func Listening(ctx context.Context, root string, port int, proto string) (bool, 
 		return false, fmt.Errorf("unable to inspect %s listeners: %w", proto, ssErr)
 	}
 	return false, nil
+}
+
+func onlyOwner(users, process string) bool {
+	found := false
+	for {
+		_, remaining, ok := strings.Cut(users, "(\"")
+		if !ok {
+			return found
+		}
+		name, rest, ok := strings.Cut(remaining, "\",")
+		if !ok || name != process {
+			return false
+		}
+		found = true
+		users = rest
+	}
 }
 
 func procListening(path, proto string, port int) (bool, error) {
