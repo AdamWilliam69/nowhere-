@@ -1,13 +1,13 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,6 +17,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/doctor"
+	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -82,18 +83,13 @@ func legacyManagerExists(mgr string) bool {
 }
 
 func execLegacyManager(mgr string, argv []string, stdout, stderr io.Writer) int {
-	cmd := exec.Command("bash", append([]string{mgr}, argv...)...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			return ee.ExitCode()
-		}
-		fmt.Fprintln(stderr, err)
-		return 1
+	runner := execx.Runner{In: os.Stdin, Out: stdout, Err: stderr}
+	err := runner.Run(context.Background(), "bash", append([]string{"--", mgr}, argv...)...)
+	if code, ok := execx.ExitCode(err); ok {
+		return code
 	}
-	return 0
+	fmt.Fprintln(stderr, err)
+	return 1
 }
 
 func printMissingLegacyError(stderr io.Writer, cmdLabel, mgr string, loc i18n.Localizer) {

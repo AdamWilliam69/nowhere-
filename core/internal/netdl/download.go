@@ -1,0 +1,194 @@
+// Package netdl fetches and verifies public release assets over HTTPS.
+package netdl
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"debug/elf"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+const maxMetadataBytes = 8 << 20
+
+type Client struct {
+	http *http.Client
+}
+
+func New() *Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	transport.DisableCompression = true
+	return &Client{http: &http.Client{
+		Transport: transport,
+		Timeout:   2 * time.Minute,
+		CheckRedirect: func(req *http.Request, previous []*http.Request) error {
+			if len(previous) >= 10 {
+				return fmt.Errorf("too many redirects")
+			}
+			return requireHTTPS(req.URL)
+		},
+	}}
+}
+
+func requireHTTPS(u *url.URL) error {
+	if u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return fmt.Errorf("download requires an HTTPS URL without user information")
+	}
+	return nil
+}
+
+func (c *Client) get(ctx context.Context, address string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireHTTPS(req.URL); err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("GET %s: %s", req.URL.Redacted(), resp.Status)
+	}
+	return resp.Body, nil
+}
+
+type Asset struct {
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Digest string `json:"digest"`
+	Size   int64  `json:"size"`
+}
+
+type Release struct {
+	Tag    string  `json:"tag_name"`
+	Assets []Asset `json:"assets"`
+}
+
+// GitHubRelease resolves a public release. An empty tag selects the latest release.
+func (c *Client) GitHubRelease(ctx context.Context, repository, tag string) (Release, error) {
+	owner, repo, ok := strings.Cut(repository, "/")
+	if !ok || !validPart(owner) || !validPart(repo) || (tag != "" && !validPart(tag)) {
+		return Release{}, fmt.Errorf("invalid GitHub repository or tag")
+	}
+	suffix := "/latest"
+	if tag != "" {
+		suffix = "/tags/" + tag
+	}
+	body, err := c.get(ctx, "https://api.github.com/repos/"+repository+"/releases"+suffix)
+	if err != nil {
+		return Release{}, err
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, maxMetadataBytes+1))
+	if err != nil {
+		return Release{}, err
+	}
+	if len(data) > maxMetadataBytes {
+		return Release{}, fmt.Errorf("GitHub release response exceeds %d bytes", maxMetadataBytes)
+	}
+	var release Release
+	if err := json.Unmarshal(data, &release); err != nil {
+		return Release{}, fmt.Errorf("decode GitHub release: %w", err)
+	}
+	if release.Tag == "" || (tag != "" && release.Tag != tag) {
+		return Release{}, fmt.Errorf("unexpected GitHub release tag %q", release.Tag)
+	}
+	return release, nil
+}
+
+func validPart(part string) bool {
+	if part == "" || part == "." || part == ".." {
+		return false
+	}
+	const allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+	return strings.Trim(part, allowed) == ""
+}
+
+// Download writes a bounded, SHA-256-verified file and publishes it by rename.
+func (c *Client) Download(ctx context.Context, address, destination, sha string, limit int64) error {
+	want := strings.TrimPrefix(strings.ToLower(sha), "sha256:")
+	digest, err := hex.DecodeString(want)
+	if err != nil || len(digest) != sha256.Size {
+		return fmt.Errorf("expected a SHA-256 digest")
+	}
+	if limit <= 0 || limit == math.MaxInt64 {
+		return fmt.Errorf("invalid download size limit")
+	}
+	body, err := c.get(ctx, address)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	file, err := os.CreateTemp(filepath.Dir(destination), ".adam-download-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(body, limit+1))
+	if err != nil {
+		return err
+	}
+	if n == 0 || n > limit {
+		return fmt.Errorf("unexpected download size %d (limit %d)", n, limit)
+	}
+	if got := hex.EncodeToString(hash.Sum(nil)); got != want {
+		return fmt.Errorf("download SHA-256 mismatch (expected %s, got %s)", want, got)
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), destination)
+}
+
+// VerifyELF checks that path is a native Linux executable before installation.
+func VerifyELF(path string) error {
+	file, err := elf.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	machine, class := elf.EM_NONE, elf.ELFCLASS64
+	switch runtime.GOARCH {
+	case "amd64":
+		machine = elf.EM_X86_64
+	case "arm64":
+		machine = elf.EM_AARCH64
+	case "386":
+		machine, class = elf.EM_386, elf.ELFCLASS32
+	case "arm":
+		machine, class = elf.EM_ARM, elf.ELFCLASS32
+	}
+	if machine == elf.EM_NONE || file.Machine != machine || file.Class != class || file.Data != elf.ELFDATA2LSB {
+		return fmt.Errorf("unexpected ELF architecture: %s %s %s", file.Machine, file.Class, file.Data)
+	}
+	if file.Type != elf.ET_EXEC && file.Type != elf.ET_DYN {
+		return fmt.Errorf("unexpected ELF file type: %s", file.Type)
+	}
+	for _, program := range file.Progs {
+		if program.Type == elf.PT_LOAD && program.Flags&elf.PF_X != 0 && file.Entry >= program.Vaddr &&
+			file.Entry-program.Vaddr < program.Filesz {
+			return nil
+		}
+	}
+	return fmt.Errorf("ELF entry point is outside the executable segments")
+}
