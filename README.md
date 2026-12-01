@@ -16,11 +16,10 @@ The interactive UI and CLI support both **Simplified Chinese** and **English** (
 ### Option 1 — Combined Bash Manager (`nowhere-install.sh`, v8.9)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh -o nowhere-install.sh
-bash nowhere-install.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh)
 ```
 
-> Run the installer from the downloaded file. This preserves the script used by the wizard when Adam installs its shortcuts.
+> The one-liner installs the Adam shortcuts automatically.
 
 Or download and SHA-256-verify directly from [Release v8.9 (`nowhereV8.9`)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9):
 

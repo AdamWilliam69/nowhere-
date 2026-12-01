@@ -16,11 +16,10 @@
 ### 方式一：单文件 Bash 管理脚本（`nowhere-install.sh`，v8.9）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh -o nowhere-install.sh
-bash nowhere-install.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh)
 ```
 
-> 请从下载的文件运行安装器，以便 Adam 安装快捷命令时保留当前向导所用的脚本。
+> 一条命令即可安装，Adam 快捷命令会自动装好。
 
 也可以直接从 [Release v8.9（`nowhereV8.9`）](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9) 下载并校验 SHA-256 后运行：
 
