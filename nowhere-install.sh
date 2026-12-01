@@ -9714,9 +9714,20 @@ ensure_ipv4_preference() {
 # 一律"先写临时文件再 install 覆盖"：install 会换一个新 inode，另一个会话里正在运行的
 # 旧副本不会被原地改写而执行错乱；且禁止旧版静默覆盖新版（H10）。
 ensure_manager_copy() {
-    local self_path exist_ver self_ver
+    local self_path exist_ver self_ver tmp=""
     self_path="$(readlink -f "$0" 2>/dev/null || true)"
-    if [ -z "$self_path" ] || [ ! -f "$self_path" ] || ! grep -q "Adam Nowhere" "$self_path" 2>/dev/null; then
+    if [ -z "$self_path" ] || [ ! -f "$self_path" ]; then
+        if [ -n "${MAINT_ENV:-}" ] && [ -f "$MAINT_ENV" ]; then maint_load; fi
+        info "$(L '通过管道/进程替换运行，无法直接复制自身，正在从脚本地址重新下载一份...')"
+        tmp="$(mktemp "${TMPDIR:-/tmp}/adam-manager.XXXXXX" 2>/dev/null || true)"
+        if [ -z "$tmp" ] || ! script_fetch_remote "$tmp" || ! grep -q "Adam Nowhere" "$tmp" 2>/dev/null; then
+            [ -n "$tmp" ] && rm -f "$tmp"
+            warn "$(L '重新下载脚本失败，管理脚本副本无法安装')"
+            warn "$(L '请改用文件方式运行：curl -fsSL') ${SCRIPT_URL} -o nowhere-install.sh && bash nowhere-install.sh"
+            return 1
+        fi
+        self_path="$tmp"
+    elif ! grep -q "Adam Nowhere" "$self_path" 2>/dev/null; then
         warn "$(L '请改用文件方式运行：curl -fsSL') <installer-url> -o nowhere-install.sh && bash nowhere-install.sh"
         return 1
     fi
@@ -9728,11 +9739,16 @@ ensure_manager_copy() {
             if [ -n "$exist_ver" ] && [ -n "$self_ver" ] && ! version_ge "$self_ver" "$exist_ver"; then
                 info "$(L '保留已安装的更高版本管理脚本：')${exist_ver} (>${self_ver})"
                 chmod +x "$MANAGER_PATH" 2>/dev/null || true
+                [ -n "$tmp" ] && rm -f "$tmp"
                 return 0
             fi
         fi
-        install -D -m 755 "$self_path" "$MANAGER_PATH"
+        if ! install -D -m 755 "$self_path" "$MANAGER_PATH"; then
+            [ -n "$tmp" ] && rm -f "$tmp"
+            return 1
+        fi
     fi
+    [ -n "$tmp" ] && rm -f "$tmp"
     chmod +x "$MANAGER_PATH"
     return 0
 }
