@@ -226,6 +226,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	case "watchdog", "repair":
 		return handleMaintenanceJob(action, stdout, stderr, loc)
 
+	case "export":
+		return handleClientExport(rest, stdout, stderr, opts, loc)
+
 	case "maintain-log":
 		return handleMaintenanceLog(stdout, stderr, loc)
 

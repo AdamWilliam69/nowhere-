@@ -1,4 +1,4 @@
-package apply
+package netdl
 
 import (
 	"context"
@@ -6,8 +6,6 @@ import (
 	"net/netip"
 	"strings"
 	"time"
-
-	"github.com/siyep/nowhere-/core/internal/netdl"
 )
 
 var nonPublic = []netip.Prefix{
@@ -29,8 +27,9 @@ func isPublic(addr netip.Addr) bool {
 	return true
 }
 
-func discoverPublicHost(ctx context.Context) string {
-	client := netdl.New()
+// PublicHost discovers an externally visible IP or a directly assigned public address.
+func PublicHost(ctx context.Context) string {
+	client := New()
 	for _, endpoint := range []string{
 		"https://api.ipify.org", "https://ipv4.icanhazip.com", "https://ifconfig.me/ip", "https://api64.ipify.org",
 	} {

@@ -16,6 +16,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
@@ -246,7 +247,7 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 	if p.RootPrefix == "" && kv["APPLY_NOWHERE_ENABLE"] == "1" {
 		host := def(kv["APPLY_NOWHERE_PUBLIC_HOST"], kv["APPLY_NOWHERE_DOMAIN"])
 		if host == "" {
-			host = discoverPublicHost(context.Background())
+			host = netdl.PublicHost(context.Background())
 		}
 		if !config.IsSafeHost(host) {
 			return nil, fmt.Errorf("could not determine a public host; specify APPLY_NOWHERE_PUBLIC_HOST")

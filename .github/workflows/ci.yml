@@ -95,5 +95,6 @@ jobs:
                 /bin/sh /contract/maintenance-timers.sh /adam-core
                 /bin/sh /contract/maintenance-alerts.sh /adam-core
                 /bin/sh /contract/maintenance-jobs.sh /adam-core
+                /bin/sh /contract/client-export.sh /adam-core
               '
           done
