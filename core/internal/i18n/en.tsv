@@ -2526,3 +2526,4 @@ C1/C2 加固归档安全校验与恢复	C1/C2 hardened archive validation & rest
 生成 32 位十六进制 Nowhere v3 共享密钥	Generate CSPRNG 32-hex Nowhere v3 shared key
 其他交互向导、协议子命令（status/config/migrate-tls2 等）及快捷命令（zt/pz/cxpz/cq）均自动委派给 Bash 管理脚本。	Other interactive wizards, protocol commands (status/config/migrate-tls2, etc.), and shortcuts (zt/pz/cxpz/cq) automatically delegate to the Bash manager.
 说明：32 位小写十六进制 Nowhere v3 (NW3) 共享密钥（16 字节 CSPRNG），Portal / Vector / Egress / Anywhere 四端须填完全相同的值。	Note: 32-char lowercase hex Nowhere v3 (NW3) shared key (16-byte CSPRNG); Portal, Vector, Egress, and Anywhere must all use the exact same key.
+维护定时任务已更新	Maintenance timers updated

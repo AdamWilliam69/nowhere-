@@ -12,8 +12,10 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/prompt"
+	"github.com/siyep/nowhere-/core/internal/service"
 )
 
 func handleMaintenanceLog(stdout, stderr io.Writer, loc i18n.Localizer) int {
@@ -78,5 +80,50 @@ func handleLogCleanup(stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer
 	}
 	_ = runner.Run(ctx, "journalctl", "--disk-usage")
 	fmt.Fprintln(stdout, loc.T("日志清理完成"))
+	return 0
+}
+
+func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+	if len(args) != 1 || (args[0] != "install" && args[0] != "remove") {
+		fmt.Fprintln(stderr, "usage: adam maintain timers <install|remove>")
+		return 1
+	}
+	if os.Getenv("ADAM_ROOT_PREFIX") != "" || os.Geteuid() != 0 {
+		fmt.Fprintln(stderr, "maintenance timer changes require root on the live host")
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	wait, stop := context.WithTimeout(ctx, 30*time.Second)
+	lease, err := lock.Acquire(wait, maintenance.LockPath)
+	stop()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer lease.Close()
+	binary, err := os.Executable()
+	if err == nil {
+		timers := maintenance.Timers{
+			Init:       service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")),
+			Executable: binary,
+			Runner:     execx.Runner{Out: stdout, Err: stderr},
+		}
+		if args[0] == "install" {
+			watchdog, stateErr := maintenance.WatchdogEnabled()
+			if stateErr != nil {
+				err = stateErr
+			} else {
+				err = timers.Install(ctx, watchdog)
+			}
+		} else {
+			err = timers.Remove(ctx)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	fmt.Fprintln(stdout, loc.T("维护定时任务已更新"))
 	return 0
 }

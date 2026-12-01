@@ -214,6 +214,12 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	case "cert-status", "certs":
 		return handleCerts(action, rest, argv, stdout, stderr, loc)
 
+	case "maintain":
+		if len(rest) > 0 && rest[0] == "timers" {
+			return handleMaintenanceTimers(rest[1:], stdout, stderr, loc)
+		}
+		return delegateOrMissing(action, argv, stdout, stderr, loc)
+
 	case "maintain-log":
 		return handleMaintenanceLog(stdout, stderr, loc)
 
