@@ -66,11 +66,11 @@ func TestCertKeyMatchSyncAndDrift(t *testing.T) {
 
 	rtC := filepath.Join(dir, "run/fullchain.pem")
 	rtK := filepath.Join(dir, "run/privkey.pem")
-	if err := SyncCertCopy(c1, k1, rtC, rtK, "root"); err != nil {
+	if _, err := SyncCertCopy(c1, k1, rtC, rtK, "root"); err != nil {
 		t.Fatalf("SyncCertCopy valid: %v", err)
 	}
 	// Mismatched sync MUST fail and preserve existing live c1
-	if err := SyncCertCopy(c2, k1, rtC, rtK, "root"); err == nil {
+	if _, err := SyncCertCopy(c2, k1, rtC, rtK, "root"); err == nil {
 		t.Fatalf("expected mismatched SyncCertCopy to fail")
 	}
 	fp1, _ := FingerprintSHA256(c1)
@@ -80,7 +80,7 @@ func TestCertKeyMatchSyncAndDrift(t *testing.T) {
 	}
 
 	// Drift detection when runtime holds c2 (5d) while source holds c1 (60d)
-	if err := SyncCertCopy(c2, k2, rtC, rtK, "root"); err != nil {
+	if _, err := SyncCertCopy(c2, k2, rtC, rtK, "root"); err != nil {
 		t.Fatal(err)
 	}
 	st := InspectStatus("nowhere", "vpn.example.com", "2", "letsencrypt-http", c1, rtC, "", time.Now())
@@ -99,5 +99,51 @@ func TestCertKeyMatchSyncAndDrift(t *testing.T) {
 	fi, err := os.Stat(hook)
 	if err != nil || fi.Mode().Perm() != 0o700 {
 		t.Fatalf("unexpected hook mode: %v (%v)", fi.Mode(), err)
+	}
+}
+
+func TestSyncCertCopyPublishesOneGeneration(t *testing.T) {
+	dir := t.TempDir()
+	c1, k1 := genTestCert(t, dir, "one", "vpn.example.com", 60)
+	c2, k2 := genTestCert(t, dir, "two", "vpn.example.com", 90)
+	active := filepath.Join(dir, "runtime", "active")
+	crt := filepath.Join(active, "fullchain.pem")
+	key := filepath.Join(active, "privkey.pem")
+
+	changed, err := SyncCertCopy(c1, k1, crt, key, "root")
+	if err != nil || !changed {
+		t.Fatalf("initial publish = %t, %v", changed, err)
+	}
+	first, err := os.Readlink(active)
+	if err != nil || !validGeneration.MatchString(first) {
+		t.Fatalf("initial generation = %q, %v", first, err)
+	}
+	if changed, err := SyncCertCopy(c1, k1, crt, key, "root"); err != nil || changed {
+		t.Fatalf("identical pair = %t, %v", changed, err)
+	}
+	if changed, err := SyncCertCopy(c2, k1, crt, key, "root"); err == nil || changed {
+		t.Fatalf("mismatched pair = %t, %v", changed, err)
+	}
+	if current, err := os.Readlink(active); err != nil || current != first {
+		t.Fatalf("rejected pair switched active generation to %q, %v", current, err)
+	}
+	if changed, err := SyncCertCopy(c2, k2, crt, key, "root"); err != nil || !changed {
+		t.Fatalf("renewed pair = %t, %v", changed, err)
+	}
+	second, err := os.Readlink(active)
+	if err != nil || second == first {
+		t.Fatalf("renewed generation = %q, %v", second, err)
+	}
+	if err := KeyMatches(crt, key); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{crt, key, filepath.Join(filepath.Dir(active), first, "privkey.pem")} {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o640 {
+			t.Fatalf("%s has mode %o", file, info.Mode().Perm())
+		}
 	}
 }

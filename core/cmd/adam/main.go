@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/apply"
-	"github.com/siyep/nowhere-/core/internal/cert"
-	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
@@ -259,80 +257,6 @@ func printDoctorText(w io.Writer, rep doctor.Report, loc i18n.Localizer) {
 			fmt.Fprintf(w, "  - %s\n", p)
 		}
 	}
-}
-
-func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
-	sub := "list"
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		sub = args[0]
-	}
-	if action == "certs" && sub != "list" && sub != "check" && sub != "sync" {
-		return delegateOrMissing("certs "+sub, fullArgv, stdout, stderr, loc)
-	}
-	jsonOut := false
-	for _, a := range args {
-		if a == "--json" {
-			jsonOut = true
-		}
-	}
-	cfgDir := os.Getenv("ADAM_NOWHERE_DIR")
-	if cfgDir == "" {
-		cfgDir = "/etc/nowhere"
-	}
-	envPath := filepath.Join(cfgDir, "nowhere.env")
-	kv, err := config.ParseSafeEnvFile(envPath, nil)
-	if err != nil {
-		if jsonOut {
-			fmt.Fprintln(stdout, "[]")
-		} else {
-			fmt.Fprintln(stdout, loc.T("当前未登记 Nowhere 受管 TLS 证书"))
-		}
-		if sub == "check" || sub == "sync" {
-			return 1
-		}
-		return 0
-	}
-	st := cert.InspectStatus(
-		"nowhere",
-		kv["DOMAIN_VALUE"],
-		kv["TLS_MODE_VALUE"],
-		kv["CERT_METHOD_VALUE"],
-		kv["CRT_VALUE"],
-		kv["CRT_RUNTIME_VALUE"],
-		filepath.Join(cfgDir, "tls-pin.txt"),
-		time.Now(),
-	)
-	if sub == "sync" {
-		if st.TLSMode == "2" && st.SourceCert != "" && st.RuntimeCert != "" && st.SourceCert != st.RuntimeCert {
-			if cfgDir == "/etc/nowhere" {
-				syncArgs := []string{"certs", "sync-nowhere"}
-				if rc := delegateOrMissing("certs sync", syncArgs, io.Discard, stderr, loc); rc != 0 {
-					return rc
-				}
-			} else if err := cert.SyncCertCopy(st.SourceCert, kv["KEY_PEM_VALUE"], st.RuntimeCert, kv["KEY_PEM_RUNTIME_VALUE"], "nowhere"); err != nil {
-				fmt.Fprintln(stderr, err)
-				return 1
-			}
-			st = cert.InspectStatus(st.Service, st.Domain, st.TLSMode, st.Method, st.SourceCert, st.RuntimeCert, filepath.Join(cfgDir, "tls-pin.txt"), time.Now())
-		}
-	}
-	if jsonOut {
-		b, _ := json.MarshalIndent([]cert.CertStatus{st}, "", "  ")
-		fmt.Fprintln(stdout, string(b))
-	} else {
-		fmt.Fprintf(stdout, "%-12s %-24s tls=%-2s days=%-4d sync=%s fp=%s\n",
-			st.Service, st.Domain, st.TLSMode, st.RuntimeDays, st.SyncState, st.Fingerprint)
-	}
-	if sub == "check" || sub == "sync" {
-		if st.TLSMode == "1" && st.Fingerprint == "" {
-			return 1
-		}
-		if st.SyncState == "drift" || st.SyncState == "runtime-missing" || st.SyncState == "source-missing" ||
-			(st.TLSMode == "2" && st.RuntimeDays < 14) {
-			return 1
-		}
-	}
-	return 0
 }
 
 func handlePorts(args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {

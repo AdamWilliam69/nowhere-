@@ -13,10 +13,8 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/user"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -145,122 +143,6 @@ func CoversDomain(certPath, domain string) bool {
 		return false
 	}
 	return c.VerifyHostname(strings.ToLower(strings.TrimSpace(domain))) == nil
-}
-
-// SyncCertCopy atomically validates and copies cert+key to runtime paths with mode 0640.
-// On mismatch or I/O error it aborts without modifying existing live files and NEVER falls back to 0600.
-func SyncCertCopy(srcCrt, srcKey, dstCrt, dstKey, groupName string) error {
-	if err := KeyMatches(srcCrt, srcKey); err != nil {
-		return fmt.Errorf("cert/key mismatch: %w", err)
-	}
-	crtBytes, err := os.ReadFile(srcCrt)
-	if err != nil {
-		return err
-	}
-	keyBytes, err := os.ReadFile(srcKey)
-	if err != nil {
-		return err
-	}
-	dstDir := filepath.Dir(dstCrt)
-	if err := os.MkdirAll(dstDir, 0o750); err != nil {
-		return err
-	}
-	gid := -1
-	if groupName != "" && groupName != "root" {
-		if g, err := user.LookupGroup(groupName); err == nil {
-			if parsed, err := strconv.Atoi(g.Gid); err == nil {
-				gid = parsed
-			}
-		}
-	}
-	// Skip rewrite if identical
-	if curC, errC := os.ReadFile(dstCrt); errC == nil {
-		if curK, errK := os.ReadFile(dstKey); errK == nil {
-			if bytes.Equal(curC, crtBytes) && bytes.Equal(curK, keyBytes) {
-				return nil
-			}
-		}
-	}
-	writeTemp := func(dir, prefix string, data []byte) (string, error) {
-		f, err := os.CreateTemp(dir, prefix)
-		if err != nil {
-			return "", err
-		}
-		name := f.Name()
-		if err := f.Chmod(0o640); err != nil {
-			_ = f.Close()
-			_ = os.Remove(name)
-			return "", err
-		}
-		if _, err := f.Write(data); err != nil {
-			_ = f.Close()
-			_ = os.Remove(name)
-			return "", err
-		}
-		if err := f.Sync(); err != nil {
-			_ = f.Close()
-			_ = os.Remove(name)
-			return "", err
-		}
-		if err := f.Close(); err != nil {
-			_ = os.Remove(name)
-			return "", err
-		}
-		if gid >= 0 {
-			_ = os.Chown(name, 0, gid)
-		}
-		return name, nil
-	}
-	tc, err := writeTemp(dstDir, ".fullchain.*", crtBytes)
-	if err != nil {
-		return err
-	}
-	tk, err := writeTemp(filepath.Dir(dstKey), ".privkey.*", keyBytes)
-	if err != nil {
-		_ = os.Remove(tc)
-		return err
-	}
-	backupDir, err := os.MkdirTemp(dstDir, ".previous-pair.*")
-	if err != nil {
-		_ = os.Remove(tc)
-		_ = os.Remove(tk)
-		return err
-	}
-	backup := filepath.Join(backupDir, "fullchain.pem")
-	keepBackup := false
-	defer func() {
-		if !keepBackup {
-			_ = os.RemoveAll(backupDir)
-		}
-	}()
-	hadCert := true
-	if err := os.Link(dstCrt, backup); os.IsNotExist(err) {
-		hadCert = false
-	} else if err != nil {
-		_ = os.Remove(tc)
-		_ = os.Remove(tk)
-		return err
-	}
-	if err := os.Rename(tc, dstCrt); err != nil {
-		_ = os.Remove(tc)
-		_ = os.Remove(tk)
-		return err
-	}
-	if err := os.Rename(tk, dstKey); err != nil {
-		_ = os.Remove(tk)
-		var restoreErr error
-		if hadCert {
-			restoreErr = os.Rename(backup, dstCrt)
-		} else {
-			restoreErr = os.Remove(dstCrt)
-		}
-		if restoreErr != nil {
-			keepBackup = true
-			return fmt.Errorf("replace private key: %w, certificate restore failed: %v, recovery path: %s", err, restoreErr, backupDir)
-		}
-		return err
-	}
-	return nil
 }
 
 // InstallDeployHook writes a lineage-scoped renewal hook with rollback for legacy file pairs.

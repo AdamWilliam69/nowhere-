@@ -71,12 +71,22 @@ jobs:
           ../scripts/build-core.sh "${RUNNER_TEMP}/adam-core"
           ls -lh "${RUNNER_TEMP}/adam-core"
 
-      - name: Run adam-core port and backup contracts on Debian, Rocky and Alpine
+      - name: Run adam-core port, backup and certificate contracts on Debian, Rocky and Alpine
         run: |
           shellcheck -s sh -S warning tests/contract/*.sh
+          fixture="${RUNNER_TEMP}/cert-fixture"
+          mkdir -p "$fixture"
+          openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+            -days 90 -subj /CN=portal.example.test -addext subjectAltName=DNS:portal.example.test \
+            -keyout "$fixture/privkey.pem" -out "$fixture/fullchain.pem"
           for image in debian:12-slim rockylinux:9 alpine:3.22; do
             docker run --rm --network=none \
               --mount "type=bind,source=${RUNNER_TEMP}/adam-core/adam-core-linux-amd64,target=/adam-core,readonly" \
               --mount "type=bind,source=${GITHUB_WORKSPACE}/tests/contract,target=/contract,readonly" \
-              "$image" /bin/sh -ec '/bin/sh /contract/ports.sh /adam-core --container-live; /bin/sh /contract/backup.sh /adam-core'
+              --mount "type=bind,source=$fixture,target=/cert-fixture,readonly" \
+              "$image" /bin/sh -ec '
+                /bin/sh /contract/ports.sh /adam-core --container-live
+                /bin/sh /contract/backup.sh /adam-core
+                /bin/sh /contract/certs.sh /adam-core /cert-fixture
+              '
           done

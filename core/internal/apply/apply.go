@@ -291,7 +291,7 @@ func Execute(kv map[string]string, p TargetPaths, dryRun bool) ([]string, error)
 			if certMethod == "manual" {
 				crtVal = kv["APPLY_NOWHERE_CRT"]
 				keyVal = kv["APPLY_NOWHERE_KEY_PEM"]
-				if err := cert.SyncCertCopy(crtVal, keyVal, crtRT, keyRT, "nowhere"); err != nil {
+				if _, err := cert.SyncCertCopy(crtVal, keyVal, crtRT, keyRT, "nowhere"); err != nil {
 					return actions, err
 				}
 			} else {
