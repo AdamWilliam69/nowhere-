@@ -214,6 +214,12 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	case "cert-status", "certs":
 		return handleCerts(action, rest, argv, stdout, stderr, loc)
 
+	case "maintain-log":
+		return handleMaintenanceLog(stdout, stderr, loc)
+
+	case "log-cleanup":
+		return handleLogCleanup(stdout, stderr, opts, loc)
+
 	case "ports":
 		return handlePorts(rest, argv, stdout, stderr, loc)
 

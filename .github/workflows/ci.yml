@@ -90,5 +90,6 @@ jobs:
                 /bin/sh /contract/certs.sh /adam-core /cert-fixture
                 /bin/sh /contract/fail2ban.sh /adam-core
                 /bin/sh /contract/apply.sh /adam-core
+                /bin/sh /contract/maintenance-log.sh /adam-core
               '
           done
