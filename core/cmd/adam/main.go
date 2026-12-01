@@ -229,6 +229,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		if len(rest) == 1 && (rest[0] == "notify-test" || rest[0] == "cert-check") {
 			return handleMaintenanceAlerts(rest[0], stdout, stderr)
 		}
+		if len(rest) == 0 {
+			return handleMaintenanceJob("maintain", stdout, stderr, loc)
+		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
 	case "snell":

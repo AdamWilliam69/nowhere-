@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/cert"
-	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
@@ -64,10 +62,10 @@ func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Write
 			}
 		}
 	} else {
-		st, kv, ok := cert.NowhereStatus(cfgDir, now)
+		st, _, ok := cert.NowhereStatus(cfgDir, now)
 		if ok {
 			if sub == "sync" && st.TLSMode == "2" && st.SourceCert != "" && st.RuntimeCert != st.SourceCert {
-				if err := syncNowhereCertificate(cfgDir, root, kv, st); err != nil {
+				if err := syncNowhereCertificate(cfgDir, root, stderr); err != nil {
 					fmt.Fprintln(stderr, err)
 					return 1
 				}
@@ -104,18 +102,10 @@ func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Write
 	return 0
 }
 
-func syncNowhereCertificate(cfgDir, root string, kv map[string]string, st cert.CertStatus) error {
-	runtimeKey := kv["KEY_PEM_RUNTIME_VALUE"]
-	expected := filepath.Dir(st.RuntimeCert)
-	managerCerts := filepath.Join(cfgDir, "certs")
-	if (expected != managerCerts && expected != filepath.Join(managerCerts, "active")) ||
-		st.RuntimeCert != filepath.Join(expected, "fullchain.pem") ||
-		runtimeKey != filepath.Join(expected, "privkey.pem") {
-		return fmt.Errorf("invalid managed Nowhere certificate destinations")
-	}
+func syncNowhereCertificate(cfgDir, root string, stderr io.Writer) error {
 	ctx := context.Background()
-	live := root == "" && cfgDir == "/etc/nowhere"
-	if live {
+	init := "none"
+	if root == "" && cfgDir == "/etc/nowhere" {
 		lockCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		lease, err := lock.Acquire(lockCtx, "/run/adam-maintain.lock")
 		cancel()
@@ -123,50 +113,7 @@ func syncNowhereCertificate(cfgDir, root string, kv map[string]string, st cert.C
 			return err
 		}
 		defer lease.Close()
-		// A reconfiguration may have completed while the maintenance lock was busy.
-		current, err := config.ParseSafeEnvFile(filepath.Join(cfgDir, "nowhere.env"), nil)
-		if err != nil {
-			return err
-		}
-		for _, key := range []string{"CRT_VALUE", "KEY_PEM_VALUE", "CRT_RUNTIME_VALUE", "KEY_PEM_RUNTIME_VALUE", "DOMAIN_VALUE", "TLS_MODE_VALUE"} {
-			if current[key] != kv[key] {
-				return fmt.Errorf("Nowhere certificate configuration changed during synchronization")
-			}
-		}
-	}
-	init := "none"
-	if live {
 		init = service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
 	}
-	if init == "none" {
-		_, err := cert.SyncCertCopy(st.SourceCert, kv["KEY_PEM_VALUE"], st.RuntimeCert, runtimeKey, "nowhere")
-		return err
-	}
-
-	// A restart interrupted after publication must be retried on the next sync.
-	pending := filepath.Join(cfgDir, ".cert-restart-pending")
-	marker, err := os.OpenFile(pending, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	alreadyPending := os.IsExist(err)
-	if err != nil && !alreadyPending {
-		return err
-	}
-	if marker != nil {
-		if err := marker.Close(); err != nil {
-			return err
-		}
-	}
-	changed, err := cert.SyncCertCopy(st.SourceCert, kv["KEY_PEM_VALUE"], st.RuntimeCert, runtimeKey, "nowhere")
-	if err != nil {
-		if !alreadyPending {
-			return errors.Join(err, os.Remove(pending))
-		}
-		return err
-	}
-	if changed || alreadyPending {
-		control := service.Controller{Init: init, Runner: execx.Runner{Err: os.Stderr}}
-		if err := control.Control(ctx, "restart", "nowhere"); err != nil {
-			return err
-		}
-	}
-	return os.Remove(pending)
+	return cert.SyncNowhere(ctx, cfgDir, service.Controller{Init: init, Runner: execx.Runner{Err: stderr}})
 }

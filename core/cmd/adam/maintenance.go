@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -171,7 +172,11 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	timeout := 5 * time.Minute
+	if action == "maintain" {
+		timeout = 30 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	init := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
 	runner := execx.Runner{Out: stdout, Err: stderr}
@@ -202,6 +207,12 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 	switch action {
 	case "watchdog":
 		err = manager.Watchdog(ctx)
+	case "maintain":
+		err = manager.Daily(ctx)
+		if errors.Is(err, maintenance.ErrLegacyDaily) {
+			args := []string{"--lang", loc.Lang, "--non-interactive", "maintain"}
+			return delegateOrMissing("maintain", args, stdout, stderr, loc)
+		}
 	case "repair":
 		err = manager.Repair(ctx, "")
 	case "snell-repair":
