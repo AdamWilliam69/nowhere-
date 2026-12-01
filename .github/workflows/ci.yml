@@ -99,4 +99,5 @@ jobs:
             run_contract maintenance-jobs
             run_contract client-export
             run_contract snell-repair
+            run_contract tunnel-repair
           done

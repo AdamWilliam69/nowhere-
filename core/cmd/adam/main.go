@@ -19,6 +19,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
@@ -83,12 +84,19 @@ func legacyManagerExists(mgr string) bool {
 
 func execLegacyManager(mgr string, argv []string, stdout, stderr io.Writer) int {
 	runner := execx.Runner{In: os.Stdin, Out: stdout, Err: stderr}
-	err := runner.Run(context.Background(), "bash", append([]string{"--", mgr}, argv...)...)
+	err := runLegacy(context.Background(), runner, mgr, argv)
 	if code, ok := execx.ExitCode(err); ok {
 		return code
 	}
 	fmt.Fprintln(stderr, err)
 	return 1
+}
+
+func runLegacy(ctx context.Context, runner execx.Runner, script string, argv []string) error {
+	if info, err := os.Stat(script); err == nil && info.Mode().Perm()&0o111 != 0 {
+		return runner.Run(ctx, script, argv...)
+	}
+	return runner.Run(ctx, "bash", append([]string{"--", script}, argv...)...)
 }
 
 func printMissingLegacyError(stderr io.Writer, cmdLabel, mgr string, loc i18n.Localizer) {
@@ -228,6 +236,23 @@ func run(argv []string, stdout, stderr io.Writer) int {
 			return handleMaintenanceJob("snell-repair", stdout, stderr, loc)
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
+
+	case "tunnel":
+		if len(rest) == 1 && rest[0] == "repair" {
+			return handleMaintenanceJob("tunnel-repair", stdout, stderr, loc)
+		}
+		return delegateOrMissing(action, argv, stdout, stderr, loc)
+
+	case "run-tunnel":
+		if len(rest) != 1 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
+			fmt.Fprintln(stderr, "invalid Cloudflare Tunnel service invocation")
+			return 1
+		}
+		if err := proxy.RunTunnel(rest[0]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 
 	case "watchdog", "repair":
 		return handleMaintenanceJob(action, stdout, stderr, loc)

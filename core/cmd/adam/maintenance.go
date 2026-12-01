@@ -15,6 +15,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/prompt"
+	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
 )
@@ -182,6 +183,9 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 			if component.Name == "snell" {
 				return snell.Repair(ctx, service.Controller{Init: init, Runner: runner})
 			}
+			if component.Name == "tunnel" {
+				return proxy.RepairTunnel(ctx, service.Controller{Init: init, Runner: runner}, binary)
+			}
 			script := legacyManagerPath()
 			if !legacyManagerExists(script) {
 				return fmt.Errorf("component repair requires the installed %s manager", component.Name)
@@ -192,10 +196,7 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 			} else {
 				args = append(args, component.Name, "repair")
 			}
-			if info, err := os.Stat(script); err == nil && info.Mode().Perm()&0o111 != 0 {
-				return runner.Run(ctx, script, args...)
-			}
-			return runner.Run(ctx, "bash", append([]string{"--", script}, args...)...)
+			return runLegacy(ctx, runner, script, args)
 		},
 	}
 	switch action {
@@ -205,6 +206,8 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		err = manager.Repair(ctx, "")
 	case "snell-repair":
 		err = manager.Repair(ctx, "snell")
+	case "tunnel-repair":
+		err = manager.Repair(ctx, "tunnel")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
