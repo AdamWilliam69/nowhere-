@@ -80,6 +80,8 @@ detect_core_arch() {
     case "$(uname -m)" in
         x86_64|amd64)  printf 'amd64' ;;
         aarch64|arm64) printf 'arm64' ;;
+        i386|i486|i586|i686) printf '386' ;;
+        armv7l)       printf 'arm' ;;
         *)             return 1 ;;
     esac
 }
@@ -93,7 +95,7 @@ verify_elf_arch() {
         x86_64|amd64)  want_em="3e 00" ;;
         aarch64|arm64) want_em="b7 00" ;;
         armv7l|armv6l) want_em="28 00" ;;
-        i386|i686)     want_em="03 00" ;;
+        i386|i486|i586|i686) want_em="03 00" ;;
         *)             return 0 ;;
     esac
     em="$(printf '%s\n' "$hdr" | awk '{print $19, $20}')"
@@ -265,7 +267,8 @@ elif [ "$BUILD_SRC" = "1" ]; then
     install_shortcuts
     echo "[ok] Unified shortcuts ready in ${INSTALL_DIR}: adam, zt, pz, cxpz, cq"
 else
-    if ! ARCH="$(detect_core_arch)"; then
+    # v8.9 predates the 32-bit release assets. Keep its existing Bash fallback.
+    if ! ARCH="$(detect_core_arch)" || { [ "$TAG" = "$DEFAULT_TAG" ] && { [ "$ARCH" = 386 ] || [ "$ARCH" = arm ]; }; }; then
         echo "[warn] No prebuilt adam-core binary for architecture '$(uname -m)' on tag '${TAG}'; installing pinned Bash manager instead." >&2
         install_bash_manager_from_tag "$TMP_DIR"
         install_shortcuts
