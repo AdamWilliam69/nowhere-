@@ -17,6 +17,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/proxy"
+	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
 )
@@ -191,6 +192,9 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 			if component.Name == "tunnel" {
 				return proxy.RepairTunnel(ctx, service.Controller{Init: init, Runner: runner}, binary)
 			}
+			if component.Name == "realm" {
+				return realm.Repair(ctx, service.Controller{Init: init, Runner: runner})
+			}
 			script := legacyManagerPath()
 			if !legacyManagerExists(script) {
 				return fmt.Errorf("component repair requires the installed %s manager", component.Name)
@@ -219,6 +223,8 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		err = manager.Repair(ctx, "snell")
 	case "tunnel-repair":
 		err = manager.Repair(ctx, "tunnel")
+	case "realm-repair":
+		err = manager.Repair(ctx, "realm")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)

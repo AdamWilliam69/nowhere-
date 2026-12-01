@@ -101,4 +101,5 @@ jobs:
             run_contract snell-repair
             run_contract tunnel-repair
             run_contract maintenance-daily /cert-fixture
+            run_contract realm-repair
           done

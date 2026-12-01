@@ -205,7 +205,19 @@ type UnitSpec struct {
 	Group        string
 	ReadWriteDir string
 	NetBindCap   bool
+	NetRawCap    bool
 	EnvFile      string
+}
+
+func (s UnitSpec) capabilities() string {
+	var caps []string
+	if s.NetBindCap {
+		caps = append(caps, "CAP_NET_BIND_SERVICE")
+	}
+	if s.NetRawCap {
+		caps = append(caps, "CAP_NET_RAW")
+	}
+	return strings.Join(caps, " ")
 }
 
 // InstallUnit generates and writes a hardened systemd unit, OpenRC init script, or container manifest.
@@ -222,8 +234,8 @@ func InstallUnit(initBackend, baseDir string, spec UnitSpec) (string, error) {
 			return "", err
 		}
 		caps := "CapabilityBoundingSet=\n"
-		if spec.NetBindCap {
-			caps = "AmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\n"
+		if values := spec.capabilities(); values != "" {
+			caps = "AmbientCapabilities=" + values + "\nCapabilityBoundingSet=" + values + "\n"
 		}
 		envLine := ""
 		if spec.EnvFile != "" {
@@ -274,8 +286,8 @@ WantedBy=multi-user.target
 			args = parts[1]
 		}
 		netBind := ""
-		if spec.NetBindCap {
-			netBind = "capabilities=\"cap_net_bind_service\"\n"
+		if values := spec.capabilities(); values != "" {
+			netBind = "capabilities=\"" + strings.ToLower(values) + "\"\n"
 		}
 		content := fmt.Sprintf(`#!/sbin/openrc-run
 # Managed by adam-core Unified Service Lifecycle Manager

@@ -246,6 +246,12 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
+	case "realm", "pf":
+		if len(rest) == 1 && rest[0] == "repair" {
+			return handleMaintenanceJob("realm-repair", stdout, stderr, loc)
+		}
+		return delegateOrMissing(action, argv, stdout, stderr, loc)
+
 	case "run-tunnel":
 		if len(rest) != 1 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
 			fmt.Fprintln(stderr, "invalid Cloudflare Tunnel service invocation")
