@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AdamWilliam69/nowhere-/core/internal/cert"
-	"github.com/AdamWilliam69/nowhere-/core/internal/config"
-	"github.com/AdamWilliam69/nowhere-/core/internal/i18n"
-	"github.com/AdamWilliam69/nowhere-/core/internal/ports"
-	"github.com/AdamWilliam69/nowhere-/core/internal/service"
+	"github.com/siyep/nowhere-/core/internal/cert"
+	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/service"
 )
 
 var allowedProfileKeys = map[string]bool{

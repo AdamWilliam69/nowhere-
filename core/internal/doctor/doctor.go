@@ -8,7 +8,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/AdamWilliam69/nowhere-/core/internal/service"
+	"github.com/siyep/nowhere-/core/internal/service"
 )
 
 type TimersReport struct {

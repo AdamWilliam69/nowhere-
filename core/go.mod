@@ -1,3 +1,3 @@
-module github.com/AdamWilliam69/nowhere-/core
+module github.com/siyep/nowhere-/core
 
 go 1.24

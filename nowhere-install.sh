@@ -391,7 +391,7 @@ EGRESS_DIAL="auto"        # Egress 端目标出站源地址（在出口机上生
 EGRESS_DIAL_MODE="single"   # Egress dial 模式：single 用 dial=，dual 用 dial4=/dial6=，二选一
 EGRESS_DIAL4="auto"       # Egress 端 IPv4 目标出站源地址
 EGRESS_DIAL6="auto"       # Egress 端 IPv6 目标出站源地址
-SCRIPT_URL="https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh"
+SCRIPT_URL="https://raw.githubusercontent.com/siyep/nowhere-/main/nowhere-install.sh"
 SCRIPT_SHA256_URL="${SCRIPT_URL}.sha256"
 EGRESS_CONFIG_FILE="${CONFIG_DIR}/egress.env"
 EGRESS_CONFIG_TXT="${CONFIG_DIR}/egress-config.txt"

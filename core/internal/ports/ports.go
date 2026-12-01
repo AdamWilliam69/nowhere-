@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AdamWilliam69/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/config"
 )
 
 // Reservation represents one managed TCP or UDP port ownership entry.

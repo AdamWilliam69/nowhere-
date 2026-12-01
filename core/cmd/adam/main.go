@@ -12,20 +12,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AdamWilliam69/nowhere-/core/internal/apply"
-	"github.com/AdamWilliam69/nowhere-/core/internal/backup"
-	"github.com/AdamWilliam69/nowhere-/core/internal/cert"
-	"github.com/AdamWilliam69/nowhere-/core/internal/config"
-	"github.com/AdamWilliam69/nowhere-/core/internal/doctor"
-	"github.com/AdamWilliam69/nowhere-/core/internal/i18n"
-	"github.com/AdamWilliam69/nowhere-/core/internal/ports"
-	"github.com/AdamWilliam69/nowhere-/core/internal/service"
+	"github.com/siyep/nowhere-/core/internal/apply"
+	"github.com/siyep/nowhere-/core/internal/backup"
+	"github.com/siyep/nowhere-/core/internal/cert"
+	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/doctor"
+	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/service"
 )
 
 const (
 	CoreVersion     = "8.9-core"
 	TargetNWVersion = "v3.5.0"
-	DefaultRepo     = "AdamWilliam69/nowhere-"
+	DefaultRepo     = "siyep/nowhere-"
 	DefaultTag      = "nowhereV8.9"
 )
 

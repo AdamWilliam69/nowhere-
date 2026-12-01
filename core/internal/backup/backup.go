@@ -19,7 +19,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/AdamWilliam69/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/config"
 )
 
 const (

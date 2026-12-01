@@ -2,8 +2,8 @@
 
 # Adam VPS 一键管理脚本（v8.9）
 
-[![CI — Build, Lint & Test](https://github.com/AdamWilliam69/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/AdamWilliam69/nowhere-/actions/workflows/ci.yml)
-[![Release v8.9](https://img.shields.io/badge/release-v8.9-blue)](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9)
+[![CI — Build, Lint & Test](https://github.com/siyep/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/siyep/nowhere-/actions/workflows/ci.yml)
+[![Release v8.9](https://img.shields.io/badge/release-v8.9-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
 一个面向 Linux VPS 的一体化交互式与声明式管理套件：通过统一菜单、命令行子命令、无头声明式 `adam apply` 或静态单二进制 Go 核心（`adam-core`），安装、加固并维护 **Nowhere v3.5.0（NW3）**、**Snell v6**、**Xray（SS2022 / VLESS REALITY / XHTTP / dokodemo-door）**、**Realm 端口转发**、**域名反代（Caddy / Cloudflare Tunnel）**，并集成统一证书/端口/服务注册中心、UFW / `firewalld` 防火墙、Fail2ban、系统网络调优、加密备份恢复、告警推送、多客户端导出与两段式自愈维护。
 
@@ -16,16 +16,16 @@
 ### 方式一：单文件 Bash 管理脚本（`nowhere-install.sh`，v8.9）
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/AdamWilliam69/nowhere-/main/nowhere-install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/siyep/nowhere-/main/nowhere-install.sh)
 ```
 
 > 一条命令即可安装，Adam 快捷命令会自动装好。
 
-也可以直接从 [Release v8.9（`nowhereV8.9`）](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9) 下载并校验 SHA-256 后运行：
+也可以直接从 [Release v8.9（`nowhereV8.9`）](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9) 下载并校验 SHA-256 后运行：
 
 ```bash
-curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh -o nowhere-install.sh
-curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh.sha256 -o nowhere-install.sh.sha256
+curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh -o nowhere-install.sh
+curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh.sha256 -o nowhere-install.sh.sha256
 sha256sum -c nowhere-install.sh.sha256 && bash nowhere-install.sh
 ```
 
@@ -40,14 +40,14 @@ adam
 ### 方式二：Go 单二进制核心（`adam-core 8.9-core`）轻量引导安装
 
 ```bash
-bash <(curl -fsSL https://github.com/AdamWilliam69/nowhere-/releases/download/nowhereV8.9/adam-bootstrap.sh)
+bash <(curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.9/adam-bootstrap.sh)
 ```
 
 `adam-bootstrap.sh` 默认按**固定版本标签**下载（默认 `nowhereV8.9`，可通过 `--tag <tag>` 或 `--version <ver>` 指定，不再拉取 `releases/latest` 或 `main`），校验 SHA-256 及本机 ELF 架构头后**同时安装** `/usr/local/bin/adam-core` 与配套 Bash 管理脚本 `/usr/local/bin/adam-nowhere-manager.sh`，并创建统一入口 `/usr/local/bin/{adam,zt,pz,cxpz,cq}`——装完立即可用 `adam`（或 `adam menu`）、快捷命令、`ports sync`、完整 `backup` 及全部协议向导。使用 `--legacy-bash` 可仅安装同一固定标签的 Bash 管理脚本。
 
 ### 已有安装升级方式
 
-运行 `adam` → **菜单 4（脚本更新）** 或执行 `adam update-script` 即可就地升级（默认开启严格 `.sha256` 校验、拒绝版本降级并在失败时自动回滚）。全部 9 份发布产物与 `SHA256SUMS` 均发布于 [Release v8.9（`nowhereV8.9`）](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.9)。
+运行 `adam` → **菜单 4（脚本更新）** 或执行 `adam update-script` 即可就地升级（默认开启严格 `.sha256` 校验、拒绝版本降级并在失败时自动回滚）。全部 9 份发布产物与 `SHA256SUMS` 均发布于 [Release v8.9（`nowhereV8.9`）](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)。
 
 ---
 
@@ -73,7 +73,7 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
 
 ## v8.8 更新内容
 
-[Release v8.8（`nowhereV8.8`）](https://github.com/AdamWilliam69/nowhere-/releases/tag/nowhereV8.8) 已合并至 `main`（`SCRIPT_VERSION="8.8"`、`CoreVersion="8.8-core"`、`TARGET_NW_VERSION="v3.5.0"`），包含 **三步核心升级** 与 **Nowhere v3.5.0 模块更新**：
+[Release v8.8（`nowhereV8.8`）](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.8) 已合并至 `main`（`SCRIPT_VERSION="8.8"`、`CoreVersion="8.8-core"`、`TARGET_NW_VERSION="v3.5.0"`），包含 **三步核心升级** 与 **Nowhere v3.5.0 模块更新**：
 
 - **第一步：安全、TLS 与保活全面加固（`C1–C2`、`H1–H17`）**：
   - **恢复期提权与符号链接漏洞修复（`C1`、`C2`）**：解包前通过 Python `tarfile` + 严格 Bash 兜底（`_restore_validate_archive`）与 `nowhere_env_safe` 拦截 `.env` 命令注入、危险 Fail2ban 指令（`action*`/`filter`/`logpath`）、`renewal-hooks/*`、`cert-sync.sh`、`renewal/*.conf` 钩子及 SUID/SGID/sticky 权限；`tar` 解包强制 `--no-same-owner --no-same-permissions`；符号链接仅允许规范化的 Let's Encrypt `live/*.pem -> ../../archive/*/*.pem`（根除 `//`、`/./`、`..` 与 ` -> ` 绕过）。

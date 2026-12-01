@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AdamWilliam69/nowhere-/core/internal/doctor"
-	"github.com/AdamWilliam69/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/doctor"
+	"github.com/siyep/nowhere-/core/internal/ports"
 )
 
 func TestCLI_VersionLangDoctorApplyCertsPorts(t *testing.T) {

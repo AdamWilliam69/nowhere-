@@ -5,7 +5,7 @@
 # and creates unified /usr/local/bin/{adam,zt,pz,cxpz,cq} entrypoints compatible with nowhere-install.sh.
 set -euo pipefail
 
-REPO="${ADAM_REPO:-AdamWilliam69/nowhere-}"
+REPO="${ADAM_REPO:-siyep/nowhere-}"
 DEFAULT_TAG="nowhereV8.9"
 TAG="${ADAM_TAG:-$DEFAULT_TAG}"
 INSTALL_DIR="${ADAM_INSTALL_DIR:-/usr/local/bin}"
