@@ -16,46 +16,30 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install CI dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck gcc openssl
-
-      - name: Setup Go 1.24 for single-binary core
+      - name: Set up Go 1.24
         uses: actions/setup-go@v5
         with:
           go-version: '1.24'
           cache-dependency-path: core/go.mod
 
-      - name: Lint Go and shell sources
-        run: ./scripts/lint.sh
+      - name: Lint Go sources and check for shell files
+        run: go -C core run ./cmd/repotool lint
 
-      - name: Vet, test, and cross-compile Go single-binary core (amd64, arm64, 386 & armv7)
-        working-directory: core
-        run: |
-          go vet ./...
-          go test -v -race ./...
-          ../scripts/build-core.sh "${RUNNER_TEMP}/adam-core"
-          ls -lh "${RUNNER_TEMP}/adam-core"
+      - name: Vet Go packages
+        run: go -C core vet ./...
 
-      - name: Run adam-core contracts on Debian, Rocky and Alpine
-        run: |
-          CGO_ENABLED=0 go -C core build -trimpath -ldflags="-s -w" -o "${RUNNER_TEMP}/release-proxy" ../tests/fixtures/release-proxy.go
-          transition="${RUNNER_TEMP}/adam-transition"
-          ./scripts/stage-transition.sh nowhereV8.91 "$transition"
-          ADAM_BUILD_RELEASE_TAG=nowhereV8.91 ./scripts/build-core.sh "$transition"
-          git show 4a29e18b8fab8355dad232d9b49b0d86c408dd1d:nowhere-install.sh > "${RUNNER_TEMP}/legacy-installer.sh"
-          printf '%s  %s\n' 'af4c5720cb57fe7ec3913badb509ef34ffa9e429c17b760705788c2fbdaac896' \
-            "${RUNNER_TEMP}/legacy-installer.sh" | sha256sum -c -
-          fixture="${RUNNER_TEMP}/cert-fixture"
-          mkdir -p "$fixture"
-          openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-            -days 90 -subj /CN=portal.example.test -addext subjectAltName=DNS:portal.example.test \
-            -keyout "$fixture/privkey.pem" -out "$fixture/fullchain.pem"
-          export ADAM_CONTRACT_ROOT="$RUNNER_TEMP"
-          for image in debian:12-slim rockylinux:9 alpine:3.22; do
-            export ADAM_CONTRACT_IMAGE="$image"
-            for suite in tests/test_*.sh; do
-              bash "$suite"
-            done
-          done
+      - name: Run unit and race tests
+        run: go -C core test -race ./...
+
+      - name: Build static Linux binaries for amd64, arm64, 386 and ARMv7
+        run: go -C core run ./cmd/repotool build "${{ runner.temp }}/adam-build"
+
+      - name: Run contract suites on Debian, Rocky and Alpine
+        env:
+          ADAM_CONTRACT_IMAGES: debian:12-slim rockylinux:9 alpine:3.22
+        run: go -C core test -count=1 -v -timeout=20m ./contract -run '^TestContracts$'
+
+      - name: Exercise the full install and update flow in a fresh sandbox
+        env:
+          ADAM_SANDBOX_IMAGE: debian:12-slim
+        run: go -C core test -count=1 -v -timeout=10m ./contract -run '^TestSandboxInstall$'

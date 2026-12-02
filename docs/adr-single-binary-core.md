@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
-- **Target Component:** `adam-core` (single-binary replacement for the 21,600-line Bash management script [`nowhere-install.sh`](https://github.com/siyep/nowhere-/blob/nowhereV8.9/nowhere-install.sh), paired with thin bootstrapper [`adam-bootstrap.sh`](../adam-bootstrap.sh))
+- **Target Component:** `adam-core` (single-binary replacement for the 21,600-line Bash management script [`nowhere-install.sh`](https://github.com/siyep/nowhere-/blob/nowhereV8.9/nowhere-install.sh), paired with the [native bootstrapper](../core/cmd/adam-bootstrap/))
 
 ---
 
@@ -14,7 +14,7 @@ As of v8.8, `nowhere-install.sh` has grown beyond 21,600 lines across 17 modular
 2. **External interpreter sprawl:** Secure implementations in Bash must shell out to `python3`, `openssl`, `jq`, `awk`, `tar`, and `curl` — any missing tool on a minimal Alpine/Rocky/container image forces error-prone fallback code paths.
 3. **Testability & concurrency:** Coordinated port-80 ACME leases, atomic file replacement, and cross-service state management are dramatically simpler and safer in a compiled, strongly typed language with native cryptography, tar/gzip, HTTP/TLS, and unit testing.
 
-We must choose between **Go** and **Rust** for implementing `adam-core` as a single, static, self-contained Linux binary deployed via a thin POSIX/Bash bootstrapper (`adam-bootstrap.sh`).
+We must choose between **Go** and **Rust** for implementing `adam-core` as a single, static, self-contained Linux binary deployed via the native `adam-bootstrap` executable.
 
 ---
 
@@ -51,22 +51,21 @@ We select **Go (`go 1.24+`, `CGO_ENABLED=0`)** for `adam-core`.
 - **Configuration and state.** The Go manager reads existing `.env` and service files without sourcing them. Each module stages its configuration and recovers the previous files and service state when activation fails. The port registry supplies conflict detection, firewall rules, and kernel reservations.
 - **Certificates and backups.** Native certificate checks validate the hostname, validity interval, and key pairing. Nowhere publishes runtime certificate generations and recovers the previous generation on failure. Certbot and acme.sh perform issuance and renewal as external tools. Restore validates archive paths, permissions, and contents before publishing data.
 - **Nowhere and apply.** The Portal, Egress, ACME, probe, and share-link packages implement the NW3 configuration and client workflow. Production `adam apply` validates the whole profile under the maintenance lock and uses the same native service operations as the CLI. `--dry-run` only checks the plan.
-- **Bootstrap and updates.** `adam-bootstrap.sh` verifies a tagged download, a published SHA-256 checksum, and the native executable before installing it and its shortcuts. `adam update-script` verifies and replaces the installed Go binary. The previous executable remains available at `adam-core.previous`.
+- **Bootstrap and updates.** `adam-bootstrap` verifies a tagged download, a published SHA-256 checksum, and the native executable before installing it and its shortcuts. `adam update-script` verifies and replaces the installed Go binary. The previous executable remains available at `adam-core.previous`.
 
 ## 5. Preparing the v8.9 Transition
 
-v8.9 fetches `nowhere-install.sh` and its checksum from fixed raw URLs on `main`. A GitHub release alone cannot change what those URLs serve. The staged transition generates the exact two files for that endpoint.
+The v8.9 updater fetches `nowhere-install.sh` and its checksum from fixed raw URLs on `main`. The updater validates the shell syntax and expects a `SCRIPT_VERSION` header and an action dispatch. The Go staging tool generates this compatibility artifact outside the checkout and pins each native bootstrap binary by SHA-256. Operators can also upgrade directly with the native bootstrapper.
 
 ```sh
-./scripts/stage-transition.sh "$TAG" "$OUT"
-ADAM_BUILD_RELEASE_TAG="$TAG" ./scripts/build-core.sh "$OUT"
+go -C core run ./cmd/repotool stage "$TAG" "$OUT"
 ```
 
 At release approval, the tagged release must serve the verified binaries before the raw endpoints serve the staged bridge and matching checksum. The bridge passes the old updater's syntax and version checks. Its version check has no side effects. The first regular `adam` command after the old updater installs the native executable, switches the shortcuts and maintenance schedule, then dispatches that command. If v8.9's daily updater stages the bridge, scheduled jobs keep using the backed-up Bash manager until that first command. Keep the two raw files available for users who upgrade later. The original published v8.9 files remain available from their existing tag. [v8.9 release](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
 ## 6. Regression Coverage
 
-The distro matrix invokes `adam-core` in isolated Debian 12, Rocky 9, and Alpine 3.22 containers. The reference v8.9 updater in the transition test comes from the original commit. The current contracts cover the deployed workflows exercised by the historical Bash suites.
+The distro matrix invokes `adam-core` in isolated Debian 12, Rocky 9, and Alpine 3.22 containers. The reference v8.9 updater in the transition test comes from the original commit. The test groups and fixtures live in [core/contract](../core/contract/).
 
 | Historical suite | Native coverage |
 | --- | --- |

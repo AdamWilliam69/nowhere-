@@ -13,15 +13,23 @@
 
 ## 快速开始与升级
 
+### 从已发布的 Go 版本安装
+
+以下命令下载并运行原生安装器。请在新工作目录中执行，将 `TAG` 替换为已发布的 Go 版本标签，并按主机架构选择后缀（`amd64`、`arm64`、`386` 或 ARMv7 对应的 `arm`）。示例使用 amd64。 [发行版](https://github.com/siyep/nowhere-/releases)
+
+```sh
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/TAG/adam-bootstrap-linux-amd64 && curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/TAG/adam-bootstrap-linux-amd64.sha256 && sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && sudo ./adam-bootstrap-linux-amd64 --tag TAG
+```
+
+安装器验证核心程序的官方 SHA-256、本机 ELF 架构和编译时写入的标签，并在 `/usr/local/bin` 安装 `adam-core` 与 `adam`、`zt`、`pz`、`cxpz`、`cq` 入口。运行 `sudo adam menu` 配置服务。
+
 ### 本地构建与安装 Go 管理器
 
 ```sh
-./scripts/build-core.sh /tmp/adam-build
-sh ./adam-bootstrap.sh --from-local /tmp/adam-build/adam-core-linux-amd64
-adam menu
+go -C core run ./cmd/repotool build /tmp/adam-build
+sudo /tmp/adam-build/adam-bootstrap-linux-amd64 --from-local /tmp/adam-build/adam-core-linux-amd64
+sudo adam menu
 ```
-
-请选择本机架构对应的二进制。引导脚本在 `/usr/local/bin` 安装 `adam-core` 及 `adam`、`zt`、`pz`、`cxpz`、`cq` 入口。安装带标签的 Go 发行版时，使用 `adam-bootstrap.sh --tag <tag>`，由脚本校验官方 SHA-256、ELF 头和编译时写入的标签。
 
 ### 已发布的 v8.9 与迁移
 
@@ -68,9 +76,8 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
   - **统一服务生命周期与多发行版完整支持（`adam caps`）**：统一识别 `debian` / `rhel` / `alpine` 与 `systemd` / `openrc` / `none` 初始化后端，RHEL/Rocky 自动引导 `epel-release`，提供最小权限 systemd 沙箱模板与 OpenRC 脚本生成，以及带健康检查自动回滚的原子二进制升级。
   - **统一端口注册表（`adam ports [list|check|sync]`）**：汇总 SSH、Nowhere、Snell、Xray、Realm、Caddy 全部 TCP/UDP 端口作为单一真相源，支持冲突检测、UFW / `firewalld` 同步（含 SSH 防锁死保护）及 `net.ipv4.ip_local_reserved_ports` 持久化。
   - **声明式无头部署（`adam apply`）**：非 `source` 安全解析配置档或 `--env`，支持 `--dry-run`、`--lang`、`--yes`、`--non-interactive`，一键复现 Nowhere（`tls=1`/`tls=2`）、Snell、自动维护与防火墙同步。
-- **第三步：Go 单二进制核心（`adam-core` 与 `adam-bootstrap.sh`）**：
+- **第三步（v8.8）：Go 单二进制核心**：
   - 零外部依赖的 Go 1.24 标准库（`CGO_ENABLED=0`）静态裁剪 ELF 二进制（`adam-core-linux-amd64` / `adam-core-linux-arm64`，`8.8-core`），原生实现 C1/C2 归档校验与 `restore`、OpenSSL 兼容的 AES-256-CBC PBKDF2-HMAC-SHA256（60 万次迭代）归档加密（`backup --encrypt --in/--out`）、`crypto/x509` Nowhere 证书检查/同步、`caps`、`ports [list|check|sync]`、完整 `backup`、声明式 `apply`（支持 `KEY=VAL` 与 `KEY="VAL"` 配置档）及与 Bash 同构的 `doctor [--json]`；交互 `menu` / 裸 `adam`、快捷命令（`zt`/`pz`/`cxpz`/`cq`）、实机 `restore`、`migrate-tls2`、ACME 证书签发续期与全部协议向导透明委派给 `/usr/local/bin/adam-nowhere-manager.sh`（详见 [ADR-001](docs/adr-single-binary-core.md)）。
-  - 固定标签轻量引导脚本 `adam-bootstrap.sh`（`--tag`/`--version`，默认 `nowhereV8.8`），校验 HTTPS + SHA-256 + 本机 ELF 架构并同时安装 `adam-core` 与 `/usr/local/bin/adam-nowhere-manager.sh` 及统一快捷入口。
 - **Nowhere `v3.5.0` 模块更新（`TARGET_NW_VERSION="v3.5.0"`）**：
   - 新增 Morph 档位 `grade`（默认 `full` / `core`）与掩码算法 `cipher`（默认 `chacha` / `aes`），贯通 Portal / Egress 安装向导、配置/草稿持久化、`nowhere_env_safe`、独立参数校验、Portal / Vector / Egress / Anywhere 分享链接 / Probe URL 生成、`nowhere fingerprint`（携带 `NOW_MORPH_TCP_PRELUDE`）及 `adam apply`（`APPLY_NOWHERE_MORPH_GRADE`、`APPLY_NOWHERE_MORPH_CIPHER`）。
   - 默认保持 `grade=full` + `cipher=chacha`（默认 URL 不附加冗余参数），现有 URL、密钥与证书保持不变，旧版 `v3.3.0` 配置可直接兼容加载。
@@ -129,19 +136,20 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 
 ## 仓库目录结构与开发协作
 
-Go 管理器位于 `core/`，负责菜单、服务配置、维护、证书、备份与实机 `adam apply`。初始化系统、包管理器、Certbot 和 acme.sh 作为外部工具运行。DNS 插件使用相应服务商的凭证。使用 acme.sh DNS 后端前需安装 acme.sh。
+Go 管理器位于 `core/`，负责菜单、服务配置、维护、证书、备份与实机 `adam apply`。初始化系统、包管理器、Certbot 和 acme.sh 作为外部工具运行。使用 acme.sh 的 DNS 插件前需安装 acme.sh。TCPFit 为可选功能，调用上游发布的程序。Go 生成供 `openrc-run` 读取的服务声明，以及直接调用 Adam 的 crontab 条目。
 
 - `core/cmd/adam/` 包含命令行入口与菜单。
 - `core/internal/` 包含协议管理与共享系统模块。
 - `core/internal/i18n/en.tsv` 是 Go 内嵌的中英双语词典。
-- `tests/contract/` 在 Debian 12、Rocky 9 与 Alpine 3.22 上直接运行 `adam-core` 进行黑盒测试。
-- `scripts/stage-transition.sh` 将旧版更新桥接文件及校验值生成到指定目录。
+- `core/contract/` 通过 Docker 在 Debian 12、Rocky 9 与 Alpine 3.22 上运行十组黑盒测试。
+- `core/cmd/repotool/` 负责构建、格式检查和准备发行文件，包括 v8.9 更新桥接文件。
 
 ```sh
-./scripts/lint.sh
+go -C core run ./cmd/repotool lint
 go -C core vet ./...
 go -C core test -race ./...
-./scripts/build-core.sh /tmp/adam-build
+go -C core run ./cmd/repotool build /tmp/adam-build
+ADAM_CONTRACT_IMAGES="debian:12-slim rockylinux:9 alpine:3.22" go -C core test -count=1 -v -timeout=20m ./contract -run '^TestContracts$'
 ```
 
 ---
@@ -151,7 +159,7 @@ go -C core test -race ./...
 | 路径 | 内容 |
 | --- | --- |
 | `/usr/local/bin/{adam,zt,pz,cxpz,cq}` | 指向 `adam-core` 的入口 |
-| `/usr/local/bin/adam-core` | 引导脚本安装的静态 Go 管理器 |
+| `/usr/local/bin/adam-core` | 原生安装器安装的静态 Go 管理器 |
 | `/etc/nowhere/` | Nowhere 配置、密钥、证书 |
 | `/etc/snell/` | Snell 主配置；附加端口配置在 `ports/` 下 |
 | `/opt/adam-xray/`、`/etc/adam-xray/` | 独立 Xray 二进制、节点配置、转发规则与证书 |

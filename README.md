@@ -13,15 +13,23 @@ The interactive UI and CLI support both **Simplified Chinese** and **English** (
 
 ## Quick Start & Upgrade
 
-### Build the Go manager locally
+### Install from a published Go release
+
+Download and run the native installer in one command. Replace `TAG` with a published Go release tag and choose the suffix for your host (`amd64`, `arm64`, `386`, or `arm` for ARMv7). This example uses amd64 and assumes a fresh working directory. [Releases](https://github.com/siyep/nowhere-/releases)
 
 ```sh
-./scripts/build-core.sh /tmp/adam-build
-sh ./adam-bootstrap.sh --from-local /tmp/adam-build/adam-core-linux-amd64
-adam menu
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/TAG/adam-bootstrap-linux-amd64 && curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/TAG/adam-bootstrap-linux-amd64.sha256 && sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && sudo ./adam-bootstrap-linux-amd64 --tag TAG
 ```
 
-Use the artifact for your host architecture. The bootstrap installs `adam-core` and the `adam`, `zt`, `pz`, `cxpz`, and `cq` entrypoints in `/usr/local/bin`. For a tagged Go release, use `adam-bootstrap.sh --tag <tag>`. The bootstrap checks the official SHA-256, the ELF header, and the compiled release tag.
+The bootstrap verifies the core's published SHA-256, native ELF header, and embedded release tag. It installs `adam-core` and the `adam`, `zt`, `pz`, `cxpz`, and `cq` entrypoints in `/usr/local/bin`. Run `sudo adam menu` to configure services.
+
+### Build and install locally
+
+```sh
+go -C core run ./cmd/repotool build /tmp/adam-build
+sudo /tmp/adam-build/adam-bootstrap-linux-amd64 --from-local /tmp/adam-build/adam-core-linux-amd64
+sudo adam menu
+```
 
 ### Published v8.9 installer and transition
 
@@ -70,7 +78,6 @@ The following describes the published v8.9 release.
   - **Declarative / Headless `adam apply`**: Non-`source` answer-file / `--env` deployment engine supporting `--dry-run`, `--lang`, `--yes`, and `--non-interactive` across Nowhere (`tls=1` & `tls=2`), Snell, maintenance timers, and firewall sync.
 - **Step 3 — Go Single-Binary Core (`adam-core`, `adam-bootstrap.sh`)**:
   - Zero-dependency Go 1.24 stdlib (`CGO_ENABLED=0`) static stripped ELF binaries for `linux/amd64` and `linux/arm64` (`adam-core 8.8-core`) implementing native C1/C2 tar validation, OpenSSL-interoperable AES-256-CBC PBKDF2-HMAC-SHA256 (600,000-iter) archive encryption (`backup --encrypt --in/--out`) & `restore`, native `crypto/x509` Nowhere cert inspection/sync, `caps`, `ports [list|check]`, declarative `apply` (accepting `KEY=VAL` and `KEY="VAL"` profiles), `doctor [--json]`, and transparent delegation to `/usr/local/bin/adam-nowhere-manager.sh` for interactive `menu` / bare `adam`, shortcuts (`zt`/`pz`/`cxpz`/`cq`), `ports sync`, full `backup`, `migrate-tls2`, ACME cert flows, and protocol wizards (see [ADR-001](docs/adr-single-binary-core.md)).
-  - Pinned thin bootstrapper (`adam-bootstrap.sh`, `--tag`/`--version`, default `nowhereV8.8`) with HTTPS + SHA-256 + ELF arch checks that installs both `adam-core` and `/usr/local/bin/adam-nowhere-manager.sh` with unified shortcuts.
 - **Nowhere `v3.5.0` Module Update (`TARGET_NW_VERSION="v3.5.0"`)**:
   - Added Morph `grade` (`full` default / `core`) and `cipher` (`chacha` default / `aes`) across Portal & Egress wizards, saved config/draft files, `nowhere_env_safe`, independent sanitization, Portal / Vector / Egress / Anywhere share-link / Probe URL builders, `nowhere fingerprint` calls (with `NOW_MORPH_TCP_PRELUDE`), and declarative `adam apply` (`APPLY_NOWHERE_MORPH_GRADE`, `APPLY_NOWHERE_MORPH_CIPHER`).
   - Defaults remain `grade=full` + `cipher=chacha` (omitted from default URLs), keeping existing URLs, keys, and certificates unchanged and ensuring legacy `v3.3.0` configs load cleanly.
@@ -132,19 +139,20 @@ adam [--lang zh|en] [--yes] help           # list every subcommand
 
 ## Repository Structure & Development
 
-The Go manager lives in `core/`. It owns the menu, service configuration, maintenance, certificates, backups, and live `adam apply`. Init systems, package managers, Certbot, and acme.sh run as external tools. DNS plugins use their provider credentials. Install acme.sh before using its DNS backend.
+The Go manager lives in `core/`. It owns the menu, service configuration, maintenance, certificates, backups, and live `adam apply`. Init systems, package managers, Certbot, and acme.sh run as external tools. Install acme.sh before using its DNS plugins. The optional TCPFit integration installs and invokes the upstream TCPFit program. Go renders OpenRC service declarations for `openrc-run` and crontab entries that call Adam directly.
 
 - `core/cmd/adam/` contains the CLI and menus.
 - `core/internal/` contains the protocol and shared system packages.
 - `core/internal/i18n/en.tsv` provides the embedded Chinese and English message catalog.
-- `tests/contract/` exercises `adam-core` as an external process on Debian 12, Rocky 9, and Alpine 3.22.
-- `scripts/stage-transition.sh` prepares the legacy update bridge and checksum in a separate directory.
+- `core/contract/` runs the ten black-box suites with Docker on Debian 12, Rocky 9, and Alpine 3.22.
+- `core/cmd/repotool/` builds binaries, checks formatting, and stages release assets including the v8.9 compatibility bridge.
 
 ```sh
-./scripts/lint.sh
+go -C core run ./cmd/repotool lint
 go -C core vet ./...
 go -C core test -race ./...
-./scripts/build-core.sh /tmp/adam-build
+go -C core run ./cmd/repotool build /tmp/adam-build
+ADAM_CONTRACT_IMAGES="debian:12-slim rockylinux:9 alpine:3.22" go -C core test -count=1 -v -timeout=20m ./contract -run '^TestContracts$'
 ```
 
 ---
