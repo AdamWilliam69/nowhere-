@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -93,26 +92,19 @@ func parsePort(raw string) int {
 func forwardRules() ([]inbound, error) {
 	var inbounds []inbound
 	seen := make(map[string]bool)
-	err := readStates(forwardDir, func(_ string, kv map[string]string) {
-		id := kv["FWD_ID"]
-		if kv["FWD_ENABLED"] != "1" || !tagPattern.MatchString(id) || seen[id] {
+	err := readStates(forwardDir, func(_ string, values map[string]string) {
+		id := values["FWD_ID"]
+		if !validTag(id) || seen[id] {
 			return
 		}
-		listen, err := netip.ParseAddr(kv["FWD_LIP"])
-		lport, rport := parsePort(kv["FWD_LPORT"]), parsePort(kv["FWD_RPORT"])
-		host := kv["FWD_RHOST"]
-		if err != nil || listen.Zone() != "" || lport == 0 || rport == 0 || !config.IsSafeHost(host) {
+		rule := parseForward(id, values)
+		if !rule.Enabled {
 			return
 		}
-		network := kv["FWD_PROTO"]
-		if network != "tcp" && network != "udp" {
-			network = "tcp,udp"
+		if in, err := rule.inbound(); err == nil {
+			inbounds = append(inbounds, in)
+			seen[id] = true
 		}
-		seen[id] = true
-		inbounds = append(inbounds, inbound{
-			Tag: "fwd-" + id, Listen: listen.String(), Port: lport, Protocol: "dokodemo-door",
-			Settings: forwardSettings{strings.Trim(host, "[]"), rport, network, kv["FWD_FOLLOW"] == "1"},
-		})
 	})
 	return inbounds, err
 }

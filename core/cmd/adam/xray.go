@@ -26,12 +26,9 @@ type xrayCLI struct {
 	out     io.Writer
 }
 
-func handleXray(args, argv []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
+func handleXray(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	if len(args) > 0 && args[0] == "repair" {
 		return handleMaintenanceJob("xray-repair", stdout, stderr)
-	}
-	if len(args) > 0 && args[0] == "fwd" {
-		return delegateOrMissing("xray fwd", argv, stdout, stderr, loc)
 	}
 	screen := xrayCLI{
 		control: service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: stdout, Err: stderr}},
@@ -86,6 +83,8 @@ func (x xrayCLI) run(action string, args []string) error {
 			fmt.Fprintln(x.out, link)
 		}
 		return err
+	case "fwd":
+		return x.forward(ctx, args)
 	case "logs":
 		return xray.Logs(context.Background(), x.control, x.ui.IsTerminal() && !x.opts.NonInteractive)
 	case "status":
@@ -437,7 +436,7 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 }
 
 func (x xrayCLI) menu() error {
-	actions := []string{"install", "add", "list", "links", "delete", "update", "status", "logs", "restart", "health", "repair", "edit", "set-host", "auto", "cnblock", "uninstall"}
+	actions := []string{"install", "add", "list", "links", "delete", "update", "status", "logs", "restart", "health", "repair", "edit", "set-host", "auto", "cnblock", "uninstall", "fwd"}
 	if x.opts.NonInteractive {
 		return x.run("help", nil)
 	}
