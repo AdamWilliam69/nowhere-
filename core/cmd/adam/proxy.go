@@ -126,6 +126,9 @@ func (p proxyCLI) run(action string, args []string) error {
 			return fmt.Errorf("proxy uninstall requires interactive confirmation")
 		}
 		ok, err := p.confirm("确认卸载？")
+		if !ok && err == nil {
+			fmt.Fprintln(p.output, p.loc.T("已取消"))
+		}
 		if err != nil || !ok {
 			return err
 		}
