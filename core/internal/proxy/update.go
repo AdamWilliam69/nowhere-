@@ -43,6 +43,7 @@ func caddyAsset(ctx context.Context, client *netdl.Client, release netdl.Release
 	if !ok {
 		return spec, fmt.Errorf("Caddy release %s has no %s asset", release.Tag, name)
 	}
+	
 	if binary.Digest == "" {
 		list, found := release.Asset("caddy_" + version + "_checksums.txt")
 		if !found {
@@ -56,14 +57,17 @@ func caddyAsset(ctx context.Context, client *netdl.Client, release netdl.Release
 	}
 	return spec, nil
 }
-
 func tunnelAsset(_ context.Context, _ *netdl.Client, release netdl.Release) (netdl.BinaryAsset, error) {
 	arch, ok := map[string]string{"amd64": "amd64", "arm64": "arm64", "arm": "arm"}[runtime.GOARCH]
 	if !ok {
 		return netdl.BinaryAsset{}, fmt.Errorf("cloudflared release is unsupported on %s", runtime.GOARCH)
 	}
 	name := "cloudflared-linux-" + arch
-	return netdl.BinaryAsset{Name: name, Digest: release.NotesChecksum(name)}, nil
+	digest := release.NotesChecksum(name)
+	if asset, ok := release.Asset(name); ok && asset.Digest != "" {
+		digest = asset.Digest
+	}
+	return netdl.BinaryAsset{Name: name, Digest: digest}, nil
 }
 
 func (p proxyRelease) update(ctx context.Context, control service.Controller, spec func(context.Context, *netdl.Client, netdl.Release) (netdl.BinaryAsset, error)) (string, error) {
