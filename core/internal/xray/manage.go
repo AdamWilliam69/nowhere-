@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
-	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -216,10 +214,7 @@ func sameListener(a, b ports.Reservation) bool {
 func syncPorts(ctx context.Context, ctl service.Controller) {
 	registry := ports.Collect(ports.Discover(ctx, ""))
 	err := registry.Reserve()
-	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
-	if output, status := runner.Output(ctx, "ufw", "status"); status == nil && strings.Contains(string(output), "Status: active") {
-		err = errors.Join(err, registry.SyncFirewall(ctx, "ufw"))
-	}
+	err = errors.Join(err, registry.SyncActiveFirewall(ctx))
 	if err != nil && ctl.Runner.Err != nil {
 		fmt.Fprintln(ctl.Runner.Err, err)
 	}
