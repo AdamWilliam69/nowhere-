@@ -64,6 +64,8 @@ fwd="$xr/conf.d/20-forward.json"
 vision="$xr/conf.d/10-in-vision.json"
 grep -Fq '"fwd-f01"' "$base"
 grep -Fq '"127.0.0.0/8"' "$base"
+grep -Fq '"fc00::/7"' "$base"
+if grep -Fq '"::ffff:0:0/96"' "$base"; then exit 1; fi
 grep -Fq '"address": "2001:db8::2"' "$fwd"
 grep -Fq '"port": 19001' "$fwd"
 grep -Fq '"network": "tcp,udp"' "$fwd"

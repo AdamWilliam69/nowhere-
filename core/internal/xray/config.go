@@ -125,9 +125,10 @@ func renderBase(forwards []inbound, blockChina, geoIP, geoSite bool) ([]byte, er
 		}
 		rules = append(rules, route{Type: "field", Inbound: tags, Outbound: "direct"})
 	}
-	private := []string{"127.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10", "::ffff:0:0/96"}
+	// Xray normalizes IPv4-mapped IPv6 addresses to IPv4 before matching.
+	private := []string{"127.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"}
 	if geoIP {
-		private = []string{"geoip:private", "100.64.0.0/10", "::ffff:0:0/96"}
+		private = []string{"geoip:private", "100.64.0.0/10"}
 	}
 	rules = append(rules, route{Type: "field", IP: private, Outbound: "block"})
 	if blockChina && geoIP && geoSite {

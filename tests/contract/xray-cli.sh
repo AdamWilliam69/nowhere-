@@ -29,6 +29,8 @@ run() { "$ADAM" --non-interactive xray "$@"; }
 run install --tag 26.52.2 --host server.example.com --auto on
 grep -Fx 'XRAY_AUTO_UPDATE="0"' "$xr/adam-xray.env"
 test -x /opt/adam-xray/xray
+grep -Fq '"100.64.0.0/10"' "$xr/conf.d/00-base.json"
+if grep -Fq '"::ffff:0:0/96"' "$xr/conf.d/00-base.json"; then exit 1; fi
 run add --tag vision --type vision --sni one.example.com --port 19443
 run add --tag enc --type venc --port 19444 --name 'Node & A' --path /special
 run add --tag ss --type ss2022 --port 19445 --method 2022-blake3-aes-256-gcm
