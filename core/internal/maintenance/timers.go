@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	StatePath     = "/etc/adam/maintain.env"
+	StatePath     = config.MaintenancePath
 	LockPath      = "/run/adam-maintain.lock"
 	cronFile      = "/etc/cron.d/adam-maintain"
 	alpineCrontab = "/etc/crontabs/root"

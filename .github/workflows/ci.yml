@@ -97,6 +97,7 @@ jobs:
             run_contract cert-registry /cert-fixture
             run_contract maintenance-timers
             run_contract maintenance-alerts
+            run_contract maintenance-settings
             run_contract maintenance-jobs
             run_contract client-export
             run_contract snell-repair

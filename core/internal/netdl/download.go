@@ -23,20 +23,22 @@ import (
 const maxMetadataBytes = 8 << 20
 
 type Client struct {
-	http *http.Client
+	http        *http.Client
+	githubToken string
 }
 
 func New() *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	transport.DisableCompression = true
-	return &Client{http: &http.Client{
+	return &Client{githubToken: configuredGitHubToken(), http: &http.Client{
 		Transport: transport,
 		Timeout:   2 * time.Minute,
 		CheckRedirect: func(req *http.Request, previous []*http.Request) error {
 			if len(previous) >= 10 {
 				return fmt.Errorf("too many redirects")
 			}
+			req.Header.Del("Authorization")
 			return requireHTTPS(req.URL)
 		},
 	}}
@@ -56,6 +58,9 @@ func (c *Client) get(ctx context.Context, address string) (io.ReadCloser, error)
 	}
 	if err := requireHTTPS(req.URL); err != nil {
 		return nil, err
+	}
+	if c.githubToken != "" && gitHubAPI(req.URL) {
+		req.Header.Set("Authorization", "Bearer "+c.githubToken)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

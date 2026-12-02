@@ -76,3 +76,33 @@ func TestVerifyELF(t *testing.T) {
 		t.Fatal("accepted a non-ELF file")
 	}
 }
+
+func TestGitHubAuthorizationStaysOnInitialAPIRequest(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "example_test_token")
+	client := New()
+	var calls []string
+	client.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls = append(calls, req.URL.Host+" "+req.Header.Get("Authorization"))
+		resp := &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader("ok")), Header: make(http.Header)}
+		if req.URL.Host == "api.github.com" {
+			resp.StatusCode = http.StatusFound
+			resp.Header.Set("Location", "https://assets.api.github.com/file")
+		}
+		return resp, nil
+	})
+	for _, address := range []string{"https://api.github.com/repos/example/repo", "https://github.com/example/repo", "https://api.github.com:8443/"} {
+		if _, err := client.Read(context.Background(), address, 20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"api.github.com Bearer example_test_token", "assets.api.github.com ", "github.com ", "api.github.com:8443 "}
+	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("received wrong authorization scopes across %d calls", len(calls))
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}

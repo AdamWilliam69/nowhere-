@@ -227,6 +227,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleCerts(action, rest, argv, stdout, stderr, loc)
 
 	case "maintain":
+		if len(rest) > 0 && slices.Contains([]string{"menu", "setting", "github-token", "notify", "run-now"}, rest[0]) {
+			return handleMaintenanceSettings(rest, stdout, stderr, opts, loc)
+		}
 		if len(rest) > 0 && rest[0] == "timers" {
 			return handleMaintenanceTimers(rest[1:], stdout, stderr, loc)
 		}

@@ -99,3 +99,50 @@ func (n Notifier) Send(ctx context.Context, title, body string, force bool) erro
 	}
 	return nil
 }
+
+func NotificationStatus() (string, bool, error) {
+	values, err := readSettingsFile(NotifyPath)
+	return values["NOTIFY_TYPE"], values["NOTIFY_ENABLED"] == "1", err
+}
+
+func SaveNotification(ctx context.Context, provider, secret, chat string) error {
+	var lease maintenanceLease
+	if err := lease.take(ctx, 30*time.Second); err != nil {
+		return err
+	}
+	defer lease.close()
+	values, err := readSettingsFile(NotifyPath)
+	if err != nil {
+		return err
+	}
+	if provider == "toggle" {
+		if values["NOTIFY_ENABLED"] == "1" {
+			values["NOTIFY_ENABLED"] = "0"
+		} else {
+			values["NOTIFY_ENABLED"] = "1"
+		}
+		return writeSettingsFile(NotifyPath, values)
+	}
+	switch provider {
+	case "telegram":
+		if !telegramToken.MatchString(secret) || !telegramChat.MatchString(chat) {
+			return fmt.Errorf("invalid Telegram token or chat ID")
+		}
+		values["NOTIFY_TG_TOKEN"], values["NOTIFY_TG_CHAT_ID"] = secret, chat
+	case "bark", "webhook":
+		u, err := url.Parse(secret)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+			strings.ContainsAny(secret, "'\\\"\r\n\t ") {
+			return fmt.Errorf("invalid %s notification endpoint", provider)
+		}
+		key := "NOTIFY_WEBHOOK_URL"
+		if provider == "bark" {
+			key = "NOTIFY_BARK_URL"
+		}
+		values[key] = secret
+	default:
+		return fmt.Errorf("unknown notification provider %q", provider)
+	}
+	values["NOTIFY_TYPE"], values["NOTIFY_ENABLED"] = provider, "1"
+	return writeSettingsFile(NotifyPath, values)
+}

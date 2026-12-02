@@ -14,6 +14,8 @@ import (
 	"syscall"
 )
 
+const MaintenancePath = "/etc/adam/maintain.env"
+
 var (
 	EnvKeyRe    = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
 	DomainRe    = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
