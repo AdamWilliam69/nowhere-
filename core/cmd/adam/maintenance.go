@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -235,5 +236,28 @@ func maintenanceManager(binary string, stdout, stderr io.Writer) maintenance.Man
 				return fmt.Errorf("unknown component %s", component.Name)
 			}
 		},
+	}
+}
+
+// ensureMaintenanceSchedule keeps successful provisioning usable when the
+// host is a container without a scheduler.
+func ensureMaintenanceSchedule(executable string, control service.Controller) {
+	if control.Init == "none" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	lease, err := lock.Acquire(ctx, maintenance.LockPath)
+	if err == nil {
+		defer lease.Close()
+		watchdog, stateErr := maintenance.WatchdogEnabled()
+		err = stateErr
+		if err == nil {
+			timers := maintenance.Timers{Init: control.Init, Executable: executable, Runner: control.Runner}
+			err = timers.Install(ctx, watchdog)
+		}
+	}
+	if err != nil && !errors.Is(err, maintenance.ErrNoScheduler) && control.Runner.Err != nil {
+		fmt.Fprintln(control.Runner.Err, err)
 	}
 }

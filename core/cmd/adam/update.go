@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/selfupdate"
+	"github.com/siyep/nowhere-/core/internal/service"
 )
 
 func handleCoreUpdate(action string, args []string, out, stderr io.Writer) int {
@@ -52,6 +55,10 @@ func handleCoreUpdate(action string, args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	if directory != nil {
+		if filepath.Clean(*directory) == "/usr/local/bin" && os.Geteuid() == 0 {
+			control := service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: out, Err: stderr}}
+			ensureMaintenanceSchedule(filepath.Join(*directory, "adam-core"), control)
+		}
 		fmt.Fprintf(out, "Installed adam-core in %s\n", *directory)
 	} else if version == "" {
 		fmt.Fprintln(out, "Adam is up to date")

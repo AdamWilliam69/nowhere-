@@ -243,6 +243,9 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 		return err
 	}
 	if version != "" {
+		if executable, err := os.Executable(); err == nil && action == "install" {
+			ensureMaintenanceSchedule(executable, x.control)
+		}
 		fmt.Fprintln(x.out, "Xray "+version)
 	}
 	return nil
@@ -269,6 +272,9 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 	fs.StringVar(&n.Issuer, "issuer", "", "ACME issuer")
 	fs.StringVar(&n.Email, "email", "", "ACME account email")
 	fs.StringVar(&n.Encryption, "encryption", "", "VLESS Encryption none, pq or x25519")
+	plugin := fs.String("dns-plugin", "", "acme.sh DNS plugin")
+	var dns dnsFiles
+	dns.flags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -281,6 +287,19 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 		}
 		if n.Type == "" {
 			return nil
+		}
+	}
+	if n.DNS.Plugin != "" {
+		*plugin = n.DNS.Plugin
+	}
+	var err error
+	n.DNS, err = dns.options(*plugin)
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 && n.Type == "xhttp-tls" && n.Certificate == "" {
+		if err := promptDNS(x.ui, x.loc, n.Issuer, &n.DNS); err != nil {
+			return err
 		}
 	}
 	tag, err := xray.AddNode(ctx, x.control, n)
@@ -338,7 +357,14 @@ func (x xrayCLI) nodeWizard(n *xray.NodeOptions) error {
 		if n.Certificate != "" {
 			n.Key, err = x.line("私钥文件路径: ")
 		} else if n.Type == "xhttp-tls" {
+			n.Issuer, err = x.line("证书方式 [letsencrypt-http/cloudflare-dns/letsencrypt-dns]: ")
+			if err != nil {
+				return err
+			}
 			n.Email, err = x.line("ACME 邮箱: ")
+			if err == nil && n.Issuer == "letsencrypt-dns" {
+				n.DNS.Plugin, err = x.line("acme.sh DNS plugin: ")
+			}
 		}
 		if err != nil {
 			return err

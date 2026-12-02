@@ -30,6 +30,10 @@ HTTPS_PROXY="http://$(cat "$tmp/address")"
 export HTTPS_PROXY SSL_CERT_FILE="$tmp/ca.pem"
 cat > "$tmp/bin/systemctl" <<'TOOL'
 #!/bin/sh
+case " $* " in
+    *' nowhere '*) ;;
+    *) exit 0 ;;
+esac
 case "$1" in
     is-active) test -e "$TEST_ACTIVE" ;;
     is-enabled) test -e "$TEST_ENABLED" ;;
@@ -81,6 +85,14 @@ case "$3" in
     *) exit 1 ;;
 esac
 TOOL
+cat > "$tmp/bin/certbot" <<'TOOL'
+#!/bin/sh
+set -eu
+test "$(stat -c %a /etc/cloudflare/credentials.ini)" = 600
+if test "${FAIL_CLOUDFLARE-0}" = 1; then exit 1; fi
+mkdir -p /etc/letsencrypt/live/portal.example.test
+cp "$TEST_PEMS/fullchain.pem" "$TEST_PEMS/privkey.pem" /etc/letsencrypt/live/portal.example.test
+TOOL
 chmod +x "$tmp/bin/"* "$ACME_HOME/acme.sh"
 umask 077
 key=1234567890abcdef1234567890abcdef
@@ -93,6 +105,7 @@ run install --host public.example.test --port-mode split --tcp-port 19666 --udp-
 test "$(cat "$nw/role")" = portal
 test "$(cat "$nw/version.txt")" = v3.5.2
 test -e "$TEST_ENABLED"
+test -f /etc/systemd/system/adam-maintain.timer
 grep -Fqx "NOWHERE_PORTAL=\"portal://$key@*/tcp6:19666/udp4:19667?tls=1&morph=1&grade=core&cipher=aes&out=egress\"" "$nw/nowhere.env"
 grep -Fq "/usr/local/bin/nowhere \${NOWHERE_PORTAL}" /etc/systemd/system/nowhere.service
 test "$(stat -c %a "$nw/.service.env")" = 600
@@ -128,6 +141,17 @@ touch "$TEST_FAIL"
 if run reconfig --cert-method manual --cert "$tmp/new-chain.pem" --cert-key "$pems/privkey.pem"; then exit 1; fi
 test "$(readlink "$nw/certs/active")" = "$active"
 test -e "$TEST_ACTIVE"
+printf 'cloudflare_fixture_token_1\n' > "$tmp/cf"
+run reconfig --cert-method cloudflare-dns --email admin@example.test --cloudflare-token-file "$tmp/cf"
+test "$(stat -c %a /etc/cloudflare/credentials.ini)" = 600
+tokenhash=$(sha256sum /etc/cloudflare/credentials.ini)
+printf 'cloudflare_fixture_token_2\n' > "$tmp/cf"
+if FAIL_CLOUDFLARE=1 run reconfig --cert-method cloudflare-dns --email admin@example.test --cloudflare-token-file "$tmp/cf"; then exit 1; fi
+test "$(sha256sum /etc/cloudflare/credentials.ini)" = "$tokenhash"
+if grep -Fq 'cloudflare_fixture_token' "$nw/nowhere.env"; then exit 1; fi
+printf 'MORPH="1"\nMORPH_GRADE="core"\nMORPH_CIPHER="aes"\n' > "$nw/.install-draft.env"
+run install --resume
+test ! -e "$nw/.install-draft.env"
 run select-version --tag v3.5.2
 test -x /usr/local/bin/nowhere.previous
 run rollback | grep -Fx v3.5.2
@@ -137,6 +161,10 @@ test "$(cat "$nw/role")" = egress
 grep -Fx 'NOW_HANDSHAKE_TIMEOUT="11s"' "$nw/.service.env"
 grep -Fx 'NOW_MORPH_UDP_PRELUDE="low7"' "$nw/.service.env"
 run config | grep -Fq '/udp4:19667?'
+run reconfig --handshake-timeout 17s
+test "$(cat "$nw/role")" = egress
+grep -Fx 'NOW_MORPH_UDP_PRELUDE="low7"' "$nw/.service.env"
+grep -Fx 'NOW_HANDSHAKE_TIMEOUT="17s"' "$nw/.service.env"
 run uninstall --purge
 test ! -e "$nw"
 test ! -e /usr/local/bin/nowhere

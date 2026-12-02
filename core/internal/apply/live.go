@@ -77,7 +77,7 @@ func saveMaintenance(ctx context.Context, ctl service.Controller, adam string, k
 			changes[key] = next
 		}
 	}
-	if len(changes) == 0 {
+	if len(changes) == 0 && (ctl.Init == "none" || kv["APPLY_NOWHERE_ENABLE"] != "1" && kv["APPLY_SNELL_ENABLE"] != "1") {
 		return nil
 	}
 	original, err := config.ParseSafeEnvFile(maintenance.StatePath, nil)
@@ -93,11 +93,14 @@ func saveMaintenance(ctx context.Context, ctl service.Controller, adam string, k
 	}
 	if ctl.Init != "none" {
 		timers := maintenance.Timers{Init: ctl.Init, Executable: adam, Runner: ctl.Runner}
-		if err := timers.Install(ctx, next["MAINT_WATCHDOG"] != "0"); err != nil {
+		if err := timers.Install(ctx, next["MAINT_WATCHDOG"] != "0"); err != nil && !(len(changes) == 0 && errors.Is(err, maintenance.ErrNoScheduler)) {
 			restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 			defer cancel()
 			return errors.Join(err, timers.Install(restore, original["MAINT_WATCHDOG"] != "0"))
 		}
+	}
+	if len(changes) == 0 {
+		return nil
 	}
 	return config.WriteSafeEnvAtomic(maintenance.StatePath, next, 0o755, 0o600)
 }

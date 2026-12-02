@@ -68,5 +68,5 @@ func withHTTPPort(ctx context.Context, control service.Controller, operation fun
 	if used {
 		return fmt.Errorf("port 80 is held by another listener")
 	}
-	return operation()
+	return ports.HTTPChallenge(ctx, operation)
 }

@@ -30,6 +30,7 @@ import (
 type NodeOptions struct {
 	Tag, Type, Name, Listen, SNI, Fingerprint, Domain, Path, Padding string
 	Method, Origin, Certificate, Key, Issuer, Email, Encryption      string
+	DNS                                                              acme.DNSOptions
 	Port, ClientPort                                                 int
 }
 
@@ -101,7 +102,7 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 			return err
 		}
 		if options.Type == "xhttp-tls" && options.Certificate == "" {
-			cert, err := acme.Issue(ctx, ctl, options.Issuer, options.Domain, options.Email)
+			cert, err := acme.IssueWithDNS(ctx, ctl, options.Issuer, options.Domain, options.Email, options.DNS)
 			if err != nil {
 				return err
 			}

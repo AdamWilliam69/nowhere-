@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -93,7 +95,12 @@ func (n nowhereCLI) run(action string, args []string) error {
 		return err
 	}
 	switch action {
-	case "install", "reconfig", "migrate-tls2":
+	case "reconfig":
+		if nowhere.Role() == "egress" {
+			return n.installEgress(ctx, adam, args)
+		}
+		return n.installPortal(ctx, action, adam, args)
+	case "install", "migrate-tls2":
 		return n.installPortal(ctx, action, adam, args)
 	case "install-egress":
 		return n.installEgress(ctx, adam, args)
@@ -190,8 +197,11 @@ var portalFields = []portalField{
 func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args []string) error {
 	options := nowhere.InstallOptions{Role: "portal", Adam: adam, Reconfigure: action != "install", SyncPorts: true, Values: make(map[string]string)}
 	fs := n.flags(action)
+	var dns dnsFiles
+	dns.flags(fs)
 	fs.StringVar(&options.Tag, "tag", "", "official Nowhere version")
 	fs.BoolVar(&options.PeersUpgraded, "peers-upgraded", false, "confirm old Portal peers cross NW3.2 safely")
+	resume := fs.Bool("resume", false, "resume a saved Portal installation draft")
 	keyFile := fs.String("key-file", "", "private file containing the Nowhere shared key")
 	socksFile := fs.String("socks-file", "", "private file containing the upstream SOCKS endpoint")
 	vectorFile := fs.String("vector-socks-file", "", "private file containing the Vector SOCKS endpoint")
@@ -203,6 +213,22 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	}
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
+	}
+	interactive := len(args) == 0 && !n.opts.NonInteractive
+	if *resume || interactive && action == "install" {
+		draft, err := portal.ReadDraft()
+		switch {
+		case err == nil:
+			if *resume {
+				maps.Copy(options.Values, draft)
+			} else if ok, err := n.confirm("继续安装草稿? [y/N] "); err != nil {
+				return err
+			} else if ok {
+				maps.Copy(options.Values, draft)
+			}
+		case *resume || !os.IsNotExist(err):
+			return err
+		}
 	}
 	for _, field := range portalFields {
 		value := fs.Lookup(field.flag).Value.String()
@@ -225,22 +251,54 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 		}
 		options.Values["TLS_MODE_VALUE"] = "2"
 	}
-	if len(args) == 0 && !n.opts.NonInteractive {
+	if interactive {
 		if err := n.portalWizard(options.Values, action); err != nil {
+			return err
+		}
+	}
+	old, _ := nowhere.Settings("portal")
+	method := options.Values["CERT_METHOD_VALUE"]
+	if method == "" {
+		method = old["CERT_METHOD_VALUE"]
+	}
+	plugin := options.Values["DNS_API_VALUE"]
+	if plugin == "" {
+		plugin = old["DNS_API_VALUE"]
+	}
+	var err error
+	options.DNS, err = dns.options(plugin)
+	if err != nil {
+		return err
+	}
+	if interactive {
+		if err := promptDNS(n.ui, n.loc, method, &options.DNS); err != nil {
 			return err
 		}
 		if ok, err := n.confirm("应用 Nowhere Portal 配置? [y/N] "); err != nil || !ok {
 			return err
 		}
 	}
+
 	if options.Values["CERT_METHOD_VALUE"] != "" && options.Values["CERT_METHOD_VALUE"] != "manual" && options.Values["CERT_METHOD_VALUE"] != "self-signed" && options.Values["CRT_VALUE"] == "" {
 		options.Values["CRT_VALUE"], options.Values["KEY_PEM_VALUE"] = "", ""
 	}
 	version, err := nowhere.Install(ctx, n.control, options)
-	if err == nil {
-		fmt.Fprintf(n.out, "Nowhere %s (portal)\n", version)
+	if err != nil {
+		if interactive && action == "install" {
+			return errors.Join(err, portal.SaveDraft(options.Values))
+		}
+		return err
 	}
-	return err
+	if interactive && action == "install" || *resume {
+		if err := portal.ClearDraft(); err != nil {
+			return err
+		}
+	}
+	if action == "install" || action == "migrate-tls2" {
+		ensureMaintenanceSchedule(adam, n.control)
+	}
+	fmt.Fprintf(n.out, "Nowhere %s (portal)\n", version)
+	return nil
 }
 
 func (n nowhereCLI) portalWizard(values map[string]string, action string) error {
@@ -348,17 +406,21 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	}
 	var uri string
 	var err error
+	previous, _ := nowhere.Settings("egress")
 	if *file != "" {
 		uri, err = prompt.SecretFile(*file, 8192)
 	} else if !n.opts.NonInteractive {
 		uri, err = n.ui.Secret(n.loc.T("Egress 连接链接（输入不回显）: "))
-	} else {
+	} else if nowhere.Role() != "egress" {
 		return fmt.Errorf("--url-file is required in non-interactive mode")
 	}
 	if err != nil {
 		return err
 	}
-	if len(args) == 0 {
+	if uri == "" {
+		uri = previous["NOWHERE_EGRESS"]
+	}
+	if len(args) == 0 && !n.opts.NonInteractive {
 		*prelude, err = n.line("Morph prelude [fade/full8/low7]: ")
 		if err != nil {
 			return err
@@ -372,10 +434,15 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 		}
 	}
 	options.Values["NOWHERE_EGRESS"] = uri
-	options.Values["EGRESS_PRELUDE"] = *prelude
-	options.Values["EGRESS_HANDSHAKE_TIMEOUT"] = *timeout
+	if *prelude != "" {
+		options.Values["EGRESS_PRELUDE"] = *prelude
+	}
+	if *timeout != "" {
+		options.Values["EGRESS_HANDSHAKE_TIMEOUT"] = *timeout
+	}
 	version, err := nowhere.Install(ctx, n.control, options)
 	if err == nil {
+		ensureMaintenanceSchedule(adam, n.control)
 		fmt.Fprintf(n.out, "Nowhere %s (egress)\n", version)
 	}
 	return err

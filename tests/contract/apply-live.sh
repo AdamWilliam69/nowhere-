@@ -104,6 +104,7 @@ cat > "$tmp/bin/certbot" <<'TOOL'
 set -eu
 printf 'certbot %s\n' "$*" >> "$TEST_CALLS"
 test -f /run/nowhere-certbot-renewing
+grep -Fqx 'ufw allow 80/tcp' "$TEST_CALLS"
 mkdir -p /etc/letsencrypt/live/portal.example.test
 cp "$TEST_PEMS/fullchain.pem" "$TEST_PEMS/privkey.pem" /etc/letsencrypt/live/portal.example.test
 TOOL
@@ -151,6 +152,7 @@ grep -Fq 'tls=2&crt=/etc/nowhere/certs/active/fullchain.pem' /etc/nowhere/.servi
 grep -Fq 'morph=1&grade=core&cipher=aes' /etc/nowhere/.service.env
 grep -Fqx 'dns-ip-preference = prefer-ipv4' /etc/snell/snell-server.conf
 grep -Fq 'certbot certonly --non-interactive' "$TEST_CALLS"
+grep -Fqx 'ufw --force delete allow 80/tcp' "$TEST_CALLS"
 grep -Fqx 'ufw allow 19666/tcp' "$TEST_CALLS"
 grep -Fqx 'ufw allow 19667/tcp' "$TEST_CALLS"
 if grep -Fqx 'ufw allow 22/tcp' "$TEST_CALLS"; then exit 1; fi

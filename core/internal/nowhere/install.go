@@ -39,6 +39,7 @@ type InstallOptions struct {
 	Reconfigure     bool
 	PeersUpgraded   bool
 	SyncPorts       bool
+	DNS             acme.DNSOptions
 }
 
 func Role() string {
@@ -243,7 +244,7 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	}
 	changed = true
 	if options.Role == "portal" && values["TLS_MODE_VALUE"] == "2" {
-		if err := configureCertificate(ctx, ctl, values, name); err != nil {
+		if err := configureCertificate(ctx, ctl, values, name, options.DNS); err != nil {
 			return "", err
 		}
 	}
@@ -322,7 +323,7 @@ func checkPortalPorts(ctx context.Context, listeners []portal.Listener) error {
 	return nil
 }
 
-func configureCertificate(ctx context.Context, ctl service.Controller, values map[string]string, serviceUser string) error {
+func configureCertificate(ctx context.Context, ctl service.Controller, values map[string]string, serviceUser string, dns acme.DNSOptions) error {
 	domain, method := values["DOMAIN_VALUE"], values["CERT_METHOD_VALUE"]
 	if method == "" {
 		method = "manual"
@@ -345,7 +346,8 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 				}
 			}
 		}
-		material, err := acme.IssueWithDNS(ctx, ctl, method, domain, values["CERT_EMAIL_VALUE"], values["DNS_API_VALUE"])
+		dns.Plugin = values["DNS_API_VALUE"]
+		material, err := acme.IssueWithDNS(ctx, ctl, method, domain, values["CERT_EMAIL_VALUE"], dns)
 		if err != nil {
 			return err
 		}

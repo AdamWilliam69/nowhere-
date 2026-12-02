@@ -21,13 +21,13 @@ type Certificate struct {
 
 // Issue obtains and verifies a certificate through the preconfigured external issuer.
 func Issue(ctx context.Context, control service.Controller, method, domain, email string) (Certificate, error) {
-	return IssueWithDNS(ctx, control, method, domain, email, "")
+	return IssueWithDNS(ctx, control, method, domain, email, DNSOptions{})
 }
 
 var dnsPlugin = regexp.MustCompile(`^dns_[a-zA-Z0-9_]+$`)
 
 // IssueWithDNS can commission a new acme.sh DNS certificate using the configured plugin.
-func IssueWithDNS(ctx context.Context, control service.Controller, method, domain, email, plugin string) (Certificate, error) {
+func IssueWithDNS(ctx context.Context, control service.Controller, method, domain, email string, dns DNSOptions) (Certificate, error) {
 	if !config.IsValidDomain(domain) || !config.IsValidEmail(email) {
 		return Certificate{}, fmt.Errorf("a valid certificate domain and email are required")
 	}
@@ -40,15 +40,17 @@ func IssueWithDNS(ctx context.Context, control service.Controller, method, domai
 		args = append(args, "--standalone", "--preferred-challenges", "http")
 		err = withHTTPPort(ctx, control, func() error { return control.Runner.Run(ctx, "certbot", args...) })
 	case "cloudflare-dns":
-		args = append(args, "--dns-cloudflare", "--dns-cloudflare-credentials", "/etc/cloudflare/credentials.ini", "--dns-cloudflare-propagation-seconds", "30")
-		err = control.Runner.Run(ctx, "certbot", args...)
+		args = append(args, "--dns-cloudflare", "--dns-cloudflare-credentials", CloudflareCredentialsPath, "--dns-cloudflare-propagation-seconds", "30")
+		err = dns.withCloudflare(ctx, func() error { return control.Runner.Run(ctx, "certbot", args...) })
 	case "letsencrypt-dns", "acmesh-dns":
 		dir = nowDir + "/certs/" + domain
 		result = Certificate{Chain: dir + "/fullchain.pem", Key: dir + "/privkey.pem"}
-		if plugin == "" {
+		if dns.Plugin == "" {
 			err = renewDNS(ctx, control.Runner, domain, result.Chain, result.Key)
 		} else {
-			err = issueDNS(ctx, control.Runner, domain, email, plugin, result)
+			runner := control.Runner
+			runner.Env = append(append([]string(nil), runner.Env...), dns.Environment...)
+			err = issueDNS(ctx, runner, domain, email, dns.Plugin, result)
 		}
 	default:
 		return Certificate{}, fmt.Errorf("unknown certificate method %q", method)

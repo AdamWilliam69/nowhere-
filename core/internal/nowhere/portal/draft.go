@@ -1,0 +1,43 @@
+package portal
+
+import (
+	"os"
+	"strings"
+
+	"github.com/siyep/nowhere-/core/internal/config"
+)
+
+const draftPath = "/etc/nowhere/.install-draft.env"
+
+func ReadDraft() (map[string]string, error) {
+	draft, err := config.ParseSafeEnvFile(draftPath, nil)
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[string]string, len(draft))
+	for key, value := range draft {
+		if strings.HasSuffix(key, "_VALUE") {
+			values[key] = value
+			continue
+		}
+		if key == "EMAIL" {
+			key = "CERT_EMAIL"
+		}
+		if _, exists := draft[key+"_VALUE"]; !exists {
+			values[key+"_VALUE"] = value
+		}
+	}
+	return values, nil
+}
+
+func SaveDraft(values map[string]string) error {
+	return config.WriteSafeEnvAtomic(draftPath, values, 0o750, 0o600)
+}
+
+func ClearDraft() error {
+	err := os.Remove(draftPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}

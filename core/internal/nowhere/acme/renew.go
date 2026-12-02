@@ -46,7 +46,7 @@ func RenewDomain(ctx context.Context, control service.Controller, method, domain
 		if method == "letsencrypt-http" {
 			return withHTTPPort(ctx, control, action)
 		}
-		return action()
+		return (DNSOptions{}).withCloudflare(ctx, action)
 	case "letsencrypt-dns", "acmesh-dns":
 		return renewDNS(ctx, control.Runner, domain, chain, key)
 	default:
