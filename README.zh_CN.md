@@ -13,41 +13,23 @@
 
 ## 快速开始与升级
 
-### 方式一：单文件 Bash 管理脚本（`nowhere-install.sh`，v8.9）
+### 本地构建与安装 Go 管理器
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/siyep/nowhere-/main/nowhere-install.sh)
+```sh
+./scripts/build-core.sh /tmp/adam-build
+sh ./adam-bootstrap.sh --from-local /tmp/adam-build/adam-core-linux-amd64
+adam menu
 ```
 
-> 一条命令即可安装，Adam 快捷命令会自动装好。
+请选择本机架构对应的二进制。引导脚本在 `/usr/local/bin` 安装 `adam-core` 及 `adam`、`zt`、`pz`、`cxpz`、`cq` 入口。安装带标签的 Go 发行版时，使用 `adam-bootstrap.sh --tag <tag>`，由脚本校验官方 SHA-256、ELF 头和编译时写入的标签。
 
-也可以直接从 [Release v8.9（`nowhereV8.9`）](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9) 下载并校验 SHA-256 后运行：
+### 已发布的 v8.9 与迁移
 
-```bash
-curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh -o nowhere-install.sh
-curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh.sha256 -o nowhere-install.sh.sha256
-sha256sum -c nowhere-install.sh.sha256 && bash nowhere-install.sh
-```
+已发布的 v8.9 安装器及校验文件仍从原发行版提供。Go 迁移分支用于准备下一版。 [Release v8.9](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
-首次打开主菜单或安装任意组件后，脚本会自动把自己安装为 `/usr/local/bin/adam-nowhere-manager.sh` 并生成统一快捷入口 `/usr/local/bin/{adam,zt,pz,cxpz,cq}`（若已装 `/usr/local/bin/adam-core` 会自动保留，不再互斥），之后直接输入：
+迁移文件发布后，v8.9 用户运行 `adam update-script`，再执行一次 `adam`。更新后的入口会在首次使用时安装已校验的 Go 二进制，随后将命令交给 Go 管理器。现有服务用户及配置路径可继续使用。 [ADR-001](docs/adr-single-binary-core.md)
 
-```bash
-adam
-```
-
-即可打开主菜单。
-
-### 方式二：Go 单二进制核心（`adam-core 8.9-core`）轻量引导安装
-
-```bash
-bash <(curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.9/adam-bootstrap.sh)
-```
-
-`adam-bootstrap.sh` 默认按**固定版本标签**下载（默认 `nowhereV8.9`，可通过 `--tag <tag>` 或 `--version <ver>` 指定，不再拉取 `releases/latest` 或 `main`），校验 SHA-256 及本机 ELF 架构头后**同时安装** `/usr/local/bin/adam-core` 与配套 Bash 管理脚本 `/usr/local/bin/adam-nowhere-manager.sh`，并创建统一入口 `/usr/local/bin/{adam,zt,pz,cxpz,cq}`——装完立即可用 `adam`（或 `adam menu`）、快捷命令、`ports sync`、完整 `backup` 及全部协议向导。使用 `--legacy-bash` 可仅安装同一固定标签的 Bash 管理脚本。
-
-### 已有安装升级方式
-
-运行 `adam` → **菜单 4（脚本更新）** 或执行 `adam update-script` 即可就地升级（默认开启严格 `.sha256` 校验、拒绝版本降级并在失败时自动回滚）。全部 9 份发布产物与 `SHA256SUMS` 均发布于 [Release v8.9（`nowhereV8.9`）](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)。
+自动部署可使用 `--non-interactive` 或 `adam apply <profile.env|--env> [--dry-run]`。
 
 ---
 
@@ -56,7 +38,7 @@ bash <(curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.
 | 项目 | 要求 |
 | --- | --- |
 | 系统与初始化 | Debian 11+ / Ubuntu 20.04+（`apt`）、RHEL / Rocky / Alma / Fedora（`dnf`/`yum`，自动引导 EPEL）、Alpine（`apk`）；支持 `systemd`、OpenRC 与无 systemd 容器（cron 兜底） |
-| 架构 | `x86_64` / `arm64`（`adam-core` 静态 ELF 同时提供双架构；Snell、Xray 另支持 `i386`、`armv7l`） |
+| 架构 | `adam-core` 支持 `x86_64`、`arm64`、`i386` 与 `armv7l`。各组件的架构支持以其上游发布为准。 |
 | 权限 | `root`（`--version`、`--help`、`caps` 无需 `root`） |
 | 网络 | 能访问 GitHub、`dl.nssurge.com`（安装与自动更新需要） |
 | 可选 | Cloudflare API Token（DNS-01 证书 / Tunnel）；只读 `GITHUB_TOKEN`（将 GitHub API 限额从 60 次/时提升至 5000 次/时） |
@@ -66,6 +48,8 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
 ---
 
 ## v8.9 更新内容
+
+以下内容对应已发布的 v8.9。
 
 - Nowhere Portal 向导持有维护锁时仍显示提示，带认证的 Vector SOCKS 输入不会回显。TLS=1 和 TLS=2 的连接报告包含实际的 Anywhere 分享与导入链接，并在信任参数齐全时输出已启用的 Vector 和 Egress 链接。
 - systemd 上的 Bash 和 adam-core 共用 Portal 声明式部署流程。应用时校验公网地址与 TLS 证书，默认保留现有共享密钥，服务启动失败时返回错误。请先安装 Nowhere 二进制。本机 Egress 服务通过 `adam install-egress` 安装。
@@ -123,7 +107,7 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
 ## 命令行用法
 
 ```bash
-adam                                       # 打开主菜单（也可用 adam menu；未装 Bash 管理脚本时输出 Go 帮助）
+adam                                       # 打开主菜单
 adam --version                             # 查看脚本 / 核心版本（无需 root）
 adam [--lang zh|en] [--yes] help           # 查看全部子命令
 ```
@@ -134,10 +118,10 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 | Snell | `adam snell` · `adam snell install` · `adam snell add-port` · `adam snell del-port 30002` · `adam snell health` · `adam snell repair` |
 | Xray | `adam xray` · `adam xray add` · `adam xray edit [tag]` · `adam xray links` · `adam xray health` · `adam xray repair` · `adam xray fwd` |
 | Realm 与反代 | `adam realm` · `adam proxy` · `adam caddy` · `adam tunnel` |
-| 统一子系统 | `adam certs [list\|check\|sync]`（`adam-core` 仅检查/同步 Nowhere 证书；ACME 及 Caddy/Xray 走 Bash 版）· `adam ports [list\|check\|sync]`（`sync` 委派给 Bash 版）· `adam caps [--json]` · `adam apply <profile.env\|--env> [--dry-run]` |
+| 统一子系统 | `adam certs [list\|check\|sync\|renew\|issue]` · `adam ports [list\|check\|sync]`· `adam caps [--json]` · `adam apply <profile.env\|--env> [--dry-run]` |
 | 防火墙与 Fail2ban | `adam fw allow 443/tcp,8000-8100` · `adam fw sync` · `adam f2b bantime 1h` · `adam f2b banned` |
 | 系统调优 | `adam tune tcp` · `adam tune xanmod` · `adam tune dns set` · `adam tune prefer ipv4` · `adam tune ipv6 off` |
-| 运维与维护 | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]`（完整备份委派给 Bash 版；纯 Go 加密用 `--encrypt --in <tgz> --out <enc>`）· `adam restore <文件>` · `adam update-script` · `adam lang [zh\|en]` |
+| 运维与维护 | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]`· `adam restore <文件>` · `adam update-script` · `adam lang [zh\|en]` |
 
 **Nowhere 快捷命令**：`zt`（状态）· `pz`（配置）· `cxpz`（重新配置）· `cq`（重启）
 
@@ -145,38 +129,19 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 
 ## 仓库目录结构与开发协作
 
-本仓库采用**模块化 Bash 源码 + 自动构建单文件发行版**与**纯 Go 单二进制核心（`core/`）**并行的结构，根目录保留 `nowhere-install.sh`、`nowhere-install.sh.sha256` 与 `adam-bootstrap.sh`，100% 兼容既有的一键安装与 SHA-256 校验自动更新链接：
+Go 管理器位于 `core/`，负责菜单、服务配置、维护、证书、备份与实机 `adam apply`。初始化系统、包管理器、Certbot 和 acme.sh 作为外部工具运行。DNS 插件使用相应服务商的凭证。使用 acme.sh DNS 后端前需安装 acme.sh。
 
-```text
-.
-├── nowhere-install.sh             # 构建产物：单文件发行版（由 scripts/build.sh 生成，勿手工直接编辑）
-├── nowhere-install.sh.sha256      # 构建产物：官方 SHA-256 校验文件
-├── adam-bootstrap.sh              # 轻量引导脚本：下载校验静态 adam-core（自动回退 Bash 版）
-├── core/                          # 纯 Go 1.24 单二进制核心（adam-core 8.9-core，CGO_ENABLED=0）
-│   ├── cmd/adam/                  # CLI 入口与端到端测试
-│   └── internal/                  # apply、backup、cert、config、doctor、i18n、ports、service 内部包
-│       └── i18n/en.tsv           # 中英双语词典（构建期自动查重与查漏）
-├── docs/
-│   └── adr-single-binary-core.md  # ADR-001：单二进制核心 Go vs Rust 架构选型文档
-├── src/
-│   ├── 00-header.sh               # 版本元数据（v8.9 / Nowhere v3.5.0）、全局变量、颜色日志、语言加载
-│   ├── 20-lib/                    # 核心基础、CSPRNG/安全、防火墙、Fail2ban、自动维护、证书/服务/端口注册表、apply
-│   ├── 30-modules/                # Nowhere（v3.5.0）、Snell、Xray、系统调优、Realm、Xray 转发、Caddy/CF Tunnel
-│   └── 99-main.sh                 # usage()、主菜单与 CLI 分发
-├── scripts/
-│   ├── build.sh                   # 拼接 src/ -> nowhere-install.sh + .sha256（--check 供 CI 检测漂移）
-│   └── lint.sh                    # 构建同步 + bash -n + 安全不变量 + 零警告 ShellCheck
-├── tests/                         # 10 套自动化 Bash 测试（回归、安全、E2E、v8.7、v8.8、Nowhere v3.5.0）
-└── .github/workflows/             # CI 门禁（ci.yml）与自动发布产物工作流（release.yml）
-```
+- `core/cmd/adam/` 包含命令行入口与菜单。
+- `core/internal/` 包含协议管理与共享系统模块。
+- `core/internal/i18n/en.tsv` 是 Go 内嵌的中英双语词典。
+- `tests/contract/` 在 Debian 12、Rocky 9 与 Alpine 3.22 上直接运行 `adam-core` 进行黑盒测试。
+- `scripts/stage-transition.sh` 将旧版更新桥接文件及校验值生成到指定目录。
 
-### 本地构建与验证
-
-```bash
-./scripts/build.sh                                      # 从 src/ 构建 nowhere-install.sh 与 .sha256
-./scripts/lint.sh                                       # 校验构建同步、I18N、安全不变量与 0 警告 ShellCheck
-for t in tests/test_*.sh; do bash "$t"; done            # 运行全部 10 套自动化 Bash 测试
-(cd core && go vet ./... && go test -race ./...)        # 静态检查并测试 Go 单二进制核心
+```sh
+./scripts/lint.sh
+go -C core vet ./...
+go -C core test -race ./...
+./scripts/build-core.sh /tmp/adam-build
 ```
 
 ---
@@ -185,8 +150,8 @@ for t in tests/test_*.sh; do bash "$t"; done            # 运行全部 10 套自
 
 | 路径 | 内容 |
 | --- | --- |
-| `/usr/local/bin/adam-nowhere-manager.sh` | 单文件 Bash 管理脚本本体（`SCRIPT_VERSION="8.9"`） |
-| `/usr/local/bin/adam-core` | 静态 Go 单二进制核心（`adam-core 8.9-core`，经 `adam-bootstrap.sh` 安装时存在） |
+| `/usr/local/bin/{adam,zt,pz,cxpz,cq}` | 指向 `adam-core` 的入口 |
+| `/usr/local/bin/adam-core` | 引导脚本安装的静态 Go 管理器 |
 | `/etc/nowhere/` | Nowhere 配置、密钥、证书 |
 | `/etc/snell/` | Snell 主配置；附加端口配置在 `ports/` 下 |
 | `/opt/adam-xray/`、`/etc/adam-xray/` | 独立 Xray 二进制、节点配置、转发规则与证书 |
@@ -201,7 +166,7 @@ for t in tests/test_*.sh; do bash "$t"; done            # 运行全部 10 套自
 
 - **Nowhere v3.5.0 Morph 兼容性**：Portal、Vector、Egress、分享链接及 `nowhere fingerprint` 两端必须配置完全相同的 `morph`、`grade`（`full`/`core`）与 `cipher`（`chacha`/`aes`），没有协商也没有回退。启用 `cipher=aes` 需两端均 ≥ `v3.4.0`，启用 `grade=core` 需两端均 ≥ `v3.5.0`；默认 `full` + `chacha` 仍与 `v3.3.0` / `v3.4.0` 互通。
 - **REALITY 客户端兼容性**：较新的 Xray 版本要求客户端握手带 `X25519MLKEM768`（并支持可选 ML-DSA-65 `pqv` 验签），旧客户端可能超时。请使用较新的 Xray 内核客户端，或在安装 Xray 时固定旧版本。
-- **NTP 时钟同步**：REALITY 已启用 `"maxTimeDiff": 60000`（容忍 ±60 秒偏差），请保持系统 NTP 同步（`adam doctor` 与 `adam xray health` 会自动检查）。
+- **NTP 时钟同步**：REALITY 已启用 `"maxTimeDiff": 60000`（容忍 ±60 秒偏差），可使用 `adam doctor` 检查时钟同步。
 - **云厂商安全组**：脚本只管理本机防火墙（`ufw` / `firewalld`），云厂商控制台的安全组需要自行放行端口。
 
 ---

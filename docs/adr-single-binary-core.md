@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
-- **Target Component:** `adam-core` (single-binary replacement for the 21,600-line Bash management script [`nowhere-install.sh`](../nowhere-install.sh), paired with thin bootstrapper [`adam-bootstrap.sh`](../adam-bootstrap.sh))
+- **Target Component:** `adam-core` (single-binary replacement for the 21,600-line Bash management script [`nowhere-install.sh`](https://github.com/siyep/nowhere-/blob/nowhereV8.9/nowhere-install.sh), paired with thin bootstrapper [`adam-bootstrap.sh`](../adam-bootstrap.sh))
 
 ---
 
@@ -46,22 +46,37 @@ We select **Go (`go 1.24+`, `CGO_ENABLED=0`)** for `adam-core`.
 
 ## 4. Architecture & Compatibility Strategy
 
-- **Binary layout (`core/`):**
-  - `core/cmd/adam`: CLI entrypoint supporting `--lang zh|en`, `--yes`/`-y`, `--non-interactive`, `--version`/`-V`, `help`, `lang`, `caps`, `certs [list|check|sync]` (Nowhere certs only), `cert-status`, `ports [list|check|sync]`, `doctor [--json]`, `generate-key`, `apply`, sandbox `restore`, and managed configuration backups with optional OpenSSL-compatible encryption. Bare `adam` (when `/usr/local/bin/adam-nowhere-manager.sh` is present), `menu`, `migrate-tls2`, live `restore`, ACME issuance/renewal (and Caddy/Xray certs), shortcuts (`zt`/`pz`/`cxpz`/`cq`), and all interactive protocol wizards delegate transparently to `/usr/local/bin/adam-nowhere-manager.sh` (printing an actionable bilingual install hint if the Bash manager is absent).
-  - `core/internal/i18n`: bilingual `zh`/`en` resolver (`--lang` > `ADAM_LANG` > `/etc/adam/lang` > `zh`).
-  - `core/internal/config`: non-shell `.env` parser/validator (strict double-quoted for `/etc/nowhere/nowhere.env`, plus safe unquoted `KEY=VAL` profile parser for `adam apply`) and atomic `0600` writer matching `nowhere_env_safe`.
-  - `core/internal/cert`: native `crypto/x509` verification, keypair matching, expiry/drift checks, atomic Nowhere certificate generation swaps with `0640` runtime files, and `$RENEWED_LINEAGE`-scoped deploy hook generator for Nowhere certs.
-  - `core/internal/backup`: C1/C2 hardened tar validator & extractor + OpenSSL-interoperable AES-256-CBC PBKDF2-HMAC-SHA256 encrypt/decrypt.
-  - `core/internal/service`: multi-distro/init (`systemd`/`openrc`/`none`) capability detection, minimal sandbox unit generation, and atomic binary upgrade with automatic rollback.
-  - `core/internal/ports`: unified TCP/UDP port registry, conflict checker, UFW and `firewalld` synchronization with SSH lockout protection, and an `ip_local_reserved_ports` writer.
-  - `core/internal/apply` validates and stages profiles under an isolated root. Live `adam apply --dry-run` validates profiles and listeners in Go. Live configuration changes delegate to the Bash manager for certificate issuance, maintenance locking, firewall changes, and verified activation.
-  - `core/internal/doctor`: structured diagnostics emitting the same JSON schema as Bash `adam doctor --json`, plus per-service plain-text status output.
-- **Thin bootstrapper (`adam-bootstrap.sh`):**
-  - Pins a tagged GitHub release by default (`--tag` / `--version`, default `nowhereV8.9`; never uses `releases/latest` or `main`), verifies HTTPS download + SHA-256 + ELF architecture header, installs **both** `/usr/local/bin/adam-core` and the companion Bash manager `/usr/local/bin/adam-nowhere-manager.sh` from the same pinned tag, and writes unified `/usr/local/bin/{adam,zt,pz,cxpz,cq}` wrappers (shared with `nowhere-install.sh` so neither installer clobbers the other). Supports `--from-local`, `--legacy-local`, `--build-from-source`, and `--legacy-bash` (pinned to the same tag), returning a clear error if the requested tagged asset is missing.
+`adam-core` is built with Go 1.24 and `CGO_ENABLED=0`. The CLI owns menus, profiles, persisted state, transactions, service health, and repair. It invokes the host init system, package managers, ACME clients, and network tools with explicit argument lists.
 
----
+- **Configuration and state.** The Go manager reads existing `.env` and service files without sourcing them. Each module stages its configuration and recovers the previous files and service state when activation fails. The port registry supplies conflict detection, firewall rules, and kernel reservations.
+- **Certificates and backups.** Native certificate checks validate the hostname, validity interval, and key pairing. Nowhere publishes runtime certificate generations and recovers the previous generation on failure. Certbot and acme.sh perform issuance and renewal as external tools. Restore validates archive paths, permissions, and contents before publishing data.
+- **Nowhere and apply.** The Portal, Egress, ACME, probe, and share-link packages implement the NW3 configuration and client workflow. Production `adam apply` validates the whole profile under the maintenance lock and uses the same native service operations as the CLI. `--dry-run` only checks the plan.
+- **Bootstrap and updates.** `adam-bootstrap.sh` verifies a tagged download, a published SHA-256 checksum, and the native executable before installing it and its shortcuts. `adam update-script` verifies and replaces the installed Go binary. The previous executable remains available at `adam-core.previous`.
 
-## 5. Consequences & Future Evolution
+## 5. Preparing the v8.9 Transition
 
-- **Positive:** Eliminates entire classes of shell-injection and BusyBox/GNU portability bugs; cuts CLI startup & backup-validation latency by >10x; enables fast, hermetic `go test ./...` testing across all modules.
-- **Trade-offs:** Releases will publish prebuilt `adam-core-linux-{amd64,arm64}` binaries + `.sha256` alongside `nowhere-install.sh` during the transition period until interactive TUI menus are fully ported into `core/`.
+v8.9 fetches `nowhere-install.sh` and its checksum from fixed raw URLs on `main`. A GitHub release alone cannot change what those URLs serve. The staged transition generates the exact two files for that endpoint.
+
+```sh
+./scripts/stage-transition.sh "$TAG" "$OUT"
+ADAM_BUILD_RELEASE_TAG="$TAG" ./scripts/build-core.sh "$OUT"
+```
+
+At release approval, the tagged release must serve the verified binaries before the raw endpoints serve the staged bridge and matching checksum. The bridge passes the old updater's syntax and version checks. Its version check has no side effects. The first regular `adam` command after the old updater installs the native executable, switches the shortcuts and maintenance schedule, then dispatches that command. Keep the two raw files available for users who upgrade later. The original published v8.9 files remain available from their existing tag. [v8.9 release](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
+
+## 6. Regression Coverage
+
+The distro matrix invokes `adam-core` in isolated Debian 12, Rocky 9, and Alpine 3.22 containers. The reference v8.9 updater in the transition test comes from the original commit. The current contracts cover the deployed workflows exercised by the historical Bash suites.
+
+| Historical suite | Native coverage |
+| --- | --- |
+| `test_v85_regressions.sh` | Go entropy, environment parsing, verified ELF and downloads, Xray certificates and fingerprints, watchdog and doctor |
+| `test_r2_security.sh` | Backup and restore, installer and repair permissions, Xray, Caddy, Nowhere, port ownership |
+| `test_v86_enhancements.sh` | Native transition and checksum rollback, encrypted backup, token scoping, alerts, REALITY and client export |
+| `test_e2e_install_flows.sh` | Nowhere Portal and Egress, Snell, Xray, forwarding, Realm, Caddy, Tunnel, and native repair |
+| `test_r3_bugfixes.sh` | Restore, tuning, verified updates, permissions, and native command routing |
+| `test_v87_ux_fixes.sh` | Menus, shortcuts, language, doctor, maintenance, notifications, and exports |
+| `test_v88_hardening.sh` | Archive validation, certificate generations, ACME, watchdog, timers, ports, and live restore confirmation |
+| `test_v90_subsystems.sh` | Certificate, service and port registries, live profiles including Alpine with OpenRC, TLS migration and rollback |
+| `test_nowhere_v350.sh` | NW3 configuration, Morph parameters, portal and client URL parity, fingerprints and local probes |
+| `test_nowhere_audit_fixes.sh` | Portal install and draft resume, scoped credentials, private files, ACME exit 2, listener conflicts and recovery |

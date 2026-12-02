@@ -13,41 +13,23 @@ The interactive UI and CLI support both **Simplified Chinese** and **English** (
 
 ## Quick Start & Upgrade
 
-### Option 1 — Combined Bash Manager (`nowhere-install.sh`, v8.9)
+### Build the Go manager locally
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/siyep/nowhere-/main/nowhere-install.sh)
+```sh
+./scripts/build-core.sh /tmp/adam-build
+sh ./adam-bootstrap.sh --from-local /tmp/adam-build/adam-core-linux-amd64
+adam menu
 ```
 
-> The one-liner installs the Adam shortcuts automatically.
+Use the artifact for your host architecture. The bootstrap installs `adam-core` and the `adam`, `zt`, `pz`, `cxpz`, and `cq` entrypoints in `/usr/local/bin`. For a tagged Go release, use `adam-bootstrap.sh --tag <tag>`. The bootstrap checks the official SHA-256, the ELF header, and the compiled release tag.
 
-Or download and SHA-256-verify directly from [Release v8.9 (`nowhereV8.9`)](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9):
+### Published v8.9 installer and transition
 
-```bash
-curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh -o nowhere-install.sh
-curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.9/nowhere-install.sh.sha256 -o nowhere-install.sh.sha256
-sha256sum -c nowhere-install.sh.sha256 && bash nowhere-install.sh
-```
+The published v8.9 installer and checksum remain available at the existing release. The Go migration branch prepares the next release. [Release v8.9](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
-On first run (or after installing any component), the script installs itself as `/usr/local/bin/adam-nowhere-manager.sh` with unified shortcuts `/usr/local/bin/{adam,zt,pz,cxpz,cq}` (preserving `/usr/local/bin/adam-core` if installed). From then on, run:
+Once the staged transition files are published, run `adam update-script` on a v8.9 host and then invoke `adam` again. The updated entrypoint installs the verified Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. Deployment details are in the architecture decision. [ADR-001](docs/adr-single-binary-core.md)
 
-```bash
-adam
-```
-
-### Option 2 — Single-Binary Go Core (`adam-core 8.9-core`) via Thin Bootstrap
-
-```bash
-bash <(curl -fsSL https://github.com/siyep/nowhere-/releases/download/nowhereV8.9/adam-bootstrap.sh)
-```
-
-`adam-bootstrap.sh` downloads from a **pinned release tag** (default `nowhereV8.9`, configurable via `--tag <tag>` or `--version <ver>`, never `releases/latest` or `main`), verifies SHA-256 and native ELF headers, and installs **both** `/usr/local/bin/adam-core` and the companion Bash manager `/usr/local/bin/adam-nowhere-manager.sh` together with unified `/usr/local/bin/{adam,zt,pz,cxpz,cq}` entrypoints — so `adam` (or `adam menu`), shortcuts, `ports sync`, full `backup`, and all protocol wizards work right after install. Use `--legacy-bash` to install only the pinned Bash manager.
-
-### Upgrading an Existing Installation
-
-Run `adam` → **Menu 4 (`Script`)** or `adam update-script` to upgrade in place (enforces strict `.sha256` verification, refuses version downgrades, and rolls back on failure). All 9 release artifacts and `SHA256SUMS` are published at [Release v8.9 (`nowhereV8.9`)](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9).
-
-For unattended automation / provisioning, use `--yes` / `-y`, `--non-interactive`, `ADAM_ASSUME_YES=1`, or declarative `adam apply <profile.env|--env> [--dry-run]`.
+Use `--non-interactive` or `adam apply <profile.env|--env> [--dry-run]` for automated provisioning.
 
 ---
 
@@ -56,7 +38,7 @@ For unattended automation / provisioning, use `--yes` / `-y`, `--non-interactive
 | Item | Requirement |
 | --- | --- |
 | OS & Init | Debian 11+ / Ubuntu 20.04+ (`apt`), RHEL / Rocky / Alma / Fedora (`dnf`/`yum`, auto-EPEL), or Alpine (`apk`); supports `systemd`, OpenRC, and non-systemd containers (cron fallback) |
-| Architecture | `x86_64` / `arm64` (`adam-core` static ELF published for both; Snell and Xray also support `i386` and `armv7l`) |
+| Architecture | `adam-core` builds for `x86_64`, `arm64`, `i386`, and `armv7l`. Component availability depends on upstream releases. |
 | Privileges | `root` (`--version`, `--help`, and `caps` work without `root`) |
 | Network | HTTPS access to GitHub and `dl.nssurge.com` (for installation & auto-updates) |
 | Optional | Cloudflare API Token (for DNS-01 certificates / Tunnel), read-only `GITHUB_TOKEN` (raises GitHub API limit from 60/hr to 5000/hr) |
@@ -66,6 +48,8 @@ The XanMod kernel is `x86_64` only and cannot be used in container-based virtual
 ---
 
 ## What's New in v8.9
+
+The following describes the published v8.9 release.
 
 - Nowhere's Portal wizard shows prompts while holding its maintenance lock and hides authenticated Vector SOCKS input. TLS=1 and TLS=2 connection reports include concrete Anywhere share and import links, plus enabled Vector and Egress links when their trust settings are available.
 - Portal apply on systemd uses the same deployment path from Bash and adam-core. It validates the public address and TLS certificate, retains the existing shared key unless explicitly replaced, and reports activation failures. Install the Nowhere binary before applying. Use `adam install-egress` for a local Egress service.
@@ -126,7 +110,7 @@ The XanMod kernel is `x86_64` only and cannot be used in container-based virtual
 ## Command-line Usage
 
 ```bash
-adam                                       # open the main menu (or 'adam menu'; shows help if Bash manager is absent)
+adam                                       # open the main menu
 adam --version                             # show script / core version (non-root OK)
 adam [--lang zh|en] [--yes] help           # list every subcommand
 ```
@@ -137,10 +121,10 @@ adam [--lang zh|en] [--yes] help           # list every subcommand
 | Snell | `adam snell` · `adam snell install` · `adam snell add-port` · `adam snell del-port 30002` · `adam snell health` · `adam snell repair` |
 | Xray | `adam xray` · `adam xray add` · `adam xray edit [tag]` · `adam xray links` · `adam xray health` · `adam xray repair` · `adam xray fwd` |
 | Realm & Proxy | `adam realm` · `adam proxy` · `adam caddy` · `adam tunnel` |
-| Unified Subsystems | `adam certs [list\|check\|sync]` (in `adam-core`: Nowhere certs only; ACME & Caddy/Xray use Bash) · `adam ports [list\|check\|sync]` (`sync` delegates to Bash) · `adam caps [--json]` · `adam apply <profile.env\|--env> [--dry-run]` |
+| Unified Subsystems | `adam certs [list\|check\|sync\|renew\|issue]` · `adam ports [list\|check\|sync]` · `adam caps [--json]` · `adam apply <profile.env\|--env> [--dry-run]` |
 | Firewall & Fail2ban | `adam fw allow 443/tcp,8000-8100` · `adam fw sync` · `adam f2b bantime 1h` · `adam f2b banned` |
 | Tuning | `adam tune tcp` · `adam tune xanmod` · `adam tune dns set` · `adam tune prefer ipv4` · `adam tune ipv6 off` |
-| Ops & Maintenance | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]` (full backup delegates to Bash; pure-Go encrypt via `--encrypt --in <tgz> --out <enc>`) · `adam restore <file>` · `adam update-script` · `adam lang [zh\|en]` |
+| Ops & Maintenance | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]` · `adam restore <file>` · `adam update-script` · `adam lang [zh\|en]` |
 
 **Nowhere shortcuts**: `zt` (status) · `pz` (config) · `cxpz` (reconfigure) · `cq` (restart)
 
@@ -148,37 +132,19 @@ adam [--lang zh|en] [--yes] help           # list every subcommand
 
 ## Repository Structure & Development
 
-The Go manager lives in `core/`. The v8.9 installer and its checksum are preserved for existing installations. The remaining Bash modules under `src/` are migration references.
+The Go manager lives in `core/`. It owns the menu, service configuration, maintenance, certificates, backups, and live `adam apply`. Init systems, package managers, Certbot, and acme.sh run as external tools. DNS plugins use their provider credentials. Install acme.sh before using its DNS backend.
 
-```text
-.
-├── nowhere-install.sh             # Frozen v8.9 single-file installer
-├── nowhere-install.sh.sha256      # Official SHA-256 checksum for script self-update verification
-├── adam-bootstrap.sh              # Thin bootstrap installer for static adam-core binaries (with Bash fallback)
-├── core/                          # Pure Go 1.24 single-binary core (adam-core 8.9-core, CGO_ENABLED=0)
-│   ├── cmd/adam/                  # CLI entrypoint & end-to-end tests
-│   └── internal/                  # apply, backup, cert, config, doctor, i18n, ports, service packages
-│       └── i18n/en.tsv           # Bilingual Chinese and English dictionary embedded by Go
-├── docs/
-│   └── adr-single-binary-core.md  # ADR-001: Go vs Rust single-binary core architecture decision
-├── src/
-│   ├── 00-header.sh               # Version metadata (v8.9 / Nowhere v3.5.0), globals, logging, language loader
-│   ├── 30-modules/                # Nowhere (v3.5.0), Snell, Xray, Tuning, Realm, Xray-Fwd, Caddy/CF-Tunnel
-│   └── 99-main.sh                 # usage(), interactive menu, CLI dispatcher
-├── scripts/
-│   ├── build.sh                   # Verify the frozen v8.9 installer and checksum
-│   └── lint.sh                    # Installer verification, Bash syntax, and ShellCheck
-├── tests/                         # Legacy regression suites and adam-core CLI contracts
-└── .github/workflows/             # CI gate (ci.yml) & automated release asset uploader (release.yml)
-```
+- `core/cmd/adam/` contains the CLI and menus.
+- `core/internal/` contains the protocol and shared system packages.
+- `core/internal/i18n/en.tsv` provides the embedded Chinese and English message catalog.
+- `tests/contract/` exercises `adam-core` as an external process on Debian 12, Rocky 9, and Alpine 3.22.
+- `scripts/stage-transition.sh` prepares the legacy update bridge and checksum in a separate directory.
 
-### Build, Lint & Test Locally
-
-```bash
-./scripts/build.sh --check                              # verify the frozen v8.9 installer
-./scripts/lint.sh                                       # verify the installer, syntax, and ShellCheck
-for t in tests/test_*.sh; do bash "$t"; done            # run the legacy regression suites
-(cd core && go vet ./... && go test -race ./...)        # vet and test the Go single-binary core
+```sh
+./scripts/lint.sh
+go -C core vet ./...
+go -C core test -race ./...
+./scripts/build-core.sh /tmp/adam-build
 ```
 
 ---
@@ -187,8 +153,8 @@ for t in tests/test_*.sh; do bash "$t"; done            # run the legacy regress
 
 | Path | Contents |
 | --- | --- |
-| `/usr/local/bin/adam-nowhere-manager.sh` | Combined Bash management script (`SCRIPT_VERSION="8.9"`) |
-| `/usr/local/bin/adam-core` | Static single-binary Go core (`adam-core 8.9-core`, when installed via `adam-bootstrap.sh`) |
+| `/usr/local/bin/{adam,zt,pz,cxpz,cq}` | Entry points to `adam-core` |
+| `/usr/local/bin/adam-core` | Static Go manager installed by the bootstrap |
 | `/etc/nowhere/` | Nowhere configuration, keys, and certificates |
 | `/etc/snell/` | Snell main configuration; extra ports under `ports/` |
 | `/opt/adam-xray/`, `/etc/adam-xray/` | Isolated Xray binary, node configs, forwards, and certificates |
@@ -203,7 +169,7 @@ for t in tests/test_*.sh; do bash "$t"; done            # run the legacy regress
 
 - **Nowhere v3.5.0 Morph compatibility**: Both peers (Portal, Vector, Egress, share links, and `nowhere fingerprint`) must configure the exact same `morph`, `grade` (`full` / `core`), and `cipher` (`chacha` / `aes`) — there is no negotiation or fallback. Enabling `cipher=aes` requires ≥ `v3.4.0` on both ends; enabling `grade=core` requires ≥ `v3.5.0` on both ends. Default `full` + `chacha` remains compatible with `v3.3.0` and `v3.4.0`.
 - **REALITY client compatibility**: Recent Xray versions require clients to offer `X25519MLKEM768` in the handshake (and optional ML-DSA-65 `pqv` verification); older clients may time out. Use a modern Xray-core client or pin an older version during Xray installation.
-- **NTP Clock Sync**: REALITY enforces `"maxTimeDiff": 60000` (±60s). Keep NTP enabled (`adam doctor` and `adam xray health` verify clock sync automatically).
+- **NTP Clock Sync**: REALITY enforces `"maxTimeDiff": 60000` (±60s). Check clock synchronization with `adam doctor`.
 - **Cloud security groups**: The script manages the local firewall (`ufw` / `firewalld`) only; open ports in your cloud provider's security group separately.
 
 ---
