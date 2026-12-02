@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
-	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
@@ -279,9 +278,6 @@ func validateListeners(ctx context.Context, before, after map[string]map[string]
 func syncPorts(ctx context.Context) error {
 	registry := ports.Collect(ports.Discover(ctx, ""))
 	err := registry.Reserve()
-	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
-	if status, query := runner.Output(ctx, "ufw", "status"); query == nil && strings.Contains(string(status), "Status: active") {
-		err = errors.Join(err, registry.SyncFirewall(ctx, "ufw"))
-	}
+	err = errors.Join(err, registry.SyncActiveFirewall(ctx))
 	return err
 }
