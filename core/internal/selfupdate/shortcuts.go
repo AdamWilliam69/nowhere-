@@ -48,8 +48,15 @@ func Shortcuts(executable string) (result error) {
 			switch {
 			case info.Mode()&os.ModeSymlink != 0:
 				old.target, err = os.Readlink(path)
-				if old.target == "adam-core" {
-					continue
+				if err == nil {
+					switch old.target {
+					case "adam-core":
+						continue
+					case "./adam-core", executable, "adam-nowhere-manager.sh", "./adam-nowhere-manager.sh",
+						filepath.Join(dir, "adam-nowhere-manager.sh"):
+					default:
+						return fmt.Errorf("cannot replace unrelated symlink %s", path)
+					}
 				}
 			case info.Mode().IsRegular() && info.Size() <= 32<<10:
 				old.mode = info.Mode().Perm()

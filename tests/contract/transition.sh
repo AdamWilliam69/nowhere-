@@ -87,6 +87,15 @@ test ! -e "$tmp/conflict/adam"
 test ! -e "$tmp/conflict/zt"
 test -d "$tmp/conflict/pz"
 
+mkdir "$tmp/conflict-link"
+ln -s adam-nowhere-manager.sh "$tmp/conflict-link/adam"
+ln -s /bin/sh "$tmp/conflict-link/pz"
+if sh "$stage/adam-bootstrap.sh" --install-dir "$tmp/conflict-link"; then exit 1; fi
+test ! -e "$tmp/conflict-link/adam-core"
+test "$(readlink "$tmp/conflict-link/adam")" = adam-nowhere-manager.sh
+test ! -e "$tmp/conflict-link/zt"
+test "$(readlink "$tmp/conflict-link/pz")" = /bin/sh
+
 if command -v bash >/dev/null 2>&1; then
     mkdir -p /usr/local/bin
     install -m 755 "$legacy" /usr/local/bin/adam-nowhere-manager.sh
