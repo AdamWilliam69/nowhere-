@@ -13,6 +13,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install CI dependencies
         run: |
@@ -75,6 +77,10 @@ jobs:
         run: |
           shellcheck -s sh -S warning tests/contract/*.sh
           CGO_ENABLED=0 go -C core build -trimpath -ldflags="-s -w" -o "${RUNNER_TEMP}/release-proxy" ../tests/fixtures/release-proxy.go
+          transition="${RUNNER_TEMP}/adam-transition"
+          ./scripts/stage-transition.sh nowhereV8.91 "$transition"
+          ADAM_BUILD_RELEASE_TAG=nowhereV8.91 ./scripts/build-core.sh "$transition"
+          git show 4a29e18b8fab8355dad232d9b49b0d86c408dd1d:nowhere-install.sh > "${RUNNER_TEMP}/legacy-installer.sh"
           fixture="${RUNNER_TEMP}/cert-fixture"
           mkdir -p "$fixture"
           openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
@@ -87,6 +93,8 @@ jobs:
                 --mount "type=bind,source=${GITHUB_WORKSPACE}/tests/contract,target=/contract,readonly" \
                 --mount "type=bind,source=$fixture,target=/cert-fixture,readonly" \
                 --mount "type=bind,source=${RUNNER_TEMP}/release-proxy,target=/release-proxy,readonly" \
+                --mount "type=bind,source=$transition,target=/transition,readonly" \
+                --mount "type=bind,source=${RUNNER_TEMP}/legacy-installer.sh,target=/v8.9.sh,readonly" \
                 "$image" /bin/sh "/contract/$1.sh" /adam-core "${@:2}"
             }
             run_contract ports --container-live
@@ -112,7 +120,6 @@ jobs:
             run_contract proxy-cli /release-proxy
             run_contract tuning /release-proxy
             run_contract maintenance-daily /cert-fixture
-            run_contract companion-update /release-proxy
             run_contract realm-repair
             run_contract realm-update /release-proxy
             run_contract realm-cli /release-proxy
@@ -125,6 +132,7 @@ jobs:
             run_contract xray-cli /release-proxy
             run_contract xray-forward
             run_contract routing
+            run_contract transition /release-proxy /transition /v8.9.sh
             export ADAM_CONTRACT_IMAGE="$image"
             printf 'yes\n' | script -q -e -c 'docker run --rm -it --network=none \
               --mount "type=bind,source=${RUNNER_TEMP}/adam-core/adam-core-linux-amd64,target=/adam-core,readonly" \

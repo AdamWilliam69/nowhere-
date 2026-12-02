@@ -257,17 +257,24 @@ func serve(dir string) error {
 	targets[releasePath+"/tags/"+nowhereTag] = targets[releasePath+"/latest"]
 	targets[releasePath] = append(append([]byte{'['}, targets[releasePath+"/latest"]...), ']')
 
-	const companion = `#!/bin/sh
-# Adam Nowhere manager fixture
-SCRIPT_VERSION="8.91"
-ACTION=${1:-}
-case "$ACTION" in
-  --version) printf '%s\n' "$SCRIPT_VERSION" ;;
-esac
-`
-	const companionHost = "raw.githubusercontent.com/siyep/nowhere-/main/nowhere-install.sh"
-	targets[companionHost] = []byte(companion)
-	targets[companionHost+".sha256"] = []byte(fmt.Sprintf("%x  nowhere-install.sh\n", sha256.Sum256([]byte(companion))))
+	if source := os.Getenv("TEST_ADAM_CANDIDATE"); source != "" {
+		data, err := os.ReadFile(source)
+		if err != nil {
+			return err
+		}
+		name := "adam-core-linux-" + arch
+		tag := "nowhereV8.91"
+		digest := sha256.Sum256(data)
+		if os.Getenv("TEST_BAD_ADAM_DIGEST") == "1" {
+			digest[0] ^= 1
+		}
+		sum := []byte(fmt.Sprintf("%x  %s\n", digest, name))
+		if err := register("siyep/nowhere-", tag, "", map[string][]byte{name: data, name + ".sha256": sum}); err != nil {
+			return err
+		}
+		release := "api.github.com/repos/siyep/nowhere-/releases"
+		targets[release+"/tags/"+tag] = targets[release+"/latest"]
+	}
 
 	const tcpfit = `#!/bin/sh
 VERSION="fixture-1"

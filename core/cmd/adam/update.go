@@ -1,0 +1,62 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/siyep/nowhere-/core/internal/selfupdate"
+)
+
+func handleCoreUpdate(action string, args []string, out, stderr io.Writer) int {
+	if action == "internal-release" {
+		fmt.Fprintln(out, selfupdate.Identity())
+		return 0
+	}
+	flags := flag.NewFlagSet(action, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	tag := flags.String("tag", "", "official Adam release tag")
+	var directory *string
+	if action == "install-core" {
+		directory = flags.String("dir", "/usr/local/bin", "installation directory")
+	}
+	if err := flags.Parse(args); err == flag.ErrHelp {
+		return 0
+	} else if err != nil || flags.NArg() != 0 {
+		return 1
+	}
+	if os.Getenv("ADAM_ROOT_PREFIX") != "" {
+		fmt.Fprintln(stderr, "Adam installation and updates require a live host")
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
+	defer cancel()
+	source, err := os.Executable()
+	version := ""
+	if err == nil {
+		if directory != nil {
+			if *tag == "" {
+				*tag = selfupdate.ReleaseTag
+			}
+			err = selfupdate.Install(ctx, source, *directory, *tag)
+		} else {
+			version, err = selfupdate.Update(ctx, source, strings.TrimSuffix(CoreVersion, "-core"), *tag)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if directory != nil {
+		fmt.Fprintf(out, "Installed adam-core in %s\n", *directory)
+	} else if version == "" {
+		fmt.Fprintln(out, "Adam is up to date")
+	} else {
+		fmt.Fprintln(out, "Adam updated to "+version)
+	}
+	return 0
+}

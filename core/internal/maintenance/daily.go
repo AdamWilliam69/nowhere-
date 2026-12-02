@@ -12,6 +12,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/realm"
+	"github.com/siyep/nowhere-/core/internal/selfupdate"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
 	"github.com/siyep/nowhere-/core/internal/xray"
@@ -30,14 +31,14 @@ func (m Manager) Daily(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if kv["MAINT_SCRIPT_AUTO"] == "1" {
-		version, err := m.updateCompanion(ctx, kv["MAINT_SCRIPT_STRICT_SHA"] != "0")
+	if kv["MAINT_SCRIPT_AUTO"] == "1" && selfupdate.ReleaseTag != "" {
+		version, err := selfupdate.Update(ctx, m.Timers.Executable, "", "")
 		if err != nil {
-			m.log(ctx, "[daily] Companion update: "+err.Error())
+			m.log(ctx, "[daily] Adam update: "+err.Error())
 		} else if version != "" {
-			m.log(ctx, "[daily] Companion updated to "+version)
+			m.log(ctx, "[daily] Adam updated to "+version)
 			if notifier, err := LoadNotifier(NotifyPath); err == nil {
-				m.alert(ctx, notifier, "Adam Script Updated", "Updated to "+version+".")
+				m.alert(ctx, notifier, "Adam Updated", "Updated to "+version+".")
 			}
 		}
 	}

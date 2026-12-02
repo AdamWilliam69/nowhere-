@@ -28,8 +28,6 @@ import (
 const (
 	CoreVersion     = "8.9-core"
 	TargetNWVersion = "v3.5.0"
-	DefaultRepo     = "siyep/nowhere-"
-	DefaultTag      = "nowhereV8.9"
 )
 
 type cliOpts struct {
@@ -65,67 +63,6 @@ func parseGlobalFlags(argv []string) (cliOpts, error) {
 		}
 	}
 	return o, nil
-}
-
-func legacyManagerPath() string {
-	if mgr := os.Getenv("ADAM_LEGACY_SCRIPT"); mgr != "" {
-		return mgr
-	}
-	if exe, err := os.Executable(); err == nil {
-		sibling := filepath.Join(filepath.Dir(exe), "adam-nowhere-manager.sh")
-		if legacyManagerExists(sibling) {
-			return sibling
-		}
-	}
-	return "/usr/local/bin/adam-nowhere-manager.sh"
-}
-
-func legacyManagerExists(mgr string) bool {
-	fi, err := os.Stat(mgr)
-	return err == nil && !fi.IsDir()
-}
-
-func execLegacyManager(mgr string, argv []string, stdout, stderr io.Writer) int {
-	runner := execx.Runner{In: os.Stdin, Out: stdout, Err: stderr}
-	err := runLegacy(context.Background(), runner, mgr, argv)
-	if code, ok := execx.ExitCode(err); ok {
-		return code
-	}
-	fmt.Fprintln(stderr, err)
-	return 1
-}
-
-func runLegacy(ctx context.Context, runner execx.Runner, script string, argv []string) error {
-	if info, err := os.Stat(script); err == nil && info.Mode().Perm()&0o111 != 0 {
-		return runner.Run(ctx, script, argv...)
-	}
-	return runner.Run(ctx, "bash", append([]string{"--", script}, argv...)...)
-}
-
-func printMissingLegacyError(stderr io.Writer, cmdLabel, mgr string, loc i18n.Localizer) {
-	dlURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/nowhere-install.sh", DefaultRepo, DefaultTag)
-	if loc.Lang == "en" {
-		fmt.Fprintf(stderr, "Error: command %q requires the Bash manager script, which is missing: %s\n", cmdLabel, mgr)
-		fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), live 'restore', and protocol wizards are provided by the Bash manager.")
-		fmt.Fprintf(stderr, "Install it with:\n  curl -fsSL %s -o %s && chmod 755 %s\n", dlURL, mgr, mgr)
-		fmt.Fprintf(stderr, "Or re-run: adam-bootstrap.sh --tag %s\n", DefaultTag)
-		return
-	}
-	// Default zh mode includes bilingual English guidance so non-Chinese users also understand immediately.
-	fmt.Fprintf(stderr, "错误：命令 %q 需要 Bash 管理脚本，但文件不存在 / Command %q requires the Bash manager script (missing): %s\n", cmdLabel, cmdLabel, mgr)
-	fmt.Fprintln(stderr, "说明：交互菜单、快捷命令 zt(status) / pz(config) / cxpz(reconfig) / cq(restart)、实机 restore 及协议向导均由 Bash 管理脚本提供。")
-	fmt.Fprintln(stderr, "Note: interactive menu, shortcuts zt(status) / pz(config) / cxpz(reconfig) / cq(restart), live 'restore', and wizards require the Bash manager.")
-	fmt.Fprintf(stderr, "修复 / Install:\n  curl -fsSL %s -o %s && chmod 755 %s\n", dlURL, mgr, mgr)
-	fmt.Fprintf(stderr, "或重新运行 / Or run: adam-bootstrap.sh --tag %s\n", DefaultTag)
-}
-
-func delegateOrMissing(cmdLabel string, argv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
-	mgr := legacyManagerPath()
-	if legacyManagerExists(mgr) {
-		return execLegacyManager(mgr, argv, stdout, stderr)
-	}
-	printMissingLegacyError(stderr, cmdLabel, mgr, loc)
-	return 1
 }
 
 func run(argv []string, stdout, stderr io.Writer) int {
@@ -169,8 +106,8 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		return topMenu(opts, langFile, loc, stdout, stderr)
 	case "script":
 		return scriptMenu(opts, langFile, loc, stdout, stderr)
-	case "update-script":
-		return delegateOrMissing(action, opts.Args, stdout, stderr, loc)
+	case "update-script", "install-core", "internal-release":
+		return handleCoreUpdate(action, rest, stdout, stderr)
 	case "shortcuts":
 		return installShortcuts(rest, stdout, stderr)
 	case "auto", "maint":

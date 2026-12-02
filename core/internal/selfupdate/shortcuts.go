@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -53,6 +54,9 @@ func Shortcuts(executable string) (result error) {
 			case info.Mode().IsRegular() && info.Size() <= 32<<10:
 				old.mode = info.Mode().Perm()
 				old.data, err = os.ReadFile(path)
+				if err == nil && !(bytes.HasPrefix(old.data, []byte("#!")) && (bytes.Contains(old.data, []byte("adam-core")) || bytes.Contains(old.data, []byte("adam-nowhere-manager.sh")))) {
+					return fmt.Errorf("cannot replace unrelated executable %s", path)
+				}
 			default:
 				return fmt.Errorf("cannot replace non-shortcut file %s", path)
 			}

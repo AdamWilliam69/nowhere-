@@ -213,10 +213,9 @@ func maintenanceManager(binary string, stdout, stderr io.Writer) maintenance.Man
 	init := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
 	runner := execx.Runner{Out: stdout, Err: stderr}
 	return maintenance.Manager{
-		Output:       stdout,
-		Control:      service.Controller{Init: init},
-		LegacyScript: legacyManagerPath(),
-		Timers:       maintenance.Timers{Init: init, Executable: binary, Runner: runner},
+		Output:  stdout,
+		Control: service.Controller{Init: init},
+		Timers:  maintenance.Timers{Init: init, Executable: binary, Runner: runner},
 		RepairComponent: func(ctx context.Context, component maintenance.Component, componentInit string) error {
 			control := service.Controller{Init: componentInit, Runner: runner}
 			switch component.Name {

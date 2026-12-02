@@ -22,7 +22,6 @@ type Manager struct {
 	Output          io.Writer
 	Control         service.Controller
 	Timers          Timers
-	LegacyScript    string
 	RepairComponent func(context.Context, Component, string) error
 }
 
