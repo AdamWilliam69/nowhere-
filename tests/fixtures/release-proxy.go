@@ -34,6 +34,7 @@ const caddyTag = "v2.99.88"
 const cloudflaredTag = "2026.88.1"
 const realmTag = "v2.99.7"
 const xrayTag = "v26.52.2"
+const snellTag = "v6.0.0b2"
 
 type asset struct {
 	Name   string `json:"name"`
@@ -75,6 +76,9 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	case "snell-server":
+		fmt.Fprintln(os.Stderr, "Snell Server "+snellTag)
+		os.Exit(1)
 	case "realm":
 		fmt.Println("realm " + strings.TrimPrefix(realmTag, "v"))
 		return
@@ -160,7 +164,7 @@ func serve(dir string) error {
 	xrayName := map[string]string{
 		"amd64": "Xray-linux-64.zip", "arm64": "Xray-linux-arm64-v8a.zip", "386": "Xray-linux-32.zip", "arm": "Xray-linux-arm32-v7a.zip",
 	}[arch]
-	xray, err := xrayBundle(payload)
+	xray, err := zipBundle(map[string][]byte{"xray": payload, "geoip.dat": []byte("new geo data")})
 	if err != nil {
 		return err
 	}
@@ -185,6 +189,15 @@ func serve(dir string) error {
 	targets[xrayPath] = all
 	delete(targets, xrayPath+"/latest")
 
+	snellArch := map[string]string{"amd64": "amd64", "arm64": "aarch64", "386": "i386", "arm": "armv7l"}[arch]
+	snell, err := zipBundle(map[string][]byte{"snell-server": payload})
+	if err != nil {
+		return err
+	}
+	targets["dl.nssurge.com/snell/snell-server-"+snellTag+"-linux-"+snellArch+".zip"] = snell
+	targets["kb.nssurge.com/surge-knowledge-base/release-notes/snell.md"] = []byte(
+		"https://dl.nssurge.com/snell/snell-server-v7.0.0-linux-" + snellArch + ".zip")
+
 	tlsConfig, certPEM, err := fixtureTLS()
 	if err != nil {
 		return err
@@ -202,7 +215,7 @@ func serve(dir string) error {
 	}
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Host {
-		case "api.github.com:443", "github.com:443":
+		case "api.github.com:443", "github.com:443", "kb.nssurge.com:443", "dl.nssurge.com:443":
 		default:
 			http.Error(w, "unsupported fixture host", http.StatusBadGateway)
 			return
@@ -233,7 +246,7 @@ func serve(dir string) error {
 		if err != nil {
 			return
 		}
-		if request.Method != http.MethodGet {
+		if request.Method != http.MethodGet && request.Method != http.MethodHead {
 			return
 		}
 		host, _, _ := strings.Cut(request.Host, ":")
@@ -244,7 +257,7 @@ func serve(dir string) error {
 		}
 		response := http.Response{
 			StatusCode: status, ProtoMajor: 1, ProtoMinor: 1, Close: true,
-			Body: io.NopCloser(bytes.NewReader(data)), ContentLength: int64(len(data)),
+			Body: io.NopCloser(bytes.NewReader(data)), ContentLength: int64(len(data)), Request: request,
 		}
 		_ = response.Write(secure)
 	})}
@@ -270,10 +283,10 @@ func bundle(name string, data []byte) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-func xrayBundle(binary []byte) ([]byte, error) {
+func zipBundle(members map[string][]byte) ([]byte, error) {
 	var output bytes.Buffer
 	zw := zip.NewWriter(&output)
-	for name, data := range map[string][]byte{"xray": binary, "geoip.dat": []byte("new geo data")} {
+	for name, data := range members {
 		entry, err := zw.Create(name)
 		if err != nil {
 			return nil, err
@@ -296,7 +309,7 @@ func fixtureTLS() (*tls.Config, []byte, error) {
 	now := time.Now()
 	cert := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Adam release fixtures"},
-		DNSNames: []string{"api.github.com", "github.com"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+		DNSNames: []string{"api.github.com", "github.com", "kb.nssurge.com", "dl.nssurge.com"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}

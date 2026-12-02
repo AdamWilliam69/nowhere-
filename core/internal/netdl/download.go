@@ -53,8 +53,22 @@ func requireHTTPS(u *url.URL) error {
 	return nil
 }
 
-func (c *Client) get(ctx context.Context, address string) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+// SameOrigin returns a client that follows redirects only within the requested host.
+func (c *Client) SameOrigin() *Client {
+	copy := *c
+	httpClient := *c.http
+	httpClient.CheckRedirect = func(req *http.Request, previous []*http.Request) error {
+		if len(previous) == 0 || !strings.EqualFold(req.URL.Host, previous[0].URL.Host) {
+			return fmt.Errorf("download redirect changed origin")
+		}
+		return c.http.CheckRedirect(req, previous)
+	}
+	copy.http = &httpClient
+	return &copy
+}
+
+func (c *Client) request(ctx context.Context, method, address string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, address, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -65,14 +79,39 @@ func (c *Client) get(ctx context.Context, address string) (io.ReadCloser, error)
 		req.Header.Set("Authorization", "Bearer "+c.githubToken)
 	}
 	resp, err := c.http.Do(req)
+	if resp != nil && resp.Request == nil {
+		resp.Request = req
+	}
+	return resp, err
+}
+
+func (c *Client) get(ctx context.Context, address string) (io.ReadCloser, error) {
+	resp, err := c.request(ctx, http.MethodGet, address)
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("GET %s: %s", req.URL.Redacted(), resp.Status)
+		return nil, fmt.Errorf("GET %s: %s", resp.Request.URL.Redacted(), resp.Status)
 	}
 	return resp.Body, nil
+}
+
+// Head checks an artifact's existence without downloading it.
+func (c *Client) Head(ctx context.Context, address string) (bool, error) {
+	resp, err := c.request(ctx, http.MethodHead, address)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return true, nil
+	case http.StatusNotFound, http.StatusGone:
+		return false, nil
+	default:
+		return false, fmt.Errorf("HEAD %s: %s", resp.Request.URL.Redacted(), resp.Status)
+	}
 }
 
 // Read returns a small HTTPS response subject to a caller-supplied byte limit.

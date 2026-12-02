@@ -103,6 +103,7 @@ jobs:
             run_contract maintenance-jobs
             run_contract client-export
             run_contract snell-repair
+            run_contract snell-update /release-proxy
             run_contract tunnel-repair
             run_contract proxy-updates /release-proxy
             run_contract maintenance-daily /cert-fixture

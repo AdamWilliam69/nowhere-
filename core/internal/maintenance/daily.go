@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/cert"
-	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/service"
+	"github.com/siyep/nowhere-/core/internal/snell"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
@@ -38,6 +38,7 @@ func (m Manager) Daily(ctx context.Context) error {
 		name, flag string
 		run        func(context.Context, service.Controller) (string, error)
 	}{
+		{"Snell", "", snell.AutoUpdate},
 		{"Xray", "", xray.AutoUpdate},
 		{"Realm", "MAINT_REALM_AUTO", realm.AutoUpdate},
 		{"Caddy", "MAINT_CADDY_AUTO", proxy.AutoUpdateCaddy},
@@ -105,10 +106,6 @@ func legacyDaily(settings map[string]string) bool {
 		if settings[flag] == "1" {
 			return true
 		}
-	}
-	snell, _ := config.ParseSafeEnvFile("/etc/snell/adam-snell.env", nil)
-	if snell["SNELL_AUTO_UPDATE"] == "1" {
-		return true
 	}
 	return false
 }
