@@ -146,4 +146,17 @@ if grep -Eq '^allow (2022/tcp|80/tcp|443/tcp|12000/udp)$' "$TEST_LOG"; then
     echo 'existing global UFW rule was duplicated' >&2
     exit 1
 fi
+cat > "$tmp/bin/ss" <<'TOOL'
+#!/bin/sh
+# The kernel can report a listening socket without exposing the process.
+if test "$*" = "-H -uln"; then
+    printf '%s\n' 'UNCONN 0 0 0.0.0.0:19689 0.0.0.0:*'
+fi
+TOOL
+chmod +x "$tmp/bin/ss"
+if "$ADAM" ports check 19689/udp > "$tmp/check" 2>&1; then
+    echo 'missed a live UDP listener with its process details hidden' >&2
+    exit 1
+fi
+grep -q '19689/udp is already listening' "$tmp/check"
 echo "PASS ports contract (sandbox and live with mock firewall)"
