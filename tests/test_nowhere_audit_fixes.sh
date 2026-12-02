@@ -200,7 +200,7 @@ printf 'PASS fail-closed digest, restart, version and locking, malformed inputs,
     ! grep -q 'fixture-secret' "$root/socks"
 
     unset -f port_reg_check_conflict check_port_occupied_by_other
-    source "$repo/src/20-lib/08-port-registry.sh"
+    source <(sed -n '/^port_reg_check_conflict() {/,/^}/p' "$test_root/manager")
     source <(sed -n '/^check_port_occupied_by_other() {/,/^}/p' "$repo/src/30-modules/01-nowhere.sh")
     port_reg_list_all() { :; }
     ss() {

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Static analysis, syntax check, build drift check, and security invariants for nowhere-install.sh
+# Static analysis, syntax check, frozen installer check, and security invariants for nowhere-install.sh
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="${REPO_ROOT}/nowhere-install.sh"
 
-echo "==> 1/5 Build drift & I18N check"
+echo "==> 1/5 Frozen v8.9 installer checksum"
 "${REPO_ROOT}/scripts/build.sh" --check
 
 echo "==> 2/5 Bash syntax check (bash -n)"
