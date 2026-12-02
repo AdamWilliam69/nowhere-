@@ -87,8 +87,28 @@ func main() {
 			os.Exit(1)
 		}
 		return
-	case "nowhere":
-		fmt.Println("nowhere " + strings.TrimPrefix(nowhereTag, "v"))
+	case "nowhere", "nowhere.previous":
+		if len(os.Args) < 2 {
+			os.Exit(1)
+		}
+		switch os.Args[1] {
+		case "--version":
+			fmt.Println("nowhere " + strings.TrimPrefix(nowhereTag, "v"))
+		case "fingerprint":
+			fmt.Println("fingerprint:", strings.Repeat("a", 64))
+		case "probe":
+			if len(os.Args) != 4 || os.Getenv("NOW_HANDSHAKE_TIMEOUT") == "auto" {
+				os.Exit(2)
+			}
+			fmt.Println(os.Args[2])
+			if strings.Contains(os.Args[2], "@public.example.test/") {
+				fmt.Println("TRANSPORT_FAILED")
+				os.Exit(1)
+			}
+			fmt.Println("OK", os.Args[3])
+		default:
+			os.Exit(1)
+		}
 		return
 	case "snell-server":
 		fmt.Fprintln(os.Stderr, "Snell Server "+snellTag)
@@ -232,6 +252,9 @@ func serve(dir string) error {
 	}); err != nil {
 		return err
 	}
+	releasePath := "api.github.com/repos/NodePassProject/Nowhere/releases"
+	targets[releasePath+"/tags/"+nowhereTag] = targets[releasePath+"/latest"]
+	targets[releasePath] = append(append([]byte{'['}, targets[releasePath+"/latest"]...), ']')
 
 	const companion = `#!/bin/sh
 # Adam Nowhere manager fixture

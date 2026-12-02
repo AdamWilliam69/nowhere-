@@ -3,10 +3,14 @@ package acme
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
@@ -17,6 +21,13 @@ type Certificate struct {
 
 // Issue obtains and verifies a certificate through the preconfigured external issuer.
 func Issue(ctx context.Context, control service.Controller, method, domain, email string) (Certificate, error) {
+	return IssueWithDNS(ctx, control, method, domain, email, "")
+}
+
+var dnsPlugin = regexp.MustCompile(`^dns_[a-zA-Z0-9_]+$`)
+
+// IssueWithDNS can commission a new acme.sh DNS certificate using the configured plugin.
+func IssueWithDNS(ctx context.Context, control service.Controller, method, domain, email, plugin string) (Certificate, error) {
 	if !config.IsValidDomain(domain) || !config.IsValidEmail(email) {
 		return Certificate{}, fmt.Errorf("a valid certificate domain and email are required")
 	}
@@ -34,7 +45,11 @@ func Issue(ctx context.Context, control service.Controller, method, domain, emai
 	case "letsencrypt-dns", "acmesh-dns":
 		dir = nowDir + "/certs/" + domain
 		result = Certificate{Chain: dir + "/fullchain.pem", Key: dir + "/privkey.pem"}
-		err = renewDNS(ctx, control.Runner, domain, result.Chain, result.Key)
+		if plugin == "" {
+			err = renewDNS(ctx, control.Runner, domain, result.Chain, result.Key)
+		} else {
+			err = issueDNS(ctx, control.Runner, domain, email, plugin, result)
+		}
 	default:
 		return Certificate{}, fmt.Errorf("unknown certificate method %q", method)
 	}
@@ -53,4 +68,23 @@ func Issue(ctx context.Context, control service.Controller, method, domain, emai
 		return Certificate{}, err
 	}
 	return result, nil
+}
+
+func issueDNS(ctx context.Context, runner execx.Runner, domain, email, plugin string, cert Certificate) error {
+	if !dnsPlugin.MatchString(plugin) {
+		return fmt.Errorf("invalid acme.sh DNS plugin")
+	}
+	home, err := acmeHome()
+	if err != nil {
+		return err
+	}
+	program := filepath.Join(home, "acme.sh")
+	if err := runner.Run(ctx, program, "--home", home, "--issue", "--server", "letsencrypt",
+		"--accountemail", email, "--dns", plugin, "--keylength", "ec-256", "-d", domain); err != nil {
+		if code, ok := execx.ExitCode(err); !ok || code != 2 {
+			return err
+		}
+	}
+	_, err = os.Stat(filepath.Join(home, domain+"_ecc"))
+	return installDNS(ctx, runner, home, domain, cert.Chain, cert.Key, err == nil)
 }

@@ -7,33 +7,47 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 )
 
 // Runner connects external tools to the caller's streams.
 type Runner struct {
-	In  io.Reader
-	Out io.Writer
-	Err io.Writer
-	Env []string
+	In       io.Reader
+	Out      io.Writer
+	Err      io.Writer
+	Env      []string
+	UnsetEnv []string
+}
+
+func (r Runner) environment() []string {
+	values := os.Environ()
+	if len(r.UnsetEnv) > 0 {
+		values = slices.DeleteFunc(values, func(pair string) bool {
+			name, _, _ := strings.Cut(pair, "=")
+			return slices.Contains(r.UnsetEnv, name)
+		})
+	}
+	return append(values, r.Env...)
 }
 
 func (r Runner) Run(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = r.In, r.Out, r.Err
-	cmd.Env = append(os.Environ(), r.Env...)
+	cmd.Env = r.environment()
 	return cmd.Run()
 }
 
 func (r Runner) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin, cmd.Stderr = r.In, r.Err
-	cmd.Env = append(os.Environ(), r.Env...)
+	cmd.Env = r.environment()
 	return cmd.Output()
 }
 
 func (r Runner) CombinedOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdin, cmd.Env = r.In, append(os.Environ(), r.Env...)
+	cmd.Stdin, cmd.Env = r.In, r.environment()
 	return cmd.CombinedOutput()
 }
 

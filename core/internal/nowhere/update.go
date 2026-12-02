@@ -78,17 +78,9 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 		return "", err
 	}
 	defer os.RemoveAll(work)
-	candidate, err := fetchCandidate(ctx, client, release, work)
+	candidate, err := verifiedCandidate(ctx, client, release, work)
 	if err != nil {
 		return "", err
-	}
-	tag, err := binaryVersion(ctx, candidate)
-	if err != nil {
-		return "", err
-	}
-	compiled, err := netdl.ParseVersion(tag)
-	if err != nil || compiled.Compare(next) != 0 {
-		return "", fmt.Errorf("release %s contains a mismatched Nowhere binary", release.Tag)
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
@@ -168,7 +160,6 @@ func currentRole() string {
 }
 
 func minVersion(role string) (netdl.Version, error) {
-	target := "v3.0.0"
 	morph, grade, cipher, carrier := false, "", "", ""
 	switch role {
 	case "portal":
@@ -188,6 +179,11 @@ func minVersion(role string) (netdl.Version, error) {
 		}
 		morph, grade, cipher, carrier = settings.Morph, settings.Grade, settings.Cipher, settings.Carrier
 	}
+	return minimumVersion(morph, grade, cipher, carrier), nil
+}
+
+func minimumVersion(morph bool, grade, cipher, carrier string) netdl.Version {
+	target := "v3.0.0"
 	switch {
 	case morph && grade == "core":
 		target = "v3.5.0"
@@ -196,7 +192,8 @@ func minVersion(role string) (netdl.Version, error) {
 	case carrier == "tcp":
 		target = "v3.3.0"
 	}
-	return netdl.ParseVersion(target)
+	version, _ := netdl.ParseVersion(target)
+	return version
 }
 
 func binaryVersion(ctx context.Context, path string) (string, error) {
@@ -210,6 +207,26 @@ func binaryVersion(ctx context.Context, path string) (string, error) {
 		return version, nil
 	}
 	return "", fmt.Errorf("could not read the Nowhere binary version")
+}
+
+func verifiedCandidate(ctx context.Context, client *netdl.Client, release netdl.Release, work string) (string, error) {
+	expected, err := netdl.ParseVersion(release.Tag)
+	if err != nil || expected.Major() != 3 {
+		return "", fmt.Errorf("not a supported Nowhere NW3 release")
+	}
+	candidate, err := fetchCandidate(ctx, client, release, work)
+	if err != nil {
+		return "", err
+	}
+	tag, err := binaryVersion(ctx, candidate)
+	if err != nil {
+		return "", err
+	}
+	actual, err := netdl.ParseVersion(tag)
+	if err != nil || actual.Compare(expected) != 0 {
+		return "", fmt.Errorf("release %s contains a mismatched Nowhere binary", release.Tag)
+	}
+	return candidate, nil
 }
 
 func fetchCandidate(ctx context.Context, client *netdl.Client, release netdl.Release, work string) (string, error) {

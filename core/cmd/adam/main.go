@@ -244,6 +244,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
+	case "nowhere":
+		return handleNowhere(rest, stdout, stderr, opts, loc)
+
 	case "xray":
 		return handleXray(rest, stdout, stderr, opts, loc)
 

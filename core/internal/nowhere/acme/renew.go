@@ -46,12 +46,9 @@ func Renew(ctx context.Context, control service.Controller) error {
 }
 
 func renewDNS(ctx context.Context, runner execx.Runner, domain, crt, key string) error {
-	home := os.Getenv("ACME_HOME")
-	if home == "" {
-		home = "/root/.acme.sh"
-	}
-	if !filepath.IsAbs(home) {
-		return fmt.Errorf("acme.sh home must be an absolute path")
+	home, err := acmeHome()
+	if err != nil {
+		return err
 	}
 	source := nowDir + "/certs/" + domain
 	if (crt != source+"/fullchain.pem" || key != source+"/privkey.pem") &&
@@ -70,14 +67,29 @@ func renewDNS(ctx context.Context, runner execx.Runner, domain, crt, key string)
 			return fmt.Errorf("renew acme.sh certificate: %w", err)
 		}
 	}
+	return installDNS(ctx, runner, home, domain, crt, key, ecc)
+}
+
+func acmeHome() (string, error) {
+	home := os.Getenv("ACME_HOME")
+	if home == "" {
+		home = "/root/.acme.sh"
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("acme.sh home must be an absolute path")
+	}
+	return home, nil
+}
+
+func installDNS(ctx context.Context, runner execx.Runner, home, domain, crt, key string, ecc bool) error {
 	if err := os.MkdirAll(filepath.Dir(crt), 0o750); err != nil {
 		return err
 	}
-	args = []string{"--home", home, "--install-cert", "-d", domain, "--fullchain-file", crt, "--key-file", key}
+	args := []string{"--home", home, "--install-cert", "-d", domain, "--fullchain-file", crt, "--key-file", key}
 	if ecc {
 		args = append(args, "--ecc")
 	}
 	install, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	return runner.Run(install, program, args...)
+	return runner.Run(install, filepath.Join(home, "acme.sh"), args...)
 }

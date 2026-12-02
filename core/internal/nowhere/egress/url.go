@@ -83,9 +83,15 @@ func Parse(raw string) (Connection, error) {
 		}
 	}
 	if grade := last("grade"); grade != "" {
+		if grade != "full" && grade != "core" {
+			return Connection{}, invalid
+		}
 		result.Grade = grade
 	}
 	if cipher := last("cipher"); cipher != "" {
+		if cipher != "chacha" && cipher != "aes" {
+			return Connection{}, invalid
+		}
 		result.Cipher = cipher
 	}
 	return result, nil

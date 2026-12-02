@@ -86,18 +86,7 @@ func BuildURL(values map[string]string) (string, []Listener, error) {
 	default:
 		return "", nil, fmt.Errorf("invalid Nowhere TLS mode")
 	}
-	morph := values["MORPH_VALUE"] != "0"
-	if morph {
-		query = append(query, "morph=1")
-		if values["MORPH_GRADE_VALUE"] == "core" {
-			query = append(query, "grade=core")
-		}
-		if values["MORPH_CIPHER_VALUE"] == "aes" {
-			query = append(query, "cipher=aes")
-		}
-	} else {
-		query = append(query, "morph=0")
-	}
+	query = append(query, MorphQuery(values))
 	outlet := values["OUT_TYPE_VALUE"]
 	if outlet == "" && values["SOCKS_VALUE"] != "" && values["SOCKS_VALUE"] != "none" {
 		outlet = "socks"
@@ -107,7 +96,7 @@ func BuildURL(values map[string]string) (string, []Listener, error) {
 	case "egress":
 		query = append(query, "out=egress")
 	case "socks":
-		socks, err := encodeSocks(values["SOCKS_VALUE"])
+		socks, err := EncodeSocks(values["SOCKS_VALUE"])
 		if err != nil {
 			return "", nil, err
 		}
@@ -135,7 +124,7 @@ func BuildURL(values map[string]string) (string, []Listener, error) {
 	return "portal://" + key + "@" + endpoint + "?" + strings.Join(query, "&"), listeners, nil
 }
 
-func encodeSocks(raw string) (string, error) {
+func EncodeSocks(raw string) (string, error) {
 	auth, endpoint, matched := strings.Cut(raw, "@")
 	if matched {
 		if index := strings.LastIndexByte(raw, '@'); index >= 0 {

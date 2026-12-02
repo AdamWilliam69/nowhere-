@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
 	"io"
 	"os"
 	"strconv"
@@ -80,7 +81,7 @@ func (m Manager) Repair(ctx context.Context, only string) error {
 			return errors.Join(result, reacquire)
 		}
 		if repair == nil && c.Name == "nowhere" && m.Control.Init != "none" {
-			if _, err := refreshNowherePin(ctx, m.Control.Init); err != nil {
+			if _, err := probe.RefreshPin(ctx, m.Control.Init); err != nil {
 				m.log(ctx, err.Error())
 			}
 		}
@@ -142,7 +143,7 @@ func (m Manager) Watchdog(ctx context.Context) error {
 		if c.healthy(ctx, m.Control) == nil {
 			continue
 		}
-		oldPin := readPin()
+		oldPin := probe.ReadPin()
 		now := time.Now()
 		normal, err := spendAttempt(stamp(c.Unit, 1), now, 3)
 		if err != nil {
@@ -233,9 +234,9 @@ func (m Manager) refreshPin(ctx context.Context, n Notifier, c Component, oldPin
 	if c.Name != "nowhere" {
 		return
 	}
-	if newPin, err := refreshNowherePin(ctx, m.Control.Init); err != nil {
+	if newPin, err := probe.RefreshPin(ctx, m.Control.Init); err != nil {
 		m.log(ctx, err.Error())
 	} else if newPin != "" && newPin != oldPin {
-		m.alert(ctx, n, "Nowhere TLS Pin Changed", "Nowhere restarted and its TLS pin changed. Check "+pinPath+".")
+		m.alert(ctx, n, "Nowhere TLS Pin Changed", "Nowhere restarted and its TLS pin changed. Check "+probe.PinPath+".")
 	}
 }

@@ -1,4 +1,4 @@
-package maintenance
+package probe
 
 import (
 	"context"
@@ -17,17 +17,18 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
 )
 
-const pinPath = "/etc/nowhere/tls-pin.txt"
+const PinPath = "/etc/nowhere/tls-pin.txt"
 
 var (
 	pinPattern        = regexp.MustCompile(`(?i)(?:[a-f0-9]{2}:){31}[a-f0-9]{2}|[a-f0-9]{64}`)
 	invocationPattern = regexp.MustCompile(`(?i)^[a-f0-9]{32}$`)
 )
 
-func readPin() string {
-	raw, _ := os.ReadFile(pinPath)
+func ReadPin() string {
+	raw, _ := os.ReadFile(PinPath)
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		if pin, ok := strings.CutPrefix(line, "fingerprint="); ok {
 			if _, err := hex.DecodeString(pin); err == nil && len(pin) == 64 {
@@ -38,7 +39,7 @@ func readPin() string {
 	return ""
 }
 
-func refreshNowherePin(ctx context.Context, init string) (string, error) {
+func RefreshPin(ctx context.Context, init string) (string, error) {
 	role, _ := os.ReadFile("/etc/nowhere/role")
 	cfg, err := config.ParseSafeEnvFile("/etc/nowhere/nowhere.env", nil)
 	if os.IsNotExist(err) || strings.TrimSpace(string(role)) == "egress" {
@@ -47,18 +48,25 @@ func refreshNowherePin(ctx context.Context, init string) (string, error) {
 	if err != nil || cfg["TLS_MODE_VALUE"] != "1" {
 		return "", err
 	}
-	pin := ""
-	if init == "systemd" {
-		pin = journalPin(ctx)
-	}
-	if pin == "" && cfg["NET_VALUE"] != "udp" {
-		pin = probePin(ctx, cfg)
-	}
+	pin := CurrentPin(ctx, init, cfg)
 	if pin == "" {
 		return "", fmt.Errorf("could not observe the current Nowhere TLS pin")
 	}
 	content := fmt.Sprintf("fingerprint=%s\nupdated=%s\nnote=tls=1 fingerprint changes on every restart; update client pins\n", pin, time.Now().Format("2006-01-02 15:04:05 MST"))
-	return pin, config.WriteAtomic(pinPath, []byte(content), 0o600)
+	return pin, config.WriteAtomic(PinPath, []byte(content), 0o600)
+}
+
+// CurrentPin observes the current service instance and falls back to a local TCP probe.
+func CurrentPin(ctx context.Context, init string, cfg map[string]string) string {
+	if init == "systemd" {
+		if pin := journalPin(ctx); pin != "" {
+			return pin
+		}
+	}
+	if cfg["NET_VALUE"] != "udp" || cfg["PORT_MODE_VALUE"] == "split" {
+		return probePin(ctx, cfg)
+	}
+	return ""
 }
 
 func journalPin(ctx context.Context) string {
@@ -107,21 +115,9 @@ func probePin(ctx context.Context, cfg map[string]string) string {
 		hosts = hosts[1:]
 	}
 	morph := cfg["MORPH_VALUE"] != "0"
-	query := "morph=0"
-	prelude := ""
-	if morph {
-		query = "morph=1"
-		if cfg["MORPH_GRADE_VALUE"] == "core" {
-			query += "&grade=core"
-		}
-		if cfg["MORPH_CIPHER_VALUE"] == "aes" {
-			query += "&cipher=aes"
-		}
-		prelude = cfg["MORPH_TCP_PRELUDE_VALUE"]
-		if prelude != "full8" && prelude != "low7" {
-			prelude = "fade"
-		}
-	}
+	query := portal.MorphQuery(cfg)
+	prelude := portal.Prelude(cfg["MORPH_TCP_PRELUDE_VALUE"])
+
 	for _, host := range hosts {
 		address := net.JoinHostPort(host, port)
 		if key := cfg["SHARED_KEY_VALUE"]; config.IsValidKey(key) {

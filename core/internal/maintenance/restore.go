@@ -12,6 +12,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/backup"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/fail2ban"
+	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
@@ -122,7 +123,7 @@ func (m Manager) Restore(ctx context.Context, archive string, confirm func([]str
 		}
 	}
 	if repaired["nowhere"] {
-		if _, err := refreshNowherePin(ctx, m.Control.Init); err != nil {
+		if _, err := probe.RefreshPin(ctx, m.Control.Init); err != nil {
 			m.log(ctx, err.Error())
 		}
 	}

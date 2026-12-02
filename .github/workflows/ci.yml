@@ -118,6 +118,7 @@ jobs:
             run_contract caddy-repair
             run_contract nowhere-repair
             run_contract nowhere-update /release-proxy
+            run_contract nowhere-cli /release-proxy /cert-fixture
             run_contract xray-repair /cert-fixture
             run_contract xray-update /release-proxy
             run_contract xray-cli /release-proxy

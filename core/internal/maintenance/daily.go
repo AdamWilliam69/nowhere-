@@ -8,6 +8,7 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
+	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/realm"
@@ -60,7 +61,7 @@ func (m Manager) Daily(ctx context.Context) error {
 			if renewing(nw) {
 				continue
 			}
-			oldPin = readPin()
+			oldPin = probe.ReadPin()
 		}
 		version, err := update.run(ctx, m.Control)
 		switch {
@@ -106,7 +107,7 @@ func (m Manager) Daily(ctx context.Context) error {
 		}
 		oldPin := ""
 		if c.Name == "nowhere" {
-			oldPin = readPin()
+			oldPin = probe.ReadPin()
 		}
 		if err := m.Control.Control(ctx, "restart", c.Unit); err != nil {
 			m.log(ctx, fmt.Sprintf("[daily] %s restart failed: %v", c.Unit, err))
