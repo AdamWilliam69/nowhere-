@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -207,6 +208,23 @@ type UnitSpec struct {
 	NetBindCap   bool
 	NetRawCap    bool
 	EnvFile      string
+	Environment  []string
+}
+
+func (s UnitSpec) environmentLines(systemd bool) (string, error) {
+	var text strings.Builder
+	for _, pair := range s.Environment {
+		key, value, ok := strings.Cut(pair, "=")
+		if !ok || strings.Trim(key, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != "" || key == "" || (key[0] >= '0' && key[0] <= '9') || strings.ContainsAny(value, "\x00\r\n") {
+			return "", fmt.Errorf("invalid service environment entry %q", key)
+		}
+		if systemd {
+			fmt.Fprintf(&text, "Environment=%s\n", strconv.Quote(strings.ReplaceAll(pair, "%", "%%")))
+		} else {
+			fmt.Fprintf(&text, "export %s='%s'\n", key, strings.ReplaceAll(value, "'", "'\\''"))
+		}
+	}
+	return text.String(), nil
 }
 
 func (s UnitSpec) capabilities() string {
@@ -227,6 +245,10 @@ func InstallUnit(initBackend, baseDir string, spec UnitSpec) (string, error) {
 	}
 	if spec.Group == "" {
 		spec.Group = "root"
+	}
+	envVars, err := spec.environmentLines(initBackend == "systemd")
+	if err != nil {
+		return "", err
 	}
 	switch initBackend {
 	case "systemd":
@@ -254,7 +276,7 @@ Wants=network-online.target
 Type=simple
 User=%s
 Group=%s
-%sExecStart=%s
+%s%sExecStart=%s
 Restart=always
 RestartSec=3
 LimitNOFILE=1048576
@@ -271,7 +293,7 @@ LockPersonality=true
 %s%s
 [Install]
 WantedBy=multi-user.target
-`, spec.Description, spec.User, spec.Group, envLine, spec.ExecStart, caps, rwLine)
+`, spec.Description, spec.User, spec.Group, envLine, envVars, spec.ExecStart, caps, rwLine)
 		target := filepath.Join(baseDir, spec.Name+".service")
 		return target, atomicWrite(target, []byte(content), 0o644)
 
@@ -296,14 +318,14 @@ description="%s"
 command="%s"
 command_args="%s"
 command_user="%s:%s"
-%scommand_background="yes"
+%s%scommand_background="yes"
 pidfile="/run/%s.pid"
 
 depend() {
     need net
     after firewall
 }
-`, spec.Name, spec.Description, cmd, args, spec.User, spec.Group, netBind, spec.Name)
+`, spec.Name, spec.Description, cmd, args, spec.User, spec.Group, envVars, netBind, spec.Name)
 		target := filepath.Join(baseDir, spec.Name)
 		return target, atomicWrite(target, []byte(content), 0o755)
 

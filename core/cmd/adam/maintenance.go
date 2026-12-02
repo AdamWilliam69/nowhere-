@@ -195,6 +195,9 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 			if component.Name == "realm" {
 				return realm.Repair(ctx, service.Controller{Init: init, Runner: runner})
 			}
+			if component.Name == "caddy" {
+				return proxy.RepairCaddy(ctx, service.Controller{Init: init, Runner: runner})
+			}
 			script := legacyManagerPath()
 			if !legacyManagerExists(script) {
 				return fmt.Errorf("component repair requires the installed %s manager", component.Name)
@@ -225,6 +228,8 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		err = manager.Repair(ctx, "tunnel")
 	case "realm-repair":
 		err = manager.Repair(ctx, "realm")
+	case "caddy-repair":
+		err = manager.Repair(ctx, "caddy")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
