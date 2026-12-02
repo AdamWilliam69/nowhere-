@@ -145,13 +145,10 @@ func (x xrayCLI) run(action string, args []string) error {
 			return err
 		}
 		if fs.NArg() > 0 {
-			return fmt.Errorf("usage: adam xray uninstall [--purge] --yes")
+			return fmt.Errorf("usage: adam xray uninstall [--purge]")
 		}
-		if !x.opts.AssumeYes {
-			answer, err := x.line("确认卸载 Xray? [y/N] ")
-			if err != nil || !strings.EqualFold(answer, "y") {
-				return err
-			}
+		if ok, err := x.opts.confirmUninstall(x.ui, x.loc.T("确认卸载 Xray? [y/N] ")); err != nil || !ok {
+			return err
 		}
 		return xray.Uninstall(ctx, x.control, *purge)
 	}

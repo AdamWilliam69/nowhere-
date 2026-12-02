@@ -24,6 +24,15 @@ func (o cliOpts) prompter(stderr io.Writer) *prompt.Prompter {
 	return prompt.New(os.Stdin, stderr)
 }
 
+func (o cliOpts) confirmUninstall(ui *prompt.Prompter, label string) (bool, error) {
+	if o.AssumeYes || o.NonInteractive || !ui.IsTerminal() {
+		return false, fmt.Errorf("uninstall requires interactive confirmation")
+	}
+	answer, err := ui.Line(label)
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes", err
+}
+
 type menuEntry struct {
 	label string
 	args  []string

@@ -7,4 +7,4 @@ run_contract acme-renew /cert-fixture
 run_contract fail2ban
 run_contract snell-repair
 run_contract xray-update /release-proxy
-run_restore_contract
+run_tty_contract yes live-restore

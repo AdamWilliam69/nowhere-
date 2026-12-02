@@ -75,11 +75,15 @@ test ! -e "$xr/certs/tls/privkey.pem"
 run del vision
 test ! -e "$xr/nodes/vision.env"
 test ! -e "$xr/conf.d/10-in-vision.json"
-"$ADAM" --yes --non-interactive xray uninstall
+if "$ADAM" --yes --non-interactive xray uninstall; then exit 1; fi
+test -x /opt/adam-xray/xray
+"$ADAM" xray uninstall
 test ! -e /opt/adam-xray/xray
 test -f "$xr/nodes/real.env"
 run install --tag 26.52.2 --host server.example.com
 run links real | grep -Fq '@server.example.com:19448?'
-"$ADAM" --yes --non-interactive xray uninstall --purge
+if "$ADAM" --yes --non-interactive xray uninstall --purge; then exit 1; fi
+test -x /opt/adam-xray/xray
+"$ADAM" xray uninstall --purge
 test ! -e "$xr"
 printf 'PASS Xray native install, six node types, links, edit rollback and uninstall contract\n'

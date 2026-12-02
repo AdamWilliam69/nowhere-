@@ -165,7 +165,11 @@ run reconfig --handshake-timeout 17s
 test "$(cat "$nw/role")" = egress
 grep -Fx 'NOW_MORPH_UDP_PRELUDE="low7"' "$nw/.service.env"
 grep -Fx 'NOW_HANDSHAKE_TIMEOUT="17s"' "$nw/.service.env"
-run uninstall --purge
+if run uninstall --purge; then exit 1; fi
+test -e "$nw/egress.env"
+test -x /usr/local/bin/nowhere
+test -e "$TEST_ACTIVE"
+"$ADAM" nowhere uninstall --purge
 test ! -e "$nw"
 test ! -e /usr/local/bin/nowhere
 test ! -e "$TEST_ACTIVE"
