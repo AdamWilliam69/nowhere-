@@ -112,15 +112,15 @@ type Release struct {
 
 // GitHubRelease resolves a public release. An empty tag selects the latest release.
 func (c *Client) GitHubRelease(ctx context.Context, repository, tag string) (Release, error) {
-	owner, repo, ok := strings.Cut(repository, "/")
-	if !ok || !validPart(owner) || !validPart(repo) || (tag != "" && !validPart(tag)) {
+	endpoint, err := releaseEndpoint(repository)
+	if err != nil || (tag != "" && !validPart(tag)) {
 		return Release{}, fmt.Errorf("invalid GitHub repository or tag")
 	}
 	suffix := "/latest"
 	if tag != "" {
 		suffix = "/tags/" + tag
 	}
-	data, err := c.Read(ctx, "https://api.github.com/repos/"+repository+"/releases"+suffix, maxMetadataBytes)
+	data, err := c.Read(ctx, endpoint+suffix, maxMetadataBytes)
 	if err != nil {
 		return Release{}, err
 	}
@@ -132,6 +132,31 @@ func (c *Client) GitHubRelease(ctx context.Context, repository, tag string) (Rel
 		return Release{}, fmt.Errorf("unexpected GitHub release tag %q", release.Tag)
 	}
 	return release, nil
+}
+
+// GitHubReleases returns the most recent releases, including prereleases.
+func (c *Client) GitHubReleases(ctx context.Context, repository string) ([]Release, error) {
+	endpoint, err := releaseEndpoint(repository)
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.Read(ctx, endpoint+"?per_page=30", maxMetadataBytes)
+	if err != nil {
+		return nil, err
+	}
+	var releases []Release
+	if err := json.Unmarshal(body, &releases); err != nil {
+		return nil, fmt.Errorf("decode GitHub releases: %w", err)
+	}
+	return releases, nil
+}
+
+func releaseEndpoint(repository string) (string, error) {
+	owner, repo, ok := strings.Cut(repository, "/")
+	if !ok || !validPart(owner) || !validPart(repo) {
+		return "", fmt.Errorf("invalid GitHub repository")
+	}
+	return "https://api.github.com/repos/" + repository + "/releases", nil
 }
 
 func validPart(part string) bool {

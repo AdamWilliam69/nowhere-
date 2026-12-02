@@ -3,6 +3,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"compress/gzip"
@@ -32,6 +33,7 @@ import (
 const caddyTag = "v2.99.88"
 const cloudflaredTag = "2026.88.1"
 const realmTag = "v2.99.7"
+const xrayTag = "v26.52.2"
 
 type asset struct {
 	Name   string `json:"name"`
@@ -52,6 +54,23 @@ func main() {
 			fmt.Println(caddyTag)
 		case "validate":
 			return
+		default:
+			os.Exit(1)
+		}
+		return
+	case "xray":
+		if len(os.Args) < 2 {
+			os.Exit(1)
+		}
+		switch os.Args[1] {
+		case "version":
+			fmt.Println("Xray " + strings.TrimPrefix(xrayTag, "v"))
+		case "run":
+			dir := os.Getenv("XRAY_LOCATION_ASSET")
+			data, err := os.ReadFile(filepath.Join(dir, "geoip.dat"))
+			if err != nil || string(data) != "new geo data" || os.Getenv("FAIL_XRAY_VALIDATE") == "1" {
+				os.Exit(1)
+			}
 		default:
 			os.Exit(1)
 		}
@@ -97,12 +116,12 @@ func serve(dir string) error {
 		for name, data := range files {
 			download := "/" + prefix + "/releases/download/" + tag + "/" + name
 			entry := asset{Name: name, URL: "https://github.com" + download, Size: len(data)}
-			if prefix == "zhboner/realm" {
+			if prefix == "zhboner/realm" || prefix == "XTLS/Xray-core" {
 				entry.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256(data))
-				if strings.HasSuffix(name, "-musl.tar.gz") {
-					// Leave the advertised checksum intact while corrupting this variant.
-					data = []byte("corrupt musl build")
-				}
+			}
+			if prefix == "zhboner/realm" && strings.HasSuffix(name, "-musl.tar.gz") {
+				// Leave the advertised checksum intact while corrupting this variant.
+				data = []byte("corrupt musl build")
 			}
 			assets = append(assets, entry)
 			targets["github.com"+download] = data
@@ -137,6 +156,34 @@ func serve(dir string) error {
 	}); err != nil {
 		return err
 	}
+
+	xrayName := map[string]string{
+		"amd64": "Xray-linux-64.zip", "arm64": "Xray-linux-arm64-v8a.zip", "386": "Xray-linux-32.zip", "arm": "Xray-linux-arm32-v7a.zip",
+	}[arch]
+	xray, err := xrayBundle(payload)
+	if err != nil {
+		return err
+	}
+	xrayChecksum := []byte(fmt.Sprintf("SHA2-256(%s)= %x\n", xrayName, sha256.Sum256(xray)))
+	if err := register("XTLS/Xray-core", xrayTag, "", map[string][]byte{xrayName: xray, xrayName + ".dgst": xrayChecksum}); err != nil {
+		return err
+	}
+	xrayPath := "api.github.com/repos/XTLS/Xray-core/releases"
+	var release map[string]any
+	if err := json.Unmarshal(targets[xrayPath+"/latest"], &release); err != nil {
+		return err
+	}
+	release["prerelease"] = true
+	all, err := json.Marshal([]map[string]any{
+		{"tag_name": "v99.1.0", "draft": true},
+		{"tag_name": "v26.51.7"},
+		release,
+	})
+	if err != nil {
+		return err
+	}
+	targets[xrayPath] = all
+	delete(targets, xrayPath+"/latest")
 
 	tlsConfig, certPEM, err := fixtureTLS()
 	if err != nil {
@@ -218,6 +265,24 @@ func bundle(name string, data []byte) ([]byte, error) {
 		return nil, err
 	}
 	if err := gz.Close(); err != nil {
+		return nil, err
+	}
+	return output.Bytes(), nil
+}
+
+func xrayBundle(binary []byte) ([]byte, error) {
+	var output bytes.Buffer
+	zw := zip.NewWriter(&output)
+	for name, data := range map[string][]byte{"xray": binary, "geoip.dat": []byte("new geo data")} {
+		entry, err := zw.Create(name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := entry.Write(data); err != nil {
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
 		return nil, err
 	}
 	return output.Bytes(), nil

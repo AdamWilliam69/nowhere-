@@ -203,13 +203,8 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 	}
 	active := len(nodes)+len(forwards) > 0
 	if active {
-		testCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		runner := ctl.Runner
-		runner.Env = append(append([]string{}, runner.Env...), "XRAY_LOCATION_ASSET="+binaryDir)
-		err := runner.Run(testCtx, binary, "run", "-test", "-confdir", fragmentDir)
-		cancel()
-		if err != nil {
-			return fmt.Errorf("Xray configuration validation failed: %w", err)
+		if err := validateConfig(ctx, ctl, binary, binaryDir); err != nil {
+			return err
 		}
 	}
 	if ctl.Init == "none" || (!repair && !running) {
@@ -249,13 +244,32 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 	if err := ctl.Control(ctx, "restart", unit); err != nil {
 		return err
 	}
-	wait, cancel = context.WithTimeout(ctx, 9*time.Second)
+	err = waitForXray(ctx, ctl, listeners(nodes, forwards))
+	if err == nil && repair {
+		return ctl.Control(ctx, "enable", unit)
+	}
+	return err
+}
+
+func validateConfig(ctx context.Context, ctl service.Controller, executable, assets string) error {
+	testCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	err = service.WaitHealthy(wait, func() error {
+	runner := ctl.Runner
+	runner.Env = append(append([]string{}, runner.Env...), "XRAY_LOCATION_ASSET="+assets)
+	if err := runner.Run(testCtx, executable, "run", "-test", "-confdir", fragmentDir); err != nil {
+		return fmt.Errorf("Xray configuration validation failed: %w", err)
+	}
+	return nil
+}
+
+func waitForXray(ctx context.Context, ctl service.Controller, expected []ports.Reservation) error {
+	wait, cancel := context.WithTimeout(ctx, 9*time.Second)
+	defer cancel()
+	return service.WaitHealthy(wait, func() error {
 		if err := ctl.Control(wait, "is-active", unit); err != nil {
 			return err
 		}
-		for _, listener := range listeners(nodes, forwards) {
+		for _, listener := range expected {
 			ok, err := ports.Listening(wait, "", listener.Port, listener.Proto)
 			if err == nil && !ok {
 				return fmt.Errorf("Xray is not listening on %s", listener.Spec())
@@ -263,10 +277,6 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 		}
 		return nil
 	})
-	if err == nil && repair {
-		return ctl.Control(ctx, "enable", unit)
-	}
-	return err
 }
 
 func reloadInit(ctx context.Context, ctl service.Controller) error {

@@ -183,7 +183,7 @@ func extractZip(filename, target string, limit int64, out io.Writer) error {
 		found = true
 	}
 	if !found {
-		return fmt.Errorf("release archive does not contain %s", target)
+		return fmt.Errorf("release archive does not contain %s: %w", target, os.ErrNotExist)
 	}
 	return nil
 }
@@ -228,7 +228,7 @@ func extractTar(filename, target string, limit int64, out io.Writer) error {
 		return fmt.Errorf("release archive exceeds decompression limit")
 	}
 	if !found {
-		return fmt.Errorf("release archive does not contain %s", target)
+		return fmt.Errorf("release archive does not contain %s: %w", target, os.ErrNotExist)
 	}
 	return nil
 }

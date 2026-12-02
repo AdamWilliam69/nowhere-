@@ -38,11 +38,12 @@ func (m Manager) Daily(ctx context.Context) error {
 		name, flag string
 		run        func(context.Context, service.Controller) (string, error)
 	}{
+		{"Xray", "", xray.AutoUpdate},
 		{"Realm", "MAINT_REALM_AUTO", realm.AutoUpdate},
 		{"Caddy", "MAINT_CADDY_AUTO", proxy.AutoUpdateCaddy},
 		{"Cloudflare Tunnel", "MAINT_CF_TUNNEL_AUTO", proxy.AutoUpdateTunnel},
 	} {
-		if kv[update.flag] != "1" {
+		if update.flag != "" && kv[update.flag] != "1" {
 			continue
 		}
 		version, err := update.run(ctx, m.Control)
@@ -109,6 +110,5 @@ func legacyDaily(settings map[string]string) bool {
 	if snell["SNELL_AUTO_UPDATE"] == "1" {
 		return true
 	}
-	xrayState, _ := config.ParseSafeEnvFile(xray.StatePath, nil)
-	return xrayState["XRAY_AUTO_UPDATE"] == "1" && xrayState["XRAY_CHANNEL"] != "pin"
+	return false
 }

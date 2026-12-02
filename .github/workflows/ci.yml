@@ -111,6 +111,7 @@ jobs:
             run_contract caddy-repair
             run_contract nowhere-repair
             run_contract xray-repair /cert-fixture
+            run_contract xray-update /release-proxy
             export ADAM_CONTRACT_IMAGE="$image"
             printf 'yes\n' | script -q -e -c 'docker run --rm -it --network=none \
               --mount "type=bind,source=${RUNNER_TEMP}/adam-core/adam-core-linux-amd64,target=/adam-core,readonly" \
