@@ -251,19 +251,13 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleSnell(rest, stdout, stderr, opts, loc)
 
 	case "tunnel":
-		if len(rest) == 1 && rest[0] == "repair" {
-			return handleMaintenanceJob("tunnel-repair", stdout, stderr)
-		}
-		return delegateOrMissing(action, argv, stdout, stderr, loc)
+		return handleProxy(true, rest, stdout, stderr, opts, loc)
 
 	case "realm", "pf":
 		return handleRealm(rest, stdout, stderr, opts, loc)
 
 	case "caddy", "proxy":
-		if len(rest) == 1 && rest[0] == "repair" {
-			return handleMaintenanceJob("caddy-repair", stdout, stderr)
-		}
-		return delegateOrMissing(action, argv, stdout, stderr, loc)
+		return handleProxy(false, rest, stdout, stderr, opts, loc)
 
 	case "run-nowhere":
 		if len(rest) != 1 || os.Getenv("ADAM_ROOT_PREFIX") != "" {

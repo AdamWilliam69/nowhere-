@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
-	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
@@ -28,13 +27,15 @@ const (
 var tunnelArgs = []string{tunnelBin, "--no-autoupdate", "tunnel", "run"}
 
 func RepairTunnel(ctx context.Context, control service.Controller, adam string) error {
-	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-	lease, err := lock.Acquire(wait, "/run/adam-maintain.lock")
-	cancel()
+	lease, err := acquireLock(ctx)
 	if err != nil {
 		return err
 	}
 	defer lease.Close()
+	return repairTunnelLocked(ctx, control, adam)
+}
+
+func repairTunnelLocked(ctx context.Context, control service.Controller, adam string) error {
 	if info, err := os.Stat(tunnelBin); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return fmt.Errorf("cloudflared executable is missing")
 	}

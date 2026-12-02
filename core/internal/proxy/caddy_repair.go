@@ -16,7 +16,6 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
-	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
@@ -40,13 +39,15 @@ type site struct {
 }
 
 func RepairCaddy(ctx context.Context, control service.Controller) error {
-	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-	lease, err := lock.Acquire(wait, "/run/adam-maintain.lock")
-	cancel()
+	lease, err := acquireLock(ctx)
 	if err != nil {
 		return err
 	}
 	defer lease.Close()
+	return repairCaddyLocked(ctx, control)
+}
+
+func repairCaddyLocked(ctx context.Context, control service.Controller) error {
 	if info, err := os.Stat(caddyBin); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return fmt.Errorf("Caddy executable is missing")
 	}

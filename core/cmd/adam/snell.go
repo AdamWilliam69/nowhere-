@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/execx"
@@ -120,20 +119,11 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 		}
 	})
 	if *pskFile != "" {
-		info, err := os.Lstat(*pskFile)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 256 {
-			return fmt.Errorf("Snell PSK file must be a regular file of at most 256 bytes")
-		}
-		file, err := os.Open(*pskFile)
+		psk, err := prompt.SecretFile(*pskFile, 256)
 		if err != nil {
 			return err
 		}
-		defer file.Close()
-		psk, err := io.ReadAll(io.LimitReader(file, 257))
-		if err != nil || len(psk) > 256 {
-			return fmt.Errorf("invalid Snell PSK file")
-		}
-		changes.PSK = strings.TrimSpace(string(psk))
+		changes.PSK = psk
 	}
 	if len(args) == 0 && s.interactive() {
 		if err := s.readConfiguration(action, &changes, values); err != nil {

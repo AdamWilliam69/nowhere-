@@ -87,6 +87,10 @@ func main() {
 		fmt.Println("realm " + strings.TrimPrefix(realmTag, "v"))
 		return
 	case "cloudflared", "cloudflared-linux-amd64", "cloudflared-linux-arm64", "cloudflared-linux-arm":
+		if len(os.Args) > 1 && os.Args[1] == "--no-autoupdate" {
+			fmt.Println(strings.Join(os.Args[1:], " "))
+			return
+		}
 		fmt.Println("cloudflared version " + cloudflaredTag)
 		return
 	}

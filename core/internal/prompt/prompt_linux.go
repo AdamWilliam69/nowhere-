@@ -119,3 +119,27 @@ func ioctl(file *os.File, request uintptr, state *syscall.Termios) error {
 	}
 	return nil
 }
+
+// SecretFile reads a bounded regular file without following symlinks.
+func SecretFile(path string, limit int64) (string, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return "", fmt.Errorf("invalid credential file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return "", err
+	}
+	if int64(len(data)) > limit {
+		return "", fmt.Errorf("credential file is too large")
+	}
+	return strings.TrimSpace(string(data)), nil
+}

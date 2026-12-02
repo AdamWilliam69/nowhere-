@@ -180,7 +180,7 @@ func collectCaddy(dir string, add addReservation) {
 				port = "80"
 			}
 			add("caddy", portNumber(port), "tcp")
-		case "", "https":
+		case "", "https", "remote":
 			add("caddy", 80, "tcp")
 			add("caddy", 443, "tcp")
 			add("caddy", 443, "udp")

@@ -20,14 +20,15 @@ type proxyRelease struct {
 	index                      int
 }
 
+var caddyRelease = proxyRelease{caddyBin, caddyBin + ".previous", caddyUnit, "caddyserver/caddy", []string{"version"}, 0}
+var tunnelRelease = proxyRelease{tunnelBin, tunnelBin + ".previous", tunnelUnit, "cloudflare/cloudflared", []string{"--version"}, 2}
+
 func AutoUpdateCaddy(ctx context.Context, control service.Controller) (string, error) {
-	target := proxyRelease{caddyBin, caddyBin + ".previous", caddyUnit, "caddyserver/caddy", []string{"version"}, 0}
-	return target.update(ctx, control, caddyAsset)
+	return caddyRelease.update(ctx, control, caddyAsset)
 }
 
 func AutoUpdateTunnel(ctx context.Context, control service.Controller) (string, error) {
-	target := proxyRelease{tunnelBin, tunnelBin + ".previous", tunnelUnit, "cloudflare/cloudflared", []string{"--version"}, 2}
-	return target.update(ctx, control, tunnelAsset)
+	return tunnelRelease.update(ctx, control, tunnelAsset)
 }
 
 func caddyAsset(ctx context.Context, client *netdl.Client, release netdl.Release) (netdl.BinaryAsset, error) {
