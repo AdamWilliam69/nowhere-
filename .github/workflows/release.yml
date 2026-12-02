@@ -34,3 +34,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: go -C core run ./cmd/repotool release-publish
+      # Publish the generated v8.9 update bridge to main, so live v8.9 hosts
+      # can fetch it from raw.githubusercontent.com/.../main. Requires the
+      # workflow's contents:write permission and a branch-protection
+      # allowance for pushing to main.
+      - name: Publish v8.9 transition bridge to main
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          bridge="$RUNNER_TEMP/release-assets/nowhere-install.sh"
+          digest="$RUNNER_TEMP/release-assets/nowhere-install.sh.sha256"
+          test -f "$bridge" || { echo "transition bridge not staged" >&2; exit 1; }
+          test -f "$digest" || { echo "transition bridge checksum not staged" >&2; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          cp "$bridge" nowhere-install.sh
+          cp "$digest" nowhere-install.sh.sha256
+          git add nowhere-install.sh nowhere-install.sh.sha256
+          if git diff --cached --quiet; then
+            echo "transition bridge already up to date on main"
+            exit 0
+          fi
+          git commit -m "chore(release): publish v9 bridge for $TAG [skip ci]"
+          git push origin main
