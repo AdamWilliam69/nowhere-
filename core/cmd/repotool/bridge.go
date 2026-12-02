@@ -39,8 +39,7 @@ if [ -x /usr/local/bin/adam-core ] &&
 fi
 case "$0:$ACTION" in
     /usr/local/bin/adam-nowhere-manager.sh:maintain|/usr/local/bin/adam-nowhere-manager.sh:watchdog)
-        export ADAM_REEXEC=1
-        exec "$0.bak" "$@" ;;
+        if [ -x "$0.bak" ]; then export ADAM_REEXEC=1; exec "$0.bak" "$@"; fi;;
 esac
 case "$(uname -m)" in
 @ARCHES@
