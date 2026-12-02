@@ -16,9 +16,6 @@ import (
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
-// ErrLegacyDaily identifies scheduled operations still implemented by protocol modules.
-var ErrLegacyDaily = errors.New("daily maintenance requires a legacy component operation")
-
 func (m Manager) Daily(ctx context.Context) error {
 	var lease maintenanceLease
 	if err := lease.take(ctx, 5*time.Minute); err != nil {
@@ -32,8 +29,16 @@ func (m Manager) Daily(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if legacyDaily(kv) {
-		return ErrLegacyDaily
+	if kv["MAINT_SCRIPT_AUTO"] == "1" {
+		version, err := m.updateCompanion(ctx, kv["MAINT_SCRIPT_STRICT_SHA"] != "0")
+		if err != nil {
+			m.log(ctx, "[daily] Companion update: "+err.Error())
+		} else if version != "" {
+			m.log(ctx, "[daily] Companion updated to "+version)
+			if notifier, err := LoadNotifier(NotifyPath); err == nil {
+				m.alert(ctx, notifier, "Adam Script Updated", "Updated to "+version+".")
+			}
+		}
 	}
 	for _, update := range []struct {
 		name, flag string
@@ -112,8 +117,4 @@ func (m Manager) Daily(ctx context.Context) error {
 		m.refreshPin(ctx, notifier, c, oldPin)
 	}
 	return nil
-}
-
-func legacyDaily(settings map[string]string) bool {
-	return settings["MAINT_SCRIPT_AUTO"] == "1"
 }

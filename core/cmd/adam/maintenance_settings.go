@@ -49,8 +49,8 @@ func handleMaintenanceSettings(args []string, stdout, stderr io.Writer, opts cli
 }
 
 func (m maintenanceUI) runNow() int {
-	daily := handleMaintenanceJob("maintain", m.out, m.err, m.loc)
-	watchdog := handleMaintenanceJob("watchdog", m.out, m.err, m.loc)
+	daily := handleMaintenanceJob("maintain", m.out, m.err)
+	watchdog := handleMaintenanceJob("watchdog", m.out, m.err)
 	return max(daily, watchdog)
 }
 

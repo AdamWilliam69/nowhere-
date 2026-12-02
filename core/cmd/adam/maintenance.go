@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -165,7 +164,7 @@ func handleMaintenanceAlerts(action string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+func handleMaintenanceJob(action string, stdout, stderr io.Writer) int {
 	if os.Getenv("ADAM_ROOT_PREFIX") != "" || os.Geteuid() != 0 {
 		fmt.Fprintln(stderr, "maintenance requires root on the live host")
 		return 1
@@ -187,10 +186,7 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		err = manager.Watchdog(ctx)
 	case "maintain":
 		err = manager.Daily(ctx)
-		if errors.Is(err, maintenance.ErrLegacyDaily) {
-			args := []string{"--lang", loc.Lang, "--non-interactive", "maintain"}
-			return delegateOrMissing("maintain", args, stdout, stderr, loc)
-		}
+
 	case "repair":
 		err = manager.Repair(ctx, "")
 	case "snell-repair":
@@ -217,9 +213,10 @@ func maintenanceManager(binary string, stdout, stderr io.Writer) maintenance.Man
 	init := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
 	runner := execx.Runner{Out: stdout, Err: stderr}
 	return maintenance.Manager{
-		Output:  stdout,
-		Control: service.Controller{Init: init},
-		Timers:  maintenance.Timers{Init: init, Executable: binary, Runner: runner},
+		Output:       stdout,
+		Control:      service.Controller{Init: init},
+		LegacyScript: legacyManagerPath(),
+		Timers:       maintenance.Timers{Init: init, Executable: binary, Runner: runner},
 		RepairComponent: func(ctx context.Context, component maintenance.Component, componentInit string) error {
 			control := service.Controller{Init: componentInit, Runner: runner}
 			switch component.Name {

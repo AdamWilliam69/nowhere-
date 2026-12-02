@@ -215,6 +215,18 @@ func serve(dir string) error {
 		return err
 	}
 
+	const companion = `#!/bin/sh
+# Adam Nowhere manager fixture
+SCRIPT_VERSION="8.91"
+ACTION=${1:-}
+case "$ACTION" in
+  --version) printf '%s\n' "$SCRIPT_VERSION" ;;
+esac
+`
+	const companionHost = "raw.githubusercontent.com/siyep/nowhere-/main/nowhere-install.sh"
+	targets[companionHost] = []byte(companion)
+	targets[companionHost+".sha256"] = []byte(fmt.Sprintf("%x  nowhere-install.sh\n", sha256.Sum256([]byte(companion))))
+
 	tlsConfig, certPEM, err := fixtureTLS()
 	if err != nil {
 		return err
@@ -232,7 +244,7 @@ func serve(dir string) error {
 	}
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Host {
-		case "api.github.com:443", "github.com:443", "kb.nssurge.com:443", "dl.nssurge.com:443":
+		case "api.github.com:443", "github.com:443", "kb.nssurge.com:443", "dl.nssurge.com:443", "raw.githubusercontent.com:443":
 		default:
 			http.Error(w, "unsupported fixture host", http.StatusBadGateway)
 			return
@@ -326,7 +338,7 @@ func fixtureTLS() (*tls.Config, []byte, error) {
 	now := time.Now()
 	cert := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Adam release fixtures"},
-		DNSNames: []string{"api.github.com", "github.com", "kb.nssurge.com", "dl.nssurge.com"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+		DNSNames: []string{"api.github.com", "github.com", "kb.nssurge.com", "dl.nssurge.com", "raw.githubusercontent.com"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}

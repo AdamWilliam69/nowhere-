@@ -237,37 +237,37 @@ func run(argv []string, stdout, stderr io.Writer) int {
 			return handleMaintenanceAlerts(rest[0], stdout, stderr)
 		}
 		if len(rest) == 0 {
-			return handleMaintenanceJob("maintain", stdout, stderr, loc)
+			return handleMaintenanceJob("maintain", stdout, stderr)
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
 	case "xray":
 		if len(rest) == 1 && rest[0] == "repair" {
-			return handleMaintenanceJob("xray-repair", stdout, stderr, loc)
+			return handleMaintenanceJob("xray-repair", stdout, stderr)
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
 	case "snell":
 		if len(rest) == 1 && rest[0] == "repair" {
-			return handleMaintenanceJob("snell-repair", stdout, stderr, loc)
+			return handleMaintenanceJob("snell-repair", stdout, stderr)
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
 	case "tunnel":
 		if len(rest) == 1 && rest[0] == "repair" {
-			return handleMaintenanceJob("tunnel-repair", stdout, stderr, loc)
+			return handleMaintenanceJob("tunnel-repair", stdout, stderr)
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
 	case "realm", "pf":
 		if len(rest) == 1 && rest[0] == "repair" {
-			return handleMaintenanceJob("realm-repair", stdout, stderr, loc)
+			return handleMaintenanceJob("realm-repair", stdout, stderr)
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
 	case "caddy", "proxy":
 		if len(rest) == 1 && rest[0] == "repair" {
-			return handleMaintenanceJob("caddy-repair", stdout, stderr, loc)
+			return handleMaintenanceJob("caddy-repair", stdout, stderr)
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
@@ -294,7 +294,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return 0
 
 	case "watchdog", "repair", "nowhere-repair":
-		return handleMaintenanceJob(action, stdout, stderr, loc)
+		return handleMaintenanceJob(action, stdout, stderr)
 
 	case "export":
 		return handleClientExport(rest, stdout, stderr, opts, loc)
