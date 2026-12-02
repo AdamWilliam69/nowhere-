@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,14 +75,36 @@ func TestDistroInitUnitsAndRollback(t *testing.T) {
 	}
 }
 
+func TestMain(m *testing.M) {
+	name := filepath.Base(os.Args[0])
+	switch name {
+	case "systemctl", "rc-service", "rc-update", "dnf", "rpm":
+		log, err := os.OpenFile(os.Getenv("MOCK_COMMAND_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		_, err = fmt.Fprintln(log, name, strings.Join(os.Args[1:], " "))
+		if err := errors.Join(err, log.Close()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		if name == "rpm" {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
 func TestServiceControlUsesFixedArguments(t *testing.T) {
 	dir := t.TempDir()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"systemctl", "rc-service", "rc-update", "dnf", "rpm"} {
-		script := "#!/bin/sh\nprintf '%s %s\\n' \"${0##*/}\" \"$*\" >> \"$MOCK_COMMAND_LOG\"\n"
-		if name == "rpm" {
-			script += "exit 1\n"
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+		if err := os.Symlink(executable, filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
 	}

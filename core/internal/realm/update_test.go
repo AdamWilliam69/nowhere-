@@ -2,6 +2,7 @@ package realm
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,9 +10,21 @@ import (
 	"github.com/siyep/nowhere-/core/internal/netdl"
 )
 
+func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == "realm" {
+		fmt.Println(os.Getenv("REALM_VERSION_OUTPUT"))
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
 func TestRealmVersion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "realm")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s\\n' \"$REALM_VERSION_OUTPUT\"\n"), 0o700); err != nil {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(executable, path); err != nil {
 		t.Fatal(err)
 	}
 	want, err := netdl.ParseVersion("v2.9.6")
