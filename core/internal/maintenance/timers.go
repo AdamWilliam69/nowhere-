@@ -79,7 +79,11 @@ func (t Timers) Install(ctx context.Context, watchdog bool) error {
 	if err := clearCron(); err != nil {
 		return err
 	}
-	_ = t.Runner.Run(ctx, "systemctl", "disable", "--now", "--", "adam-snell-update.timer")
+	const legacySnellTimer = "adam-snell-update.timer"
+	state, err := t.Runner.Output(ctx, "systemctl", "show", "--property=LoadState", "--value", "--", legacySnellTimer)
+	if err != nil || strings.TrimSpace(string(state)) != "not-found" {
+		_ = t.Runner.Run(ctx, "systemctl", "disable", "--now", "--", legacySnellTimer)
+	}
 	return nil
 }
 
