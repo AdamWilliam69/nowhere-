@@ -24,6 +24,11 @@ var ReleaseTag string
 
 var releaseName = regexp.MustCompile(`^nowhereV[0-9]+(?:\.[0-9]+){1,3}$`)
 
+// ValidReleaseTag reports whether tag is an official Adam release name.
+func ValidReleaseTag(tag string) bool {
+	return releaseName.MatchString(tag)
+}
+
 func Identity() string {
 	if ReleaseTag == "" {
 		return "adam-core-native development"
@@ -35,7 +40,7 @@ func Update(ctx context.Context, executable, currentVersion, tag string) (string
 	if filepath.Base(executable) != "adam-core" {
 		return "", fmt.Errorf("install adam-core before updating it")
 	}
-	if tag != "" && !releaseName.MatchString(tag) {
+	if tag != "" && !ValidReleaseTag(tag) {
 		return "", fmt.Errorf("invalid Adam release tag")
 	}
 	if ReleaseTag != "" {
@@ -50,7 +55,7 @@ func Update(ctx context.Context, executable, currentVersion, tag string) (string
 	if err != nil {
 		return "", err
 	}
-	if !releaseName.MatchString(release.Tag) || tag == "" && release.Prerelease {
+	if !ValidReleaseTag(release.Tag) || tag == "" && release.Prerelease {
 		return "", fmt.Errorf("unsupported Adam release")
 	}
 	next, err := netdl.ParseVersion(strings.TrimPrefix(release.Tag, "nowhereV"))
@@ -104,7 +109,7 @@ func Update(ctx context.Context, executable, currentVersion, tag string) (string
 }
 
 func Install(ctx context.Context, source, dir, tag string) error {
-	if !filepath.IsAbs(dir) || tag != "" && !releaseName.MatchString(tag) {
+	if !filepath.IsAbs(dir) || tag != "" && !ValidReleaseTag(tag) {
 		return fmt.Errorf("use an absolute installation directory and valid release tag")
 	}
 	destination := filepath.Join(dir, "adam-core")
@@ -124,7 +129,7 @@ func Install(ctx context.Context, source, dir, tag string) error {
 	if info, err := os.Lstat(destination); err == nil && !info.Mode().IsRegular() || err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("destination adam-core must be a regular file")
 	}
-	if existing, err := releaseIdentity(ctx, destination); err == nil && releaseName.MatchString(existing) {
+	if existing, err := releaseIdentity(ctx, destination); err == nil && ValidReleaseTag(existing) {
 		before, _ := netdl.ParseVersion(strings.TrimPrefix(existing, "nowhereV"))
 		if tag == "" {
 			return fmt.Errorf("an installed release requires a tagged replacement")
@@ -162,7 +167,7 @@ func releaseIdentity(ctx context.Context, path string) (string, error) {
 	runner := execx.Runner{Env: []string{"ADAM_LEGACY_SCRIPT=/nonexistent"}}
 	out, err := runner.Output(try, path, "internal-release")
 	identity, found := strings.CutPrefix(strings.TrimSpace(string(out)), "adam-core-native ")
-	if err != nil || !found || identity != "development" && !releaseName.MatchString(identity) {
+	if err != nil || !found || identity != "development" && !ValidReleaseTag(identity) {
 		return "", fmt.Errorf("unrecognized native Adam release")
 	}
 	return identity, nil
