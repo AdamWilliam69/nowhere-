@@ -19,51 +19,16 @@ jobs:
       - name: Install CI dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck gcc openssl python3 jq
-
-      - name: Verify the v8.9 installer, Bash syntax and ShellCheck
-        run: ./scripts/lint.sh
-
-      - name: Run regression test suite
-        run: bash ./tests/test_v85_regressions.sh
-
-      - name: Run security & permission audit suite
-        run: bash ./tests/test_r2_security.sh
-
-      - name: Run v8.6 enhancement test suite
-        run: bash ./tests/test_v86_enhancements.sh
-
-      - name: Run 8-component E2E installation & repair flows
-        run: bash ./tests/test_e2e_install_flows.sh
-
-      - name: Run Round-3 bug fix & regression suite
-        run: bash ./tests/test_r3_bugfixes.sh
-
-      - name: Run v8.7 UX, diagnostics & runtime polish suite
-        run: bash ./tests/test_v87_ux_fixes.sh
-
-      - name: Run v8.8 security, TLS & reliability hardening suite
-        run: bash ./tests/test_v88_hardening.sh
-
-      - name: Run v8.8 shared subsystems, multi-distro & adam apply E2E suite
-        run: bash ./tests/test_v90_subsystems.sh
-
-      - name: Run Nowhere v3.5.0 Morph grade/cipher & upgrade notes suite
-        run: bash ./tests/test_nowhere_v350.sh
-
-      - name: Run Nowhere installation and audit regressions
-        run: bash ./tests/test_nowhere_audit_fixes.sh
-
-      - name: Lint thin bootstrap installer (adam-bootstrap.sh)
-        run: |
-          bash -n ./adam-bootstrap.sh
-          shellcheck -s bash -S warning ./adam-bootstrap.sh
+          sudo apt-get install -y -qq shellcheck gcc openssl
 
       - name: Setup Go 1.24 for single-binary core
         uses: actions/setup-go@v5
         with:
           go-version: '1.24'
           cache-dependency-path: core/go.mod
+
+      - name: Lint Go and shell sources
+        run: ./scripts/lint.sh
 
       - name: Vet, test, and cross-compile Go single-binary core (amd64, arm64, 386 & armv7)
         working-directory: core
@@ -75,67 +40,22 @@ jobs:
 
       - name: Run adam-core contracts on Debian, Rocky and Alpine
         run: |
-          shellcheck -s sh -S warning tests/contract/*.sh
           CGO_ENABLED=0 go -C core build -trimpath -ldflags="-s -w" -o "${RUNNER_TEMP}/release-proxy" ../tests/fixtures/release-proxy.go
           transition="${RUNNER_TEMP}/adam-transition"
           ./scripts/stage-transition.sh nowhereV8.91 "$transition"
           ADAM_BUILD_RELEASE_TAG=nowhereV8.91 ./scripts/build-core.sh "$transition"
           git show 4a29e18b8fab8355dad232d9b49b0d86c408dd1d:nowhere-install.sh > "${RUNNER_TEMP}/legacy-installer.sh"
+          printf '%s  %s\n' 'af4c5720cb57fe7ec3913badb509ef34ffa9e429c17b760705788c2fbdaac896' \
+            "${RUNNER_TEMP}/legacy-installer.sh" | sha256sum -c -
           fixture="${RUNNER_TEMP}/cert-fixture"
           mkdir -p "$fixture"
           openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
             -days 90 -subj /CN=portal.example.test -addext subjectAltName=DNS:portal.example.test \
             -keyout "$fixture/privkey.pem" -out "$fixture/fullchain.pem"
+          export ADAM_CONTRACT_ROOT="$RUNNER_TEMP"
           for image in debian:12-slim rockylinux:9 alpine:3.22; do
-            run_contract() {
-              docker run --rm --network=none \
-                --mount "type=bind,source=${RUNNER_TEMP}/adam-core/adam-core-linux-amd64,target=/adam-core,readonly" \
-                --mount "type=bind,source=${GITHUB_WORKSPACE}/tests/contract,target=/contract,readonly" \
-                --mount "type=bind,source=$fixture,target=/cert-fixture,readonly" \
-                --mount "type=bind,source=${RUNNER_TEMP}/release-proxy,target=/release-proxy,readonly" \
-                --mount "type=bind,source=$transition,target=/transition,readonly" \
-                --mount "type=bind,source=${RUNNER_TEMP}/legacy-installer.sh,target=/v8.9.sh,readonly" \
-                "$image" /bin/sh "/contract/$1.sh" /adam-core "${@:2}"
-            }
-            run_contract ports --container-live
-            run_contract firewall
-            run_contract backup
-            run_contract certs /cert-fixture
-            run_contract acme-renew /cert-fixture
-            run_contract fail2ban
-            run_contract apply
-            run_contract apply-live /release-proxy /cert-fixture
-            run_contract maintenance-log
-            run_contract cert-registry /cert-fixture
-            run_contract maintenance-timers
-            run_contract maintenance-alerts
-            run_contract maintenance-settings
-            run_contract maintenance-jobs
-            run_contract client-export
-            run_contract snell-repair
-            run_contract snell-update /release-proxy
-            run_contract snell-cli /release-proxy
-            run_contract tunnel-repair
-            run_contract proxy-updates /release-proxy
-            run_contract proxy-cli /release-proxy
-            run_contract tuning /release-proxy
-            run_contract maintenance-daily /cert-fixture
-            run_contract realm-repair
-            run_contract realm-update /release-proxy
-            run_contract realm-cli /release-proxy
-            run_contract caddy-repair
-            run_contract nowhere-repair
-            run_contract nowhere-update /release-proxy
-            run_contract nowhere-cli /release-proxy /cert-fixture
-            run_contract xray-repair /cert-fixture
-            run_contract xray-update /release-proxy
-            run_contract xray-cli /release-proxy
-            run_contract xray-forward
-            run_contract routing
-            run_contract transition /release-proxy /transition /v8.9.sh
             export ADAM_CONTRACT_IMAGE="$image"
-            printf 'yes\n' | script -q -e -c 'docker run --rm -it --network=none \
-              --mount "type=bind,source=${RUNNER_TEMP}/adam-core/adam-core-linux-amd64,target=/adam-core,readonly" \
-              --mount "type=bind,source=$GITHUB_WORKSPACE/tests/contract,target=/contract,readonly" \
-              "$ADAM_CONTRACT_IMAGE" /bin/sh /contract/live-restore.sh /adam-core' /dev/null
+            for suite in tests/test_*.sh; do
+              bash "$suite"
+            done
           done
