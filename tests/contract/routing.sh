@@ -54,6 +54,10 @@ chmod 600 /etc/adam-xray/nodes/owner.env
 chown 65534 /etc/adam-xray/nodes/owner.env
 chmod 2640 /etc/snell/ports/1234.conf
 "$tmp/adam" doctor --json > "$tmp/doctor"
+"$tmp/adam" doctor -j > "$tmp/doctor-short"
+grep -Fxq '{' "$tmp/doctor-short"
+grep -Fq '"state": "unconfigured"' "$tmp/doctor-short"
+grep -Fq '"state": "unconfigured"' "$tmp/doctor"
 for issue in /etc/snell/ports/1234.conf /etc/adam-xray/nodes/perms.env /etc/adam-xray/nodes/owner.env; do
     grep -Fq "\"$issue\"" "$tmp/doctor"
 done

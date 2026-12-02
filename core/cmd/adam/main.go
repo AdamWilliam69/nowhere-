@@ -158,13 +158,15 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		return 0
 
 	case "doctor":
+		asJSON := len(rest) > 0 && (rest[0] == "--json" || rest[0] == "-j")
 		rep := doctor.Collect(doctor.Options{
-			CoreVersion:     CoreVersion,
-			TargetNWVersion: TargetNWVersion,
-			Lang:            loc.Lang,
-			RootPrefix:      os.Getenv("ADAM_ROOT_PREFIX"),
+			CoreVersion:      CoreVersion,
+			TargetNWVersion:  TargetNWVersion,
+			Lang:             loc.Lang,
+			RootPrefix:       os.Getenv("ADAM_ROOT_PREFIX"),
+			InspectListeners: !asJSON,
 		})
-		if len(rest) > 0 && rest[0] == "--json" {
+		if asJSON {
 			js, err := rep.ToJSON()
 			if err != nil {
 				fmt.Fprintln(stderr, err)
@@ -292,6 +294,12 @@ func printDoctorText(w io.Writer, rep doctor.Report, loc i18n.Localizer) {
 		"caddy", rep.Services.Caddy.State, rep.Services.Caddy.Installed)
 	fmt.Fprintf(w, "  %-12s state=%-14s installed=%t\n",
 		"cloudflared", rep.Services.Cloudflared.State, rep.Services.Cloudflared.Installed)
+	if len(rep.Listeners) != 0 {
+		fmt.Fprintln(w, loc.T("监听端口（ss）："))
+		for _, entry := range rep.Listeners {
+			fmt.Fprintf(w, "  %-12s %s\n", entry.Service, entry.Spec())
+		}
+	}
 	if rep.PermIssueCount > 0 {
 		fmt.Fprintln(w, loc.T("权限告警项:"))
 		for _, p := range rep.PermIssues {

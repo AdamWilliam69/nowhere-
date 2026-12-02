@@ -149,9 +149,10 @@ fi
 cat > "$tmp/bin/ss" <<'TOOL'
 #!/bin/sh
 # The kernel can report a listening socket without exposing the process.
-if test "$*" = "-H -uln"; then
-    printf '%s\n' 'UNCONN 0 0 0.0.0.0:19689 0.0.0.0:*'
-fi
+case "$*" in
+    '-H -uln') printf '%s\n' 'UNCONN 0 0 0.0.0.0:19689 0.0.0.0:*' 'UNCONN 0 0 0.0.0.0:12000 0.0.0.0:*' ;;
+    '-H -tln') printf '%s\n' 'LISTEN 0 64 0.0.0.0:8443 0.0.0.0:*' ;;
+esac
 TOOL
 chmod +x "$tmp/bin/ss"
 if "$ADAM" ports check 19689/udp > "$tmp/check" 2>&1; then
@@ -159,4 +160,8 @@ if "$ADAM" ports check 19689/udp > "$tmp/check" 2>&1; then
     exit 1
 fi
 grep -q '19689/udp is already listening' "$tmp/check"
+"$ADAM" doctor > "$tmp/doctor"
+grep -Eq 'xray +8443/tcp$' "$tmp/doctor"
+grep -Eq 'xray +12000/udp$' "$tmp/doctor"
+if grep -Eq '19689/udp|xray +80/tcp' "$tmp/doctor"; then exit 1; fi
 echo "PASS ports contract (sandbox and live with mock firewall)"

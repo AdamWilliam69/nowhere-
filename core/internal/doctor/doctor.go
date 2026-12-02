@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
@@ -47,24 +48,26 @@ type ServicesReport struct {
 
 // Report matches the exact JSON schema produced by Bash _doctor_json().
 type Report struct {
-	ScriptVersion   string         `json:"script_version"`
-	TargetNWVersion string         `json:"target_nw_version"`
-	Hostname        string         `json:"hostname"`
-	Lang            string         `json:"lang"`
-	NTPSync         string         `json:"ntp_sync"`
-	DiskAvailMB     uint64         `json:"disk_avail_mb"`
-	Firewall        string         `json:"firewall"`
-	Timers          TimersReport   `json:"timers"`
-	Services        ServicesReport `json:"services"`
-	PermIssueCount  int            `json:"perm_issue_count"`
-	PermIssues      []string       `json:"perm_issues"`
+	ScriptVersion   string              `json:"script_version"`
+	TargetNWVersion string              `json:"target_nw_version"`
+	Hostname        string              `json:"hostname"`
+	Lang            string              `json:"lang"`
+	NTPSync         string              `json:"ntp_sync"`
+	DiskAvailMB     uint64              `json:"disk_avail_mb"`
+	Firewall        string              `json:"firewall"`
+	Timers          TimersReport        `json:"timers"`
+	Services        ServicesReport      `json:"services"`
+	PermIssueCount  int                 `json:"perm_issue_count"`
+	PermIssues      []string            `json:"perm_issues"`
+	Listeners       []ports.Reservation `json:"-"`
 }
 
 type Options struct {
-	CoreVersion     string
-	TargetNWVersion string
-	Lang            string
-	RootPrefix      string
+	CoreVersion      string
+	TargetNWVersion  string
+	Lang             string
+	RootPrefix       string
+	InspectListeners bool
 }
 
 // Collect gathers host diagnostics in pure Go without crashing in containers or non-systemd VMs.
@@ -110,10 +113,22 @@ func Collect(opts Options) Report {
 
 	permIssues := permissionIssues(p)
 
-	initB := service.DetectInit("")
+	initB := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	control := service.Controller{Init: initB}
+	state := func(unit string, installed bool) string {
+		if prefix == "" && initB != "none" && control.Control(ctx, "is-active", unit) == nil {
+			return "active"
+		}
+		if fileExists(p("/etc/systemd/system/"+unit+".service")) || fileExists(p("/etc/init.d/"+unit)) {
+			return "inactive"
+		}
+		if installed {
+			return "unconfigured"
+		}
+		return "not-installed"
+	}
 	wdSt, mtSt := "inactive", "inactive"
 	if initB == "systemd" {
 		if control.Control(ctx, "is-active", "adam-watchdog.timer") == nil {
@@ -125,8 +140,7 @@ func Collect(opts Options) Report {
 	} else if fileExists(p("/etc/cron.d/adam-maintain")) {
 		wdSt, mtSt = "cron", "cron"
 	}
-
-	return Report{
+	report := Report{
 		ScriptVersion:   opts.CoreVersion,
 		TargetNWVersion: opts.TargetNWVersion,
 		Hostname:        host,
@@ -139,16 +153,39 @@ func Collect(opts Options) Report {
 			Maintain: mtSt,
 		},
 		Services: ServicesReport{
-			Nowhere:     NowhereServiceReport{Installed: nwInstalled, Role: role, State: svcState(ctx, control, "nowhere", nwInstalled)},
-			Snell:       BasicServiceReport{Installed: snInstalled, State: svcState(ctx, control, "snell", snInstalled)},
-			Xray:        XrayServiceReport{Installed: xrInstalled, Nodes: xrNodes, State: svcState(ctx, control, "adam-xray", xrInstalled)},
-			Realm:       BasicServiceReport{Installed: rmInstalled, State: svcState(ctx, control, "adam-realm", rmInstalled)},
-			Caddy:       BasicServiceReport{Installed: cdInstalled, State: svcState(ctx, control, "adam-caddy", cdInstalled)},
-			Cloudflared: BasicServiceReport{Installed: cfInstalled, State: svcState(ctx, control, "adam-cloudflared", cfInstalled)},
+			Nowhere:     NowhereServiceReport{Installed: nwInstalled, Role: role, State: state("nowhere", nwInstalled)},
+			Snell:       BasicServiceReport{Installed: snInstalled, State: state("snell", snInstalled)},
+			Xray:        XrayServiceReport{Installed: xrInstalled, Nodes: xrNodes, State: state("adam-xray", xrInstalled)},
+			Realm:       BasicServiceReport{Installed: rmInstalled, State: state("adam-realm", rmInstalled)},
+			Caddy:       BasicServiceReport{Installed: cdInstalled, State: state("adam-caddy", cdInstalled)},
+			Cloudflared: BasicServiceReport{Installed: cfInstalled, State: state("adam-cloudflared", cfInstalled)},
 		},
 		PermIssueCount: len(permIssues),
 		PermIssues:     permIssues,
 	}
+	if opts.InspectListeners {
+		report.Listeners = managedListeners(prefix)
+	}
+	return report
+}
+
+func managedListeners(root string) []ports.Reservation {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	registry := ports.CollectListeners(ports.Discover(ctx, root))
+	var listeners []ports.Reservation
+	for _, entry := range registry.Entries {
+		if ctx.Err() != nil {
+			break
+		}
+		if entry.Service == "ssh" {
+			continue
+		}
+		if listening, _ := ports.Listening(ctx, root, entry.Port, entry.Proto); listening {
+			listeners = append(listeners, entry)
+		}
+	}
+	return listeners
 }
 
 func (r Report) ToJSON() (string, error) {
@@ -264,17 +301,4 @@ func detectFirewallState(ctx context.Context) string {
 		return "firewalld-inactive"
 	}
 	return "not-installed"
-}
-
-func svcState(ctx context.Context, control service.Controller, unit string, installed bool) string {
-	if !installed {
-		return "not-installed"
-	}
-	if control.Init == "none" {
-		return "no-init"
-	}
-	if control.Control(ctx, "is-active", unit) == nil {
-		return "active"
-	}
-	return "inactive"
 }
