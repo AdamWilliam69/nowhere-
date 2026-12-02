@@ -308,6 +308,9 @@ func (s snellCLI) uninstall(ctx context.Context) error {
 		return fmt.Errorf("Snell uninstall requires interactive confirmation")
 	}
 	ok, err := s.ask("卸载 Snell")
+	if !ok && err == nil {
+		fmt.Fprintln(s.out, s.loc.T("已取消"))
+	}
 	if err != nil || !ok {
 		return err
 	}
