@@ -10,7 +10,6 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
-	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
 	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
@@ -277,9 +276,6 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 func syncPorts(ctx context.Context, ctl service.Controller) error {
 	registry := ports.Collect(ports.Discover(ctx, ""))
 	err := registry.Reserve()
-	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
-	if output, status := runner.Output(ctx, "ufw", "status"); status == nil && strings.Contains(string(output), "Status: active") {
-		err = errors.Join(err, registry.SyncFirewall(ctx, "ufw"))
-	}
+		err = errors.Join(err, registry.SyncActiveFirewall(ctx))
 	return err
 }
