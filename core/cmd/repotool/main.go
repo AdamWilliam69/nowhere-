@@ -80,6 +80,25 @@ func call(dir string, env []string, name string, args ...string) error {
 	return nil
 }
 
+// checkLegacyBridge verifies that the published v8.9 update bridge is the
+// generated artifact and nothing else: it must start with the bridge
+// header and stay within 40 lines, so a hand-written shell script cannot
+// smuggle itself into the repository root past lint.
+func checkLegacyBridge(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if len(lines) > 40 {
+		return fmt.Errorf("generated bridge %s exceeds 40 lines", path)
+	}
+	if len(lines) < 2 || lines[0] != "#!/bin/sh" || lines[1] != "# Adam Nowhere v8.9 update bridge" {
+		return fmt.Errorf("unexpected shell file in repository: %s", path)
+	}
+	return nil
+}
+
 func lint(root string) error {
 	var files []string
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
@@ -90,6 +109,9 @@ func lint(root string) error {
 			return filepath.SkipDir
 		}
 		if strings.HasSuffix(entry.Name(), ".sh") {
+			if path == filepath.Join(root, legacyBridgeName) {
+				return checkLegacyBridge(path)
+			}
 			return fmt.Errorf("shell file in repository: %s", path)
 		}
 		if strings.HasSuffix(entry.Name(), ".go") && entry.Type().IsRegular() {
