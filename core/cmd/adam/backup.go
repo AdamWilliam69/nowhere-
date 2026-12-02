@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -134,7 +135,7 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 	return err
 }
 
-func handleRestore(args, argv []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
+func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	root := os.Getenv("ADAM_ROOT_PREFIX")
 	var archive string
 	var validateOnly, customRoot bool
@@ -159,14 +160,25 @@ func handleRestore(args, argv []string, stdout, stderr io.Writer, opts cliOpts, 
 			archive = args[i]
 		}
 	}
-	if !validateOnly && root == "" && !customRoot {
-		return delegateOrMissing("restore", argv, stdout, stderr, loc)
+	live := !validateOnly && root == "" && !customRoot
+	ui := prompt.New(os.Stdin, stderr)
+	if live && archive == "" && ui.IsTerminal() && !opts.NonInteractive {
+		var err error
+		archive, err = ui.Line(loc.T("备份文件路径") + " ")
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	}
 	if archive == "" {
 		fmt.Fprintln(stderr, "usage: adam restore <archive.tgz|.tgz.enc> [--validate-only] [--root <dir>]")
 		return 1
 	}
-	if !validateOnly {
+	if live && os.Geteuid() != 0 {
+		fmt.Fprintln(stderr, "restoring a live host requires root")
+		return 1
+	}
+	if !validateOnly && !live {
 		var err error
 		root, err = isolatedRoot(root)
 		if err != nil {
@@ -178,7 +190,6 @@ func handleRestore(args, argv []string, stdout, stderr io.Writer, opts cliOpts, 
 	if strings.HasSuffix(archive, ".enc") || backup.IsEncryptedFile(archive) {
 		passphrase := os.Getenv("ADAM_BACKUP_PASSPHRASE")
 		if passphrase == "" {
-			ui := prompt.New(os.Stdin, stderr)
 			if opts.NonInteractive || !ui.IsTerminal() {
 				fmt.Fprintln(stderr, "ADAM_BACKUP_PASSPHRASE required for encrypted backup")
 				return 1
@@ -210,12 +221,59 @@ func handleRestore(args, argv []string, stdout, stderr io.Writer, opts cliOpts, 
 		fmt.Fprintln(stdout, loc.T("备份归档安全校验通过"))
 		return 0
 	}
-	if err := backup.ExtractValidated(work, root); err != nil {
+	var err error
+	if live {
+		err = restoreLive(work, archive, stdout, stderr, ui, opts, loc)
+	} else {
+		err = backup.ExtractValidated(work, root)
+	}
+	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	fmt.Fprintln(stdout, loc.T("恢复完成"))
+	if !live {
+		fmt.Fprintln(stdout, loc.T("恢复完成"))
+	}
 	return 0
+}
+
+func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prompter, opts cliOpts, loc i18n.Localizer) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	manager := maintenanceManager(executable, stdout, stderr)
+	cancelled := errors.New("restore cancelled")
+	err = manager.Restore(ctx, work, func(names []string) error {
+		for _, name := range names[:min(len(names), 20)] {
+			fmt.Fprintln(stdout, name)
+		}
+		fmt.Fprintln(stderr, loc.T("恢复会覆盖 /etc/nowhere、/etc/snell、/etc/adam-xray、/etc/adam-realm、/etc/adam-caddy、/etc/adam-cloudflared 等现有配置，并重启已启用的服务"))
+		if opts.AssumeYes || opts.NonInteractive || !ui.IsTerminal() {
+			return cancelled
+		}
+		answer, err := ui.Line(loc.T("确认从") + " " + archive + " " + loc.T("恢复？") + " [y/N]: ")
+		if err != nil && err != io.EOF {
+			return err
+		}
+		switch strings.ToLower(strings.TrimSpace(answer)) {
+		case "y", "yes":
+			return nil
+		default:
+			return cancelled
+		}
+	})
+	switch {
+	case errors.Is(err, cancelled):
+		fmt.Fprintln(stdout, loc.T("已取消"))
+	case err == nil:
+		fmt.Fprintln(stdout, loc.T("恢复完成（已重启启用的服务）"))
+	default:
+		return err
+	}
+	return nil
 }
 
 // isolatedRoot resolves the longest existing parent and verifies the effective root.

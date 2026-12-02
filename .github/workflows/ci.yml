@@ -105,4 +105,9 @@ jobs:
             run_contract caddy-repair
             run_contract nowhere-repair
             run_contract xray-repair /cert-fixture
+            export ADAM_CONTRACT_IMAGE="$image"
+            printf 'yes\n' | script -q -e -c 'docker run --rm -it --network=none \
+              --mount "type=bind,source=${RUNNER_TEMP}/adam-core/adam-core-linux-amd64,target=/adam-core,readonly" \
+              --mount "type=bind,source=$GITHUB_WORKSPACE/tests/contract,target=/contract,readonly" \
+              "$ADAM_CONTRACT_IMAGE" /bin/sh /contract/live-restore.sh /adam-core' /dev/null
           done

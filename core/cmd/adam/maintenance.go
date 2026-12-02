@@ -181,32 +181,7 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	init := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
-	runner := execx.Runner{Out: stdout, Err: stderr}
-	manager := maintenance.Manager{
-		Output:  stdout,
-		Control: service.Controller{Init: init},
-		Timers:  maintenance.Timers{Init: init, Executable: binary, Runner: runner},
-		RepairComponent: func(ctx context.Context, component maintenance.Component) error {
-			control := service.Controller{Init: init, Runner: runner}
-			switch component.Name {
-			case "snell":
-				return snell.Repair(ctx, control)
-			case "xray":
-				return xray.Repair(ctx, control)
-			case "tunnel":
-				return proxy.RepairTunnel(ctx, control, binary)
-			case "realm":
-				return realm.Repair(ctx, control)
-			case "caddy":
-				return proxy.RepairCaddy(ctx, control)
-			case "nowhere":
-				return nowhere.Repair(ctx, control, binary)
-			default:
-				return fmt.Errorf("unknown component %s", component.Name)
-			}
-		},
-	}
+	manager := maintenanceManager(binary, stdout, stderr)
 	switch action {
 	case "watchdog":
 		err = manager.Watchdog(ctx)
@@ -236,4 +211,33 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		return 1
 	}
 	return 0
+}
+
+func maintenanceManager(binary string, stdout, stderr io.Writer) maintenance.Manager {
+	init := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
+	runner := execx.Runner{Out: stdout, Err: stderr}
+	return maintenance.Manager{
+		Output:  stdout,
+		Control: service.Controller{Init: init},
+		Timers:  maintenance.Timers{Init: init, Executable: binary, Runner: runner},
+		RepairComponent: func(ctx context.Context, component maintenance.Component, componentInit string) error {
+			control := service.Controller{Init: componentInit, Runner: runner}
+			switch component.Name {
+			case "snell":
+				return snell.Repair(ctx, control)
+			case "xray":
+				return xray.Repair(ctx, control)
+			case "tunnel":
+				return proxy.RepairTunnel(ctx, control, binary)
+			case "realm":
+				return realm.Repair(ctx, control)
+			case "caddy":
+				return proxy.RepairCaddy(ctx, control)
+			case "nowhere":
+				return nowhere.Repair(ctx, control, binary)
+			default:
+				return fmt.Errorf("unknown component %s", component.Name)
+			}
+		},
+	}
 }

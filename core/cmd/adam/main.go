@@ -315,7 +315,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleApply(rest, stdout, stderr, loc)
 
 	case "restore":
-		return handleRestore(rest, argv, stdout, stderr, opts, loc)
+		return handleRestore(rest, stdout, stderr, opts, loc)
 
 	case "backup":
 		return handleBackup(rest, stdout, stderr, opts, loc)

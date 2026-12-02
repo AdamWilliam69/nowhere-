@@ -21,7 +21,7 @@ type Manager struct {
 	Output          io.Writer
 	Control         service.Controller
 	Timers          Timers
-	RepairComponent func(context.Context, Component) error
+	RepairComponent func(context.Context, Component, string) error
 }
 
 type maintenanceLease struct {
@@ -46,12 +46,12 @@ func (lease *maintenanceLease) close() {
 }
 
 // The component's existing command owns its own maintenance lock while it runs.
-func (m Manager) repairComponent(ctx context.Context, lease *maintenanceLease, c Component) (repairErr, leaseErr error) {
+func (m Manager) repairComponent(ctx context.Context, lease *maintenanceLease, c Component, init string) (repairErr, leaseErr error) {
 	if m.RepairComponent == nil {
 		return fmt.Errorf("%s has no repair command", c.Name), nil
 	}
 	lease.close()
-	repairErr = m.RepairComponent(ctx, c)
+	repairErr = m.RepairComponent(ctx, c, init)
 	leaseErr = lease.take(ctx, 30*time.Second)
 	return
 }
@@ -71,7 +71,7 @@ func (m Manager) Repair(ctx context.Context, only string) error {
 		}
 		found = true
 		fmt.Fprintf(m.Output, ">>> %s\n", c.Name)
-		repair, reacquire := m.repairComponent(ctx, &lease, c)
+		repair, reacquire := m.repairComponent(ctx, &lease, c, m.Control.Init)
 		if repair != nil {
 			result = errors.Join(result, fmt.Errorf("%s repair: %w", c.Name, repair))
 		}
@@ -174,7 +174,7 @@ func (m Manager) Watchdog(ctx context.Context) error {
 			continue
 		}
 		m.log(ctx, "[watchdog] "+c.Unit+" attempting component repair")
-		repairErr, reacquire := m.repairComponent(ctx, &lease, c)
+		repairErr, reacquire := m.repairComponent(ctx, &lease, c, m.Control.Init)
 		if reacquire != nil {
 			return errors.Join(repairErr, reacquire)
 		}

@@ -47,6 +47,17 @@ if "$ADAM" restore "$plain" --root "$restored" > "$tmp/out" 2>&1; then
 fi
 test "$(cat "$restored/etc/nowhere/role")" = egress
 
+mkdir -p "$tmp/rollback/etc/nowhere/nowhere.env" "$tmp/rollback/etc/adam"
+printf 'zh\n' > "$tmp/rollback/etc/adam/lang"
+# The current role is absent when validation runs. A later path conflict must undo the first write.
+tar -C "$ADAM_ROOT_PREFIX" -czf "$tmp/rollback.tgz" etc/adam/lang etc/nowhere/nowhere.env
+if "$ADAM" restore "$tmp/rollback.tgz" --root "$tmp/rollback" > "$tmp/out" 2>&1; then
+    echo 'restore accepted a directory where a configuration file was expected' >&2
+    exit 1
+fi
+test "$(cat "$tmp/rollback/etc/adam/lang")" = zh
+test -d "$tmp/rollback/etc/nowhere/nowhere.env"
+
 export ADAM_BACKUP_PASSPHRASE='backup-test-password'
 "$ADAM" --non-interactive backup --encrypt
 set -- "$ADAM_BACKUP_DIR"/*.tgz.enc

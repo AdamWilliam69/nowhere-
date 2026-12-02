@@ -193,14 +193,13 @@ func TestCLI_BareAdamMenuAndDelegation(t *testing.T) {
 		t.Fatalf("bare adam without manager expected help exit 0, got rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
 	}
 
-	// Missing Bash manager errors for menu, shortcuts, live restore, migrate-tls2
+	// Missing Bash manager errors for menu, shortcuts and migrate-tls2
 	delegated := [][]string{
 		{"menu"},
 		{"status"},
 		{"config"},
 		{"reconfig"},
 		{"restart"},
-		{"restore", "/tmp/live-backup.tgz"},
 		{"migrate-tls2"},
 		{"certs", "renew"},
 	}
@@ -224,7 +223,7 @@ func TestCLI_BareAdamMenuAndDelegation(t *testing.T) {
 		t.Fatalf("expected usage error for backup --in without --out, got rc=%d err=%q", rc, errBuf.String())
 	}
 
-	// Install stub Bash manager -> bare adam, menu, shortcuts, live restore, migrate-tls2 all delegate cleanly
+	// Install stub Bash manager -> bare adam, menu, shortcuts and migrate-tls2 all delegate cleanly
 	stubMgr := filepath.Join(dir, "adam-nowhere-manager.sh")
 	_ = os.WriteFile(stubMgr, []byte("#!/usr/bin/env bash\nprintf 'DELEGATED:%s\\n' \"$*\"\n"), 0o755)
 	t.Setenv("ADAM_LEGACY_SCRIPT", stubMgr)

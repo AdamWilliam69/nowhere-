@@ -2,6 +2,7 @@ package backup
 
 import (
 	"archive/tar"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,6 +22,11 @@ type stagedEntry struct {
 
 // ExtractValidated stages and checks the complete archive before applying any entries.
 func ExtractValidated(archivePath, rootDir string) error {
+	return RestoreValidated(archivePath, rootDir, nil)
+}
+
+// RestoreValidated calls beforeApply after validation and before changing the destination.
+func RestoreValidated(archivePath, rootDir string, beforeApply func([]string) error) (result error) {
 	input, err := openArchiveFile(archivePath)
 	if err != nil {
 		return err
@@ -51,6 +57,20 @@ func ExtractValidated(archivePath, rootDir string) error {
 	if err := checkRole(rootDir, entries); err != nil {
 		return err
 	}
+	if beforeApply != nil {
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			if entry.kind != tar.TypeDir {
+				names = append(names, entry.name)
+			}
+		}
+		if err := beforeApply(names); err != nil {
+			return err
+		}
+		if err := checkRole(rootDir, entries); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(rootDir, 0o750); err != nil {
 		return err
 	}
@@ -59,13 +79,26 @@ func ExtractValidated(archivePath, rootDir string) error {
 		return err
 	}
 	defer root.Close()
+	var published []replacement
+	defer func() {
+		rollback := result != nil
+		for i := len(published) - 1; i >= 0; i-- {
+			if err := published[i].finish(root, rollback); err != nil {
+				result = errors.Join(result, err)
+			}
+		}
+	}()
 	// Create directories and files before swapping the approved certificate links.
 	for _, linkPass := range []bool{false, true} {
 		for _, entry := range entries {
 			if (entry.kind == tar.TypeSymlink) != linkPass {
 				continue
 			}
-			if err := entry.install(root); err != nil {
+			saved, err := entry.install(root)
+			if saved.name != "" {
+				published = append(published, saved)
+			}
+			if err != nil {
 				return fmt.Errorf("restore %s: %w", entry.name, err)
 			}
 		}
@@ -100,22 +133,75 @@ func checkRole(rootDir string, entries []stagedEntry) error {
 	return nil
 }
 
-func (e stagedEntry) install(root *os.File) error {
-	if e.kind == tar.TypeDir {
-		dir, err := openDirectory(root, e.name)
-		if err != nil {
-			return err
-		}
-		return dir.Close()
-	}
-	dir, err := openDirectory(root, path.Dir(e.name))
+// replacement retains the original directory entry until the whole archive is installed.
+type replacement struct {
+	name   string
+	backup string
+}
+
+func (r replacement) finish(root *os.File, rollback bool) error {
+	dir, err := openDirectory(root, path.Dir(r.name))
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
-	dst := filepath.Join(fdPath(dir), path.Base(e.name))
+	parent := fdPath(dir)
+	target := filepath.Join(parent, path.Base(r.name))
+	if r.backup == "" {
+		if rollback {
+			if err := os.Remove(target); !os.IsNotExist(err) {
+				return err
+			}
+		}
+		return nil
+	}
+	backupDir := filepath.Join(parent, r.backup)
+	if rollback {
+		if err := os.Rename(filepath.Join(backupDir, "previous"), target); err != nil {
+			return fmt.Errorf("restore original %s from %s: %w", r.name, r.backup, err)
+		}
+	}
+	return os.RemoveAll(backupDir)
+}
+
+func (e stagedEntry) install(root *os.File) (replacement, error) {
+	if e.kind == tar.TypeDir {
+		dir, err := openDirectory(root, e.name)
+		if err != nil {
+			return replacement{}, err
+		}
+		return replacement{}, dir.Close()
+	}
+	dir, err := openDirectory(root, path.Dir(e.name))
+	if err != nil {
+		return replacement{}, err
+	}
+	defer dir.Close()
+	parent := fdPath(dir)
+	dst := filepath.Join(parent, path.Base(e.name))
+	saved := replacement{name: e.name}
+	if info, err := os.Lstat(dst); err == nil {
+		if !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+			return replacement{}, fmt.Errorf("refusing to replace a special file")
+		}
+		previous, err := os.MkdirTemp(parent, ".restore-old-")
+		if err != nil {
+			return replacement{}, err
+		}
+		if err := os.Link(dst, filepath.Join(previous, "previous")); err != nil {
+			_ = os.RemoveAll(previous)
+			return replacement{}, err
+		}
+		saved.backup = filepath.Base(previous)
+	} else if !os.IsNotExist(err) {
+		return replacement{}, err
+	}
+	return saved, e.publish(parent, dst)
+}
+
+func (e stagedEntry) publish(parent, destination string) error {
 	if e.kind == tar.TypeSymlink {
-		stage, err := os.MkdirTemp(fdPath(dir), ".restore-link-*")
+		stage, err := os.MkdirTemp(parent, ".restore-link-*")
 		if err != nil {
 			return err
 		}
@@ -124,7 +210,7 @@ func (e stagedEntry) install(root *os.File) error {
 		if err := os.Symlink(e.link, p); err != nil {
 			return err
 		}
-		return os.Rename(p, dst)
+		return os.Rename(p, destination)
 	}
 	mode := os.FileMode(0o600)
 	if strings.HasSuffix(e.name, ".conf") || strings.HasSuffix(e.name, ".pem") || strings.HasSuffix(e.name, ".local") {
@@ -135,7 +221,7 @@ func (e stagedEntry) install(root *os.File) error {
 		return err
 	}
 	defer input.Close()
-	return publishFile(dst, func(output *os.File) error {
+	return publishFile(destination, func(output *os.File) error {
 		if _, err := io.Copy(output, input); err != nil {
 			return err
 		}
