@@ -79,7 +79,7 @@ func Repair(ctx context.Context, ctl service.Controller) error {
 	if !installed() {
 		return fmt.Errorf("Xray is not installed")
 	}
-	return reconcile(ctx, ctl, 15, true)
+	return reconcile(ctx, ctl, 15, true, true)
 }
 
 // Daily refreshes externally managed certificates, origin certificates and REALITY names.
@@ -87,10 +87,18 @@ func Daily(ctx context.Context, ctl service.Controller) error {
 	if !installed() {
 		return nil
 	}
-	return reconcile(ctx, ctl, 30, false)
+	return reconcile(ctx, ctl, 30, false, true)
 }
 
-func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, repair bool) (result error) {
+// SyncCertificates refreshes Xray certificates without changing node routing.
+func SyncCertificates(ctx context.Context, ctl service.Controller) error {
+	if !installed() {
+		return nil
+	}
+	return reconcile(ctx, ctl, 30, false, false)
+}
+
+func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, repair, syncReality bool) (result error) {
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	lease, err := lock.Acquire(wait, "/run/adam-xray-config.lock")
 	cancel()
@@ -152,7 +160,7 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 		}
 	}
 	for _, n := range nodes {
-		if n.settings["N_TYPE"] != "vision" && n.settings["N_TYPE"] != "xhttp-reality" {
+		if !syncReality || (n.settings["N_TYPE"] != "vision" && n.settings["N_TYPE"] != "xhttp-reality") {
 			continue
 		}
 		change, err := stageFile(filepath.Join(fragmentDir, "10-in-"+n.tag+".json"), 0o640, gid, nil)

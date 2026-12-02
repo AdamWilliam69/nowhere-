@@ -15,7 +15,9 @@ import (
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
+	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
 	"github.com/siyep/nowhere-/core/internal/service"
+	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
 func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
@@ -23,7 +25,12 @@ func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Write
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub = args[0]
 	}
-	if sub == "sync-nowhere" {
+	if action == "certs" && sub == "issue" {
+		return issueCertificate(args[1:], stdout, stderr)
+	}
+	renew := action == "certs" && sub == "renew"
+	nowhereOnly := action == "cert-status" || sub == "sync-nowhere" || renew
+	if sub == "sync-nowhere" || renew {
 		sub = "sync"
 	}
 	if action == "certs" && sub != "list" && sub != "check" && sub != "sync" {
@@ -46,32 +53,44 @@ func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Write
 	var rows []cert.CertStatus
 	now := time.Now()
 	days := 14
-	if action == "certs" && sub != "sync" {
-		rows = cert.ManagedStatus(root, cfgDir, now)
-		if sub == "check" {
-			for _, arg := range args[1:] {
-				if arg == "--json" {
-					continue
-				}
-				var err error
-				days, err = strconv.Atoi(arg)
-				if err != nil {
-					fmt.Fprintln(stderr, "usage: adam certs check [days] [--json]")
-					return 1
-				}
-			}
+	if renew {
+		if root != "" || cfgDir != "/etc/nowhere" || os.Geteuid() != 0 {
+			fmt.Fprintln(stderr, "certificate renewal requires root on the live host")
+			return 1
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		init := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
+		control := service.Controller{Init: init, Runner: execx.Runner{Err: stderr}}
+		if err := acme.Renew(ctx, control); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
+	if sub == "sync" {
+		if err := syncCertificates(cfgDir, root, nowhereOnly, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
+	if nowhereOnly {
+		if st, _, ok := cert.NowhereStatus(cfgDir, now); ok {
+			rows = append(rows, st)
 		}
 	} else {
-		st, _, ok := cert.NowhereStatus(cfgDir, now)
-		if ok {
-			if sub == "sync" && st.TLSMode == "2" && st.SourceCert != "" && st.RuntimeCert != st.SourceCert {
-				if err := syncNowhereCertificate(cfgDir, root, stderr); err != nil {
-					fmt.Fprintln(stderr, err)
-					return 1
-				}
-				st, _, _ = cert.NowhereStatus(cfgDir, time.Now())
+		rows = cert.ManagedStatus(root, cfgDir, now)
+	}
+	if sub == "check" {
+		for _, arg := range args[1:] {
+			if arg == "--json" {
+				continue
 			}
-			rows = append(rows, st)
+			var err error
+			days, err = strconv.Atoi(arg)
+			if err != nil {
+				fmt.Fprintln(stderr, "usage: adam certs check [days] [--json]")
+				return 1
+			}
 		}
 	}
 	if jsonOut {
@@ -102,10 +121,14 @@ func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Write
 	return 0
 }
 
-func syncNowhereCertificate(cfgDir, root string, stderr io.Writer) error {
+func syncCertificates(cfgDir, root string, nowhereOnly bool, stderr io.Writer) error {
 	ctx := context.Background()
 	init := "none"
-	if root == "" && cfgDir == "/etc/nowhere" {
+	live := root == "" && cfgDir == "/etc/nowhere"
+	if live {
+		if os.Geteuid() != 0 {
+			return fmt.Errorf("certificate sync requires root on the live host")
+		}
 		lockCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		lease, err := lock.Acquire(lockCtx, "/run/adam-maintain.lock")
 		cancel()
@@ -115,5 +138,37 @@ func syncNowhereCertificate(cfgDir, root string, stderr io.Writer) error {
 		defer lease.Close()
 		init = service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
 	}
-	return cert.SyncNowhere(ctx, cfgDir, service.Controller{Init: init, Runner: execx.Runner{Err: stderr}})
+	control := service.Controller{Init: init, Runner: execx.Runner{Err: stderr}}
+	if err := cert.SyncNowhere(ctx, cfgDir, control); err != nil {
+		return err
+	}
+	if live && !nowhereOnly {
+		return xray.SyncCertificates(ctx, control)
+	}
+	return nil
+}
+
+func issueCertificate(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 3 {
+		fmt.Fprintln(stderr, "usage: adam certs issue <method> <domain> <email>")
+		return 1
+	}
+	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
+		fmt.Fprintln(stderr, "certificate issuance requires root on the live host")
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	control := service.Controller{
+		Init:   service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")),
+		Runner: execx.Runner{Err: stderr},
+	}
+	result, err := acme.Issue(ctx, control, args[0], args[1], args[2])
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	fmt.Fprintln(stdout, result.Chain)
+	fmt.Fprintln(stdout, result.Key)
+	return 0
 }

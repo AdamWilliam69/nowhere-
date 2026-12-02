@@ -201,7 +201,6 @@ func TestCLI_BareAdamMenuAndDelegation(t *testing.T) {
 		{"reconfig"},
 		{"restart"},
 		{"migrate-tls2"},
-		{"certs", "renew"},
 	}
 	for _, argv := range delegated {
 		out.Reset()
@@ -306,13 +305,13 @@ func TestCLI_DoctorPlainTextAndCompleteI18n(t *testing.T) {
 		}
 	}
 
-	// Default zh help: completely translated (no leftover English descriptions) + documents menu & Nowhere-only certs
+	// Default zh help: completely translated (no leftover English descriptions) + documents menu and managed certs
 	out.Reset()
 	if rc := run([]string{"--lang", "zh", "help"}, &out, &errBuf); rc != 0 {
 		t.Fatalf("zh help failed: rc=%d", rc)
 	}
 	zhHelp := out.String()
-	for _, must := range []string{"用法:", "全局选项:", "命令:", "menu", "仅限 Nowhere", "防火墙同步", "zt/pz/cxpz/cq"} {
+	for _, must := range []string{"用法:", "全局选项:", "命令:", "menu", "统一证书注册表", "防火墙同步", "zt/pz/cxpz/cq"} {
 		if !strings.Contains(zhHelp, must) {
 			t.Fatalf("zh help missing %q:\n%s", must, zhHelp)
 		}
@@ -323,13 +322,13 @@ func TestCLI_DoctorPlainTextAndCompleteI18n(t *testing.T) {
 		}
 	}
 
-	// English help: complete English + documents menu & Nowhere-only certs
+	// English help: complete English + documents menu and managed certs
 	out.Reset()
 	if rc := run([]string{"--lang", "en", "help"}, &out, &errBuf); rc != 0 {
 		t.Fatalf("en help failed: rc=%d", rc)
 	}
 	enHelp := out.String()
-	for _, must := range []string{"Usage:", "Global options:", "Commands:", "menu", "Nowhere certs only", "firewall synchronization"} {
+	for _, must := range []string{"Usage:", "Global options:", "Commands:", "menu", "Unified certificate registry", "firewall synchronization"} {
 		if !strings.Contains(enHelp, must) {
 			t.Fatalf("en help missing %q:\n%s", must, enHelp)
 		}

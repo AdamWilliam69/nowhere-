@@ -93,6 +93,7 @@ jobs:
             run_contract firewall
             run_contract backup
             run_contract certs /cert-fixture
+            run_contract acme-renew /cert-fixture
             run_contract fail2ban
             run_contract apply
             run_contract maintenance-log
