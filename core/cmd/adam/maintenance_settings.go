@@ -27,7 +27,7 @@ func handleMaintenanceSettings(args []string, stdout, stderr io.Writer, opts cli
 		fmt.Fprintln(stderr, "maintenance requires root on the live host")
 		return 1
 	}
-	screen := maintenanceUI{prompt.New(os.Stdin, stderr), stdout, stderr, opts, loc}
+	screen := maintenanceUI{opts.prompter(stderr), stdout, stderr, opts, loc}
 	var err error
 	switch args[0] {
 	case "menu":

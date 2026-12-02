@@ -20,6 +20,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
@@ -36,6 +37,7 @@ type cliOpts struct {
 	AssumeYes      bool
 	NonInteractive bool
 	Args           []string
+	ui             *prompt.Prompter
 }
 
 func parseGlobalFlags(argv []string) (cliOpts, error) {
@@ -140,22 +142,22 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		Lang: i18n.ResolveLang(opts.Lang, os.Getenv("ADAM_LANG"), langFile),
 	}
 
-	// Bare 'adam' (no subcommand): open interactive Bash menu when Bash manager exists;
-	// fall back to printing Go help only when it is not installed.
-	if len(opts.Args) == 0 {
-		mgr := legacyManagerPath()
-		if legacyManagerExists(mgr) {
-			return execLegacyManager(mgr, argv, stdout, stderr)
-		}
-		printUsage(stdout, loc)
-		return 0
-	}
+	opts.ui = prompt.New(os.Stdin, stderr)
+	return dispatch(opts, langFile, loc, stdout, stderr)
+}
 
-	action := opts.Args[0]
-	rest := opts.Args[1:]
+func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr io.Writer) int {
+	if len(opts.Args) == 0 {
+		if opts.NonInteractive || !opts.ui.IsTerminal() {
+			printUsage(stdout, loc)
+			return 0
+		}
+		return topMenu(opts, langFile, loc, stdout, stderr)
+	}
+	action, rest := opts.Args[0], opts.Args[1:]
 
 	switch action {
-	case "--version", "-V", "version":
+	case "--version", "-V":
 		fmt.Fprintf(stdout, "adam-core %s\n", CoreVersion)
 		return 0
 
@@ -164,7 +166,24 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return 0
 
 	case "menu":
-		return delegateOrMissing("menu", argv, stdout, stderr, loc)
+		return topMenu(opts, langFile, loc, stdout, stderr)
+	case "script":
+		return scriptMenu(opts, langFile, loc, stdout, stderr)
+	case "update-script":
+		return delegateOrMissing(action, opts.Args, stdout, stderr, loc)
+	case "shortcuts":
+		return installShortcuts(rest, stdout, stderr)
+	case "auto", "maint":
+		return handleMaintenanceSettings(append([]string{"menu"}, rest...), stdout, stderr, opts, loc)
+	case "notify":
+		return notificationMenu(opts, stdout, stderr, loc, rest)
+	case "snell-autoupdate":
+		return handleSnellAutoUpdate(stdout, stderr)
+	case "status", "config", "reconfig", "restart", "version", "logs", "install", "install-egress",
+		"update", "select-version", "rollback", "fingerprint", "probe", "migrate-tls2", "uninstall":
+		return handleNowhere(opts.Args, stdout, stderr, opts, loc)
+	case "zt", "pz", "cxpz", "cq":
+		return handleNowhere(append([]string{shortcutAction(action)}, rest...), stdout, stderr, opts, loc)
 
 	case "lang":
 		if len(rest) == 0 {
@@ -227,7 +246,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleFirewall(rest, stdout, stderr, opts, loc)
 
 	case "cert-status", "certs":
-		return handleCerts(action, rest, argv, stdout, stderr, loc)
+		return handleCerts(action, rest, stdout, stderr, loc)
 
 	case "maintain":
 		if len(rest) > 0 && slices.Contains([]string{"menu", "setting", "github-token", "notify", "run-now"}, rest[0]) {
@@ -242,7 +261,8 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		if len(rest) == 0 {
 			return handleMaintenanceJob("maintain", stdout, stderr)
 		}
-		return delegateOrMissing(action, argv, stdout, stderr, loc)
+		fmt.Fprintf(stderr, "unknown %s command %q\n", action, rest[0])
+		return 1
 
 	case "nowhere":
 		return handleNowhere(rest, stdout, stderr, opts, loc)
@@ -297,10 +317,10 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleLogCleanup(stdout, stderr, opts, loc)
 
 	case "ports":
-		return handlePorts(rest, argv, stdout, stderr, loc)
+		return handlePorts(rest, stdout, stderr, loc)
 
 	case "f2b", "fail2ban":
-		return handleFail2ban(rest, argv, stdout, stderr, opts, loc)
+		return handleFail2ban(rest, stdout, stderr, opts, loc)
 
 	case "apply":
 		return handleApply(rest, stdout, stderr, loc)
@@ -312,7 +332,8 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleBackup(rest, stdout, stderr, opts, loc)
 
 	default:
-		return delegateOrMissing(action, argv, stdout, stderr, loc)
+		fmt.Fprintf(stderr, "unknown Adam command %q\n", action)
+		return 1
 	}
 }
 
@@ -342,7 +363,7 @@ func printDoctorText(w io.Writer, rep doctor.Report, loc i18n.Localizer) {
 	}
 }
 
-func handlePorts(args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+func handlePorts(args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
 	sub := "list"
 	if len(args) > 0 {
 		sub = args[0]
@@ -437,7 +458,8 @@ func handlePorts(args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Loc
 		fmt.Fprintln(stdout, loc.T("已完成统一端口注册表与防火墙/保留端口同步"))
 		return 0
 	default:
-		return delegateOrMissing("ports "+sub, fullArgv, stdout, stderr, loc)
+		fmt.Fprintln(stderr, "usage: adam ports list|check <port[/proto]>|sync [--dry-run]")
+		return 1
 	}
 }
 
@@ -529,7 +551,7 @@ func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "  %-26s %s\n", "--non-interactive", loc.T("以非交互模式运行"))
 	fmt.Fprintf(w, "  %-26s %s\n", "--version | -V", loc.T("打印 adam-core 版本号"))
 	fmt.Fprintf(w, "\n%s\n", loc.T("命令:"))
-	fmt.Fprintf(w, "  %-46s %s\n", "menu", loc.T("打开交互式主菜单（直接输入 adam 也可打开；委派给 Bash 管理脚本）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "menu", loc.T("打开交互式主菜单（直接输入 adam 也可打开）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "caps [--json]", loc.T("检测发行版、init 后端、防火墙与内核能力"))
 	fmt.Fprintf(w, "  %-46s %s\n", "certs [list|check|sync|renew|issue]", loc.T("统一证书注册表与状态巡检"))
 	fmt.Fprintf(w, "  %-46s %s\n", "cert-status [--json]", loc.T("证书状态与续期"))
@@ -541,9 +563,13 @@ func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "  %-46s %s\n", "backup [--encrypt [--in <f> --out <f.enc>]]", loc.T("备份受管配置，也可加密已有归档"))
 	fmt.Fprintf(w, "  %-46s %s\n", "lang [zh|en]", loc.T("查看或切换持久化界面语言"))
 	fmt.Fprintf(w, "  %-46s %s\n", "generate-key", loc.T("生成 32 位十六进制 Nowhere v3 共享密钥"))
-	fmt.Fprintf(w, "\n%s\n", loc.T("其他交互向导、协议子命令（status/config/migrate-tls2 等）及快捷命令（zt/pz/cxpz/cq）均自动委派给 Bash 管理脚本。"))
+	fmt.Fprintf(w, "\n%s\n", loc.T("快捷命令 zt/pz/cxpz/cq 分别执行 status/config/reconfig/restart。"))
 }
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	args := os.Args[1:]
+	if action := shortcutAction(filepath.Base(os.Args[0])); action != "" {
+		args = append([]string{action}, args...)
+	}
+	os.Exit(run(args, os.Stdout, os.Stderr))
 }

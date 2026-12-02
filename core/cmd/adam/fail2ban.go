@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,13 +14,12 @@ import (
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/packages"
-	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
-func handleFail2ban(args, argv []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
+func handleFail2ban(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	if len(args) == 0 || args[0] == "menu" {
-		return delegateOrMissing("f2b menu", argv, stdout, stderr, loc)
+		return fail2banMenu(stdout, stderr, opts, loc)
 	}
 	if len(args) > 2 || (len(args) == 2 && args[0] != "ban" && args[0] != "unban" && args[0] != "bantime") {
 		fmt.Fprintln(stderr, "usage: adam f2b <install|status|banned|log|bantime|ban|unban|unban-all|on|off|restart|uninstall>")
@@ -75,7 +75,7 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("Fail2ban changes require root")
 	}
-	ui := prompt.New(os.Stdin, stderr)
+	ui := opts.prompter(stderr)
 	includeSSH, removePackage := true, false
 	switch action {
 	case "install":
@@ -201,4 +201,42 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 func declines(answer string) bool {
 	answer = strings.ToLower(strings.TrimSpace(answer))
 	return answer == "n" || answer == "no"
+}
+
+func fail2banMenu(stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
+	if opts.NonInteractive {
+		fmt.Fprintln(stdout, "adam f2b install|status|banned|log|bantime|ban|unban|unban-all|on|off|restart|uninstall")
+		return 0
+	}
+	ui := opts.prompter(stderr)
+	actions := []string{"install", "status", "banned", "log", "bantime", "ban", "unban", "unban-all", "on", "off", "restart", "uninstall"}
+	for {
+		for i, action := range actions {
+			fmt.Fprintf(stdout, "%2d) %s\n", i+1, action)
+		}
+		answer, err := ui.Line("Fail2ban [0]: ")
+		if err == io.EOF || answer == "0" {
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		choice, err := strconv.Atoi(answer)
+		if err != nil || choice < 1 || choice > len(actions) {
+			continue
+		}
+		action := actions[choice-1]
+		value := ""
+		if action == "ban" || action == "unban" {
+			value, err = ui.Line("IP: ")
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+		}
+		if err := runFail2ban(action, value, stdout, stderr, opts, loc); err != nil {
+			fmt.Fprintln(stderr, err)
+		}
+	}
 }

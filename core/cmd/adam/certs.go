@@ -20,7 +20,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
-func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+func handleCerts(action string, args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
 	sub := "list"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub = args[0]
@@ -34,7 +34,8 @@ func handleCerts(action string, args, fullArgv []string, stdout, stderr io.Write
 		sub = "sync"
 	}
 	if action == "certs" && sub != "list" && sub != "check" && sub != "sync" {
-		return delegateOrMissing("certs "+sub, fullArgv, stdout, stderr, loc)
+		fmt.Fprintln(stderr, "usage: adam certs list|check|sync|renew|issue")
+		return 1
 	}
 	jsonOut := false
 	for _, a := range args {

@@ -181,66 +181,23 @@ func TestCLI_VersionLangDoctorApplyCertsPorts(t *testing.T) {
 	}
 }
 
-func TestCLI_BareAdamMenuAndDelegation(t *testing.T) {
-	dir := t.TempDir()
-	missingMgr := filepath.Join(dir, "missing-adam-nowhere-manager.sh")
-	t.Setenv("ADAM_LANG_FILE", filepath.Join(dir, "etc/adam/lang"))
-	t.Setenv("ADAM_LEGACY_SCRIPT", missingMgr)
-
-	// Bare adam without Bash manager prints Go help (exit 0)
+func TestCLI_NativeMenu(t *testing.T) {
+	t.Setenv("ADAM_LANG_FILE", filepath.Join(t.TempDir(), "lang"))
 	var out, errBuf bytes.Buffer
-	if rc := run([]string{}, &out, &errBuf); rc != 0 || !strings.Contains(out.String(), "menu") {
-		t.Fatalf("bare adam without manager expected help exit 0, got rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
+	if rc := run([]string{"--non-interactive"}, &out, &errBuf); rc != 0 || !strings.Contains(out.String(), "menu") {
+		t.Fatalf("bare adam should display help, got rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
 	}
-
-	// Missing Bash manager errors for menu, shortcuts and migrate-tls2
-	delegated := [][]string{
-		{"menu"},
-		{"status"},
-		{"config"},
-		{"reconfig"},
-		{"restart"},
-		{"migrate-tls2"},
-	}
-	for _, argv := range delegated {
-		out.Reset()
-		errBuf.Reset()
-		rc := run(argv, &out, &errBuf)
-		if rc == 0 {
-			t.Fatalf("expected %v without Bash manager to fail, got rc=0 out=%q", argv, out.String())
-		}
-		errStr := errBuf.String()
-		if !strings.Contains(errStr, missingMgr) || !strings.Contains(errStr, DefaultTag) || !strings.Contains(errStr, "Bash manager") {
-			t.Fatalf("expected helpful bilingual missing-manager error for %v, got:\n%s", argv, errStr)
-		}
-	}
-
-	// Malformed pure-Go backup --in without --out prints usage error (does not silently delegate)
 	out.Reset()
+	if rc := run([]string{"--non-interactive", "f2b", "menu"}, &out, &errBuf); rc != 0 || !strings.Contains(out.String(), "unban-all") {
+		t.Fatalf("native Fail2ban menu should display commands, got rc=%d out=%q", rc, out.String())
+	}
+	out.Reset()
+	if rc := run([]string{"missing-command"}, &out, &errBuf); rc == 0 || !strings.Contains(errBuf.String(), "unknown Adam command") {
+		t.Fatalf("expected native unknown-command error, got rc=%d err=%q", rc, errBuf.String())
+	}
 	errBuf.Reset()
 	if rc := run([]string{"backup", "--in", "/tmp/a.tgz"}, &out, &errBuf); rc == 0 || !strings.Contains(errBuf.String(), "usage:") {
 		t.Fatalf("expected usage error for backup --in without --out, got rc=%d err=%q", rc, errBuf.String())
-	}
-
-	// Install stub Bash manager -> bare adam, menu, shortcuts and migrate-tls2 all delegate cleanly
-	stubMgr := filepath.Join(dir, "adam-nowhere-manager.sh")
-	_ = os.WriteFile(stubMgr, []byte("#!/usr/bin/env bash\nprintf 'DELEGATED:%s\\n' \"$*\"\n"), 0o755)
-	t.Setenv("ADAM_LEGACY_SCRIPT", stubMgr)
-
-	out.Reset()
-	errBuf.Reset()
-	if rc := run([]string{}, &out, &errBuf); rc != 0 || strings.TrimSpace(out.String()) != "DELEGATED:" {
-		t.Fatalf("bare adam with manager should delegate, got rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
-	}
-
-	for _, argv := range delegated {
-		out.Reset()
-		errBuf.Reset()
-		rc := run(argv, &out, &errBuf)
-		want := "DELEGATED:" + strings.Join(argv, " ")
-		if rc != 0 || strings.TrimSpace(out.String()) != want {
-			t.Fatalf("delegation for %v failed: rc=%d got=%q want=%q err=%q", argv, rc, out.String(), want, errBuf.String())
-		}
 	}
 }
 

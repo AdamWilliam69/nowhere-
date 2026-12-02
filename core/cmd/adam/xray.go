@@ -32,7 +32,7 @@ func handleXray(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.
 	}
 	screen := xrayCLI{
 		control: service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: stdout, Err: stderr}},
-		ui:      prompt.New(os.Stdin, stderr), opts: opts, loc: loc, out: stdout,
+		ui:      opts.prompter(stderr), opts: opts, loc: loc, out: stdout,
 	}
 	var err error
 	if len(args) == 0 || args[0] == "menu" {

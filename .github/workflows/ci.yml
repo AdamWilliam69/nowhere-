@@ -124,6 +124,7 @@ jobs:
             run_contract xray-update /release-proxy
             run_contract xray-cli /release-proxy
             run_contract xray-forward
+            run_contract routing
             export ADAM_CONTRACT_IMAGE="$image"
             printf 'yes\n' | script -q -e -c 'docker run --rm -it --network=none \
               --mount "type=bind,source=${RUNNER_TEMP}/adam-core/adam-core-linux-amd64,target=/adam-core,readonly" \

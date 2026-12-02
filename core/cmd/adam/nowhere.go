@@ -34,12 +34,12 @@ func handleNowhere(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 		case "repair":
 			return handleMaintenanceJob("nowhere-repair", stdout, stderr)
 		case "cert-status":
-			return handleCerts("cert-status", args[1:], nil, stdout, stderr, loc)
+			return handleCerts("cert-status", args[1:], stdout, stderr, loc)
 		}
 	}
 	screen := nowhereCLI{
 		control: service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: stdout, Err: stderr}},
-		ui:      prompt.New(os.Stdin, stderr), opts: opts, loc: loc, out: stdout,
+		ui:      opts.prompter(stderr), opts: opts, loc: loc, out: stdout,
 	}
 	var err error
 	if len(args) == 0 || args[0] == "menu" {
@@ -510,7 +510,7 @@ func (n nowhereCLI) menu() error {
 		}
 		action := actions[i-1]
 		if action == "cert-status" {
-			handleCerts(action, nil, nil, n.out, n.control.Runner.Err, n.loc)
+			handleCerts(action, nil, n.out, n.control.Runner.Err, n.loc)
 		} else if err := n.run(action, nil); err != nil {
 			fmt.Fprintln(n.control.Runner.Err, err)
 		}

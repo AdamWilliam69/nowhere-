@@ -32,7 +32,7 @@ func handleTuning(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18
 	runner := execx.Runner{In: os.Stdin, Out: stdout, Err: stderr}
 	screen := tuningCLI{
 		manager: tuning.Manager{Runner: runner, Control: service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: runner}},
-		ui:      prompt.New(os.Stdin, stderr), opts: opts, loc: loc, out: stdout, err: stderr,
+		ui:      opts.prompter(stderr), opts: opts, loc: loc, out: stdout, err: stderr,
 	}
 	var err error
 	if len(args) == 0 || args[0] == "menu" {

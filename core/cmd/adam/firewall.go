@@ -27,7 +27,7 @@ type firewallCLI struct {
 func handleFirewall(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	fw := firewallCLI{
 		manager: ports.Firewall{Output: stdout, Runner: execx.Runner{Out: stdout, Err: stderr, Env: []string{"LC_ALL=C"}}},
-		ui:      prompt.New(os.Stdin, stderr),
+		ui:      opts.prompter(stderr),
 		opts:    opts, loc: loc,
 	}
 	var err error

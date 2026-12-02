@@ -39,7 +39,7 @@ func handleProxy(tunnel bool, args []string, stdout, stderr io.Writer, opts cliO
 				Init:   service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")),
 				Runner: execx.Runner{In: os.Stdin, Out: stdout, Err: stderr},
 			},
-			ui: prompt.New(os.Stdin, stderr), opts: opts, loc: loc, output: stdout,
+			ui: opts.prompter(stderr), opts: opts, loc: loc, output: stdout,
 		}
 		if len(args) == 0 || args[0] == "menu" {
 			err = screen.menu()
