@@ -62,6 +62,24 @@ func (r Registry) SyncFirewall(ctx context.Context, backend string) error {
 	return nil
 }
 
+
+// SyncActiveFirewall syncs the registry's firewall rules to every firewall
+// backend that is actually active on this host: ufw when `ufw status`
+// reports active, and firewalld when `firewall-cmd --state` reports
+// running. A backend that is installed but inactive is left alone, so a
+// host that migrated from ufw to firewalld (or vice versa) does not get
+// rules written to the wrong backend.
+func (r Registry) SyncActiveFirewall(ctx context.Context) error {
+	var err error
+	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
+	if status, queryErr := runner.Output(ctx, "ufw", "status"); queryErr == nil && strings.Contains(string(status), "Status: active") {
+		err = errors.Join(err, r.SyncFirewall(ctx, "ufw"))
+	}
+	if state, queryErr := runner.Output(ctx, "firewall-cmd", "--state"); queryErr == nil && strings.TrimSpace(string(state)) == "running" {
+		err = errors.Join(err, r.SyncFirewall(ctx, "firewalld"))
+	}
+	return err
+}
 // Reserve writes the persisted set and safely adds it to the live kernel set.
 func (r Registry) Reserve() error {
 	csv, err := r.WriteReservedPorts(ReservedPortsFile)
