@@ -124,7 +124,7 @@ func (t Timers) installCron(watchdog bool) error {
 		return removeIfPresent(cronFile)
 	}
 	if st, err := os.Stat(filepath.Dir(cronFile)); err == nil && st.IsDir() {
-		const header = "SHELL=/bin/sh\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
+		const header = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
 		return writeSchedule(cronFile, header+cronEntries(command, "root ", watchdog))
 	}
 	return ErrNoScheduler
@@ -133,9 +133,9 @@ func (t Timers) installCron(watchdog bool) error {
 func cronEntries(command, username string, watchdog bool) string {
 	var contents string
 	if watchdog {
-		contents = "*/5 * * * * " + username + command + " watchdog >/dev/null 2>&1\n"
+		contents = "*/5 * * * * " + username + command + " watchdog --scheduled\n"
 	}
-	return contents + "0 4 * * * " + username + command + " maintain >/dev/null 2>&1\n"
+	return contents + "0 4 * * * " + username + command + " maintain --scheduled\n"
 }
 
 func clearCron() error {

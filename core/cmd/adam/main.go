@@ -93,6 +93,10 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	}
 	action, rest := opts.Args[0], opts.Args[1:]
 
+	if (action == "maintain" || action == "watchdog") && len(rest) == 1 && rest[0] == "--scheduled" {
+		return handleMaintenanceJob(action, io.Discard, io.Discard)
+	}
+
 	switch action {
 	case "--version", "-V":
 		fmt.Fprintf(stdout, "adam-core %s\n", CoreVersion)
