@@ -4,11 +4,13 @@ package netdl
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/tls"
 	"debug/elf"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"io"
 	"math"
 	"net/http"
@@ -101,8 +103,11 @@ type Asset struct {
 }
 
 type Release struct {
-	Tag    string  `json:"tag_name"`
-	Assets []Asset `json:"assets"`
+	Tag        string  `json:"tag_name"`
+	Assets     []Asset `json:"assets"`
+	Body       string  `json:"body"`
+	Draft      bool    `json:"draft"`
+	Prerelease bool    `json:"prerelease"`
 }
 
 // GitHubRelease resolves a public release. An empty tag selects the latest release.
@@ -123,7 +128,7 @@ func (c *Client) GitHubRelease(ctx context.Context, repository, tag string) (Rel
 	if err := json.Unmarshal(data, &release); err != nil {
 		return Release{}, fmt.Errorf("decode GitHub release: %w", err)
 	}
-	if release.Tag == "" || (tag != "" && release.Tag != tag) {
+	if release.Draft || release.Tag == "" || (tag != "" && release.Tag != tag) {
 		return Release{}, fmt.Errorf("unexpected GitHub release tag %q", release.Tag)
 	}
 	return release, nil
@@ -137,12 +142,11 @@ func validPart(part string) bool {
 	return strings.Trim(part, allowed) == ""
 }
 
-// Download writes a bounded, SHA-256-verified file and publishes it by rename.
-func (c *Client) Download(ctx context.Context, address, destination, sha string, limit int64) error {
-	want := strings.TrimPrefix(strings.ToLower(sha), "sha256:")
-	digest, err := hex.DecodeString(want)
-	if err != nil || len(digest) != sha256.Size {
-		return fmt.Errorf("expected a SHA-256 digest")
+// Download writes a bounded, digest-verified file and publishes it by rename.
+func (c *Client) Download(ctx context.Context, address, destination, digest string, limit int64) error {
+	hash, want, err := checksum(digest)
+	if err != nil {
+		return err
 	}
 	if limit <= 0 || limit == math.MaxInt64 {
 		return fmt.Errorf("invalid download size limit")
@@ -159,7 +163,6 @@ func (c *Client) Download(ctx context.Context, address, destination, sha string,
 	defer os.Remove(file.Name())
 	defer file.Close()
 
-	hash := sha256.New()
 	n, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(body, limit+1))
 	if err != nil {
 		return err
@@ -168,12 +171,33 @@ func (c *Client) Download(ctx context.Context, address, destination, sha string,
 		return fmt.Errorf("unexpected download size %d (limit %d)", n, limit)
 	}
 	if got := hex.EncodeToString(hash.Sum(nil)); got != want {
-		return fmt.Errorf("download SHA-256 mismatch (expected %s, got %s)", want, got)
+		return fmt.Errorf("download checksum mismatch (expected %s, got %s)", want, got)
 	}
 	if err := file.Close(); err != nil {
 		return err
 	}
 	return os.Rename(file.Name(), destination)
+}
+
+func checksum(value string) (hash.Hash, string, error) {
+	raw := strings.ToLower(strings.TrimSpace(value))
+	method, want, found := strings.Cut(raw, ":")
+	if !found {
+		method, want = "sha256", raw
+	}
+	var h hash.Hash
+	switch method {
+	case "sha256":
+		h = sha256.New()
+	case "sha512":
+		h = sha512.New()
+	default:
+		return nil, "", fmt.Errorf("unsupported checksum algorithm %q", method)
+	}
+	if digest, err := hex.DecodeString(want); err != nil || len(digest) != h.Size() {
+		return nil, "", fmt.Errorf("invalid %s checksum", method)
+	}
+	return h, want, nil
 }
 
 // VerifyELF checks that path is a native Linux executable before installation.

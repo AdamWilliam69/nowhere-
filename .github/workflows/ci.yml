@@ -74,6 +74,7 @@ jobs:
       - name: Run adam-core contracts on Debian, Rocky and Alpine
         run: |
           shellcheck -s sh -S warning tests/contract/*.sh
+          CGO_ENABLED=0 go -C core build -trimpath -ldflags="-s -w" -o "${RUNNER_TEMP}/release-proxy" ../tests/fixtures/release-proxy.go
           fixture="${RUNNER_TEMP}/cert-fixture"
           mkdir -p "$fixture"
           openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
@@ -85,6 +86,7 @@ jobs:
                 --mount "type=bind,source=${RUNNER_TEMP}/adam-core/adam-core-linux-amd64,target=/adam-core,readonly" \
                 --mount "type=bind,source=${GITHUB_WORKSPACE}/tests/contract,target=/contract,readonly" \
                 --mount "type=bind,source=$fixture,target=/cert-fixture,readonly" \
+                --mount "type=bind,source=${RUNNER_TEMP}/release-proxy,target=/release-proxy,readonly" \
                 "$image" /bin/sh "/contract/$1.sh" /adam-core "${@:2}"
             }
             run_contract ports --container-live
@@ -102,6 +104,7 @@ jobs:
             run_contract client-export
             run_contract snell-repair
             run_contract tunnel-repair
+            run_contract proxy-updates /release-proxy
             run_contract maintenance-daily /cert-fixture
             run_contract realm-repair
             run_contract caddy-repair

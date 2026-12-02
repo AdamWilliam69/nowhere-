@@ -9,6 +9,8 @@ import (
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/proxy"
+	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
@@ -30,6 +32,29 @@ func (m Manager) Daily(ctx context.Context) error {
 	}
 	if legacyDaily(kv) {
 		return ErrLegacyDaily
+	}
+	for _, update := range []struct {
+		name, flag string
+		run        func(context.Context, service.Controller) (string, error)
+	}{
+		{"Caddy", "MAINT_CADDY_AUTO", proxy.AutoUpdateCaddy},
+		{"Cloudflare Tunnel", "MAINT_CF_TUNNEL_AUTO", proxy.AutoUpdateTunnel},
+	} {
+		if kv[update.flag] != "1" {
+			continue
+		}
+		version, err := update.run(ctx, m.Control)
+		switch {
+		case err != nil:
+			m.log(ctx, "[daily] "+update.name+" update: "+err.Error())
+			if errors.Is(err, service.ErrRolledBack) {
+				if notifier, err := LoadNotifier(NotifyPath); err == nil {
+					m.alert(ctx, notifier, update.name+" Auto-Rollback", "The previous binary was restored after a failed scheduled update.")
+				}
+			}
+		case version != "":
+			m.log(ctx, "[daily] "+update.name+" updated to "+version)
+		}
 	}
 	if err := xray.Daily(ctx, m.Control); err != nil {
 		m.log(ctx, "[daily] Xray reconciliation: "+err.Error())
@@ -73,7 +98,6 @@ func (m Manager) Daily(ctx context.Context) error {
 func legacyDaily(settings map[string]string) bool {
 	for _, flag := range []string{
 		"MAINT_SCRIPT_AUTO", "MAINT_NOWHERE_AUTO", "MAINT_REALM_AUTO",
-		"MAINT_CADDY_AUTO", "MAINT_CF_TUNNEL_AUTO",
 	} {
 		if settings[flag] == "1" {
 			return true

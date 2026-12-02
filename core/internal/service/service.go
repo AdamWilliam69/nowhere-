@@ -340,6 +340,8 @@ depend() {
 	}
 }
 
+var ErrRolledBack = errors.New("rolled back to the previous binary")
+
 // UpgradeBinary atomically backs up targetBin -> backupBin, installs newBin -> targetBin,
 // runs restartFn & healthFn, and automatically rolls back to backupBin if healthFn fails.
 func UpgradeBinary(targetBin, newBin, backupBin string, restartFn func() error, healthFn func() error) error {
@@ -389,7 +391,7 @@ func UpgradeBinary(targetBin, newBin, backupBin string, restartFn func() error, 
 	if err := activate(); err != nil {
 		return errors.Join(failed, fmt.Errorf("activate previous binary after rollback: %w", err))
 	}
-	return fmt.Errorf("rolled back to the previous binary: %w", failed)
+	return fmt.Errorf("%w: %w", ErrRolledBack, failed)
 }
 
 func atomicWrite(path string, data []byte, mode os.FileMode) error {
