@@ -142,6 +142,9 @@ func (r realmCLI) run(action string, args []string) error {
 			return fmt.Errorf("Realm uninstall requires interactive confirmation")
 		}
 		answer, err := r.line("确认卸载 Realm（含服务与二进制）？")
+		if !yes(answer) && err == nil {
+			fmt.Fprintln(r.output, r.loc.T("已取消"))
+		}
 		if err != nil || !yes(answer) {
 			return err
 		}
