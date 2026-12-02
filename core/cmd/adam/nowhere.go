@@ -15,6 +15,7 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
 	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
@@ -480,11 +481,42 @@ func (n nowhereCLI) update(ctx context.Context, action, adam string, args []stri
 		}
 		options.Tag = tags[i-1]
 	}
-	version, err := nowhere.Update(ctx, n.control, options)
+	previous, version, err := nowhere.Update(ctx, n.control, options)
 	if err == nil {
 		fmt.Fprintln(n.out, version)
+		printNowhereUpgradeNotes(n.control.Runner.Err, n.loc, previous, version)
 	}
 	return err
+}
+
+func printNowhereUpgradeNotes(out io.Writer, loc i18n.Localizer, previous, version string) {
+	from, fromErr := netdl.ParseVersion(previous)
+	to, toErr := netdl.ParseVersion(version)
+	if fromErr != nil || toErr != nil || from.Compare(to) >= 0 {
+		return
+	}
+	crossed := func(tag string) bool {
+		threshold, _ := netdl.ParseVersion(tag)
+		return from.Compare(threshold) < 0 && to.Compare(threshold) >= 0
+	}
+	if crossed("v3.2.0") {
+		fmt.Fprintln(out, loc.T("v3.2.0 起 Portal 强制 Authenticated Prelude、不再有回退：仍停留在 v3.0.x 的 Vector/Egress/Anywhere 在 morph=1 的 TLS/TCP 载体上会被静默拒绝"))
+		fmt.Fprintln(out, loc.T("请把所有对端升级到"), "≥", loc.T("v3.1.0（建议与本机同版本）；QUIC 载体与 morph=0 不受这条影响"))
+	}
+	if crossed("v3.3.0") {
+		fmt.Fprintln(out, loc.T("v3.3.0 新增：Egress 可走 TLS/TCP（egress://KEY")+"@"+loc.T("HOST/tcp:PORT）、多台 Egress 可同时注册、NOW_MORPH_UDP_PRELUDE、握手超时默认按共享密钥派生（3–30s）"))
+		fmt.Fprintln(out, loc.T("现有 URL / 密钥 / 证书无需迁移；要用 TLS 载体的 Egress，出口机也需"), "≥ v3.3.0")
+	}
+	if crossed("v3.4.0") {
+		fmt.Fprintln(out, loc.T("v3.4.0 新增：Morph 掩码算法 cipher=aes（AES-128-CTR，默认仍为 cipher=chacha）；默认配置下现有 URL / 密钥 / 证书无需改动、对端可独立升级"))
+		fmt.Fprintln(out, loc.T("v3.4.0 互通提醒：若启用 cipher=aes，两端（含分享链接与 nowhere fingerprint）必须均"), "≥", loc.T("v3.4.0 且使用相同 cipher，没有协商也没有回退"))
+		fmt.Fprintln(out, loc.T("v3.4.0 QUIC 流控变更：单流接收窗口调至 4 MiB，连接接收窗口 16/16/32 MiB（memory/balanced/throughput），发送窗口 8/16/32 MiB；高 RTT 链路下单流吞吐可能下降"))
+		fmt.Fprintln(out, loc.T("v3.4.0 修复 Linux GNU（x86_64-unknown-linux-gnu）在无 AVX 处理器上的 SIGILL 崩溃；仍运行 v3.3.0 GNU 构建的机器建议升级到 v3.4.0+"))
+	}
+	if crossed("v3.5.0") {
+		fmt.Fprintln(out, loc.T("v3.5.0 新增：Morph 档位 grade=core（Core Morph 核心乱形，默认仍为 grade=full；两档均支持 chacha 与 aes）；默认 full + chacha 与 v3.4.0 / v3.3.0 互通，现有 URL / 密钥 / 证书不变"))
+		fmt.Fprintln(out, loc.T("v3.5.0 互通提醒：若启用 grade=core，两端（Portal / Vector / Egress / 分享链接 / nowhere fingerprint）必须均"), "≥", loc.T("v3.5.0 且使用完全相同的 grade 与 cipher，没有协商也没有回退"))
+	}
 }
 
 func (n nowhereCLI) showConfig(ctx context.Context, args []string) error {

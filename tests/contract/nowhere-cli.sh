@@ -135,6 +135,11 @@ run config | grep -Fq 'sni=portal.example.test'
 run probe --local example.com:443 > "$tmp/tls-probe"
 grep -Fq '@[::1]/tcp6:19666?' "$tmp/tls-probe"
 grep -Fq 'sni=portal.example.test' "$tmp/tls-probe"
+run probe example.com:443 > "$tmp/tls-nat-probe"
+grep -Fq 'TRANSPORT_FAILED' "$tmp/tls-nat-probe"
+grep -Fq '@[::1]/tcp6:19666?' "$tmp/tls-nat-probe"
+grep -Fq 'sni=portal.example.test' "$tmp/tls-nat-probe"
+grep -Fq 'OK example.com:443' "$tmp/tls-nat-probe"
 active=$(readlink "$nw/certs/active")
 cat "$pems/fullchain.pem" "$pems/fullchain.pem" > "$tmp/new-chain.pem"
 touch "$TEST_FAIL"
@@ -156,11 +161,19 @@ run select-version --tag v3.5.2
 test -x /usr/local/bin/nowhere.previous
 run rollback | grep -Fx v3.5.2
 grep '^egress://' "$tmp/links" > "$tmp/egress"
-cat > /usr/local/bin/nowhere <<'TOOL'
+install_old_nowhere() {
+    cat > /usr/local/bin/nowhere <<'TOOL'
 #!/bin/sh
 printf 'nowhere 3.4.0\n'
 TOOL
-printf 'v3.4.0\n' > "$nw/version.txt"
+    printf 'v3.4.0\n' > "$nw/version.txt"
+}
+install_old_nowhere
+run select-version --tag v3.5.2 2> "$tmp/upgrade-notes" | grep -Fx v3.5.2
+grep -Fq 'both ends' "$tmp/upgrade-notes"
+grep -Fq 'no negotiation, no fallback' "$tmp/upgrade-notes"
+if grep -Fq 'QUIC flow-control change' "$tmp/upgrade-notes"; then exit 1; fi
+install_old_nowhere
 run install-egress --url-file "$tmp/egress" --prelude low7 --handshake-timeout 11s
 test "$(cat "$nw/role")" = egress
 test "$(cat "$nw/version.txt")" = v3.5.2

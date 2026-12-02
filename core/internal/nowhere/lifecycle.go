@@ -44,37 +44,40 @@ func ReleaseTags(ctx context.Context) ([]string, error) {
 	return tags, nil
 }
 
-func Update(ctx context.Context, ctl service.Controller, options InstallOptions) (string, error) {
+func Update(ctx context.Context, ctl service.Controller, options InstallOptions) (previous, version string, err error) {
 	lease, err := hostLock(ctx)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer lease.Close()
 	options.Role = Role()
 	if options.Role == "" {
-		return "", fmt.Errorf("Nowhere has no active role")
+		return "", "", fmt.Errorf("Nowhere has no active role")
+	}
+	if Installed() || options.Tag == "" {
+		previous, err = Version(ctx)
+		if err != nil {
+			return "", "", err
+		}
 	}
 	if options.Tag == "" {
 		latest, err := netdl.New().GitHubRelease(ctx, repository, "")
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
-		current, err := Version(ctx)
-		if err != nil {
-			return "", err
-		}
-		from, fromErr := netdl.ParseVersion(current)
+		from, fromErr := netdl.ParseVersion(previous)
 		to, toErr := netdl.ParseVersion(latest.Tag)
 		if fromErr != nil || toErr != nil || to.Major() != 3 || latest.Draft {
-			return "", fmt.Errorf("latest Nowhere version is incompatible with NW3")
+			return "", "", fmt.Errorf("latest Nowhere version is incompatible with NW3")
 		}
 		if from.Compare(to) >= 0 {
-			return current, nil
+			return previous, previous, nil
 		}
 		options.Tag = latest.Tag
 	}
 	options.Reconfigure = true
-	return InstallLocked(ctx, ctl, options)
+	version, err = InstallLocked(ctx, ctl, options)
+	return previous, version, err
 }
 
 func expectedListeners() ([]portal.Listener, error) {
