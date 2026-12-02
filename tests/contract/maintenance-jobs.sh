@@ -5,11 +5,15 @@ test -e /.dockerenv
 ADAM=${1:?pass the path to adam-core}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export ADAM_LANG=en ADAM_LEGACY_SCRIPT="$tmp/manager.sh" SVC_INIT_OVERRIDE=systemd
+export ADAM_LANG=en ADAM_LEGACY_SCRIPT=/nonexistent SVC_INIT_OVERRIDE=systemd
 unset ADAM_ROOT_PREFIX
 export TEST_CALLS="$tmp/actions" TEST_ACTIVE="$tmp/active"
 export TEST_PIN=ba614f4ed68baa2f1abc1dff21335bb71274b834e111548dc30d1aa5c2e7af4e
-mkdir -p "$tmp/bin" /etc/nowhere /etc/adam /run /etc/systemd/system
+mkdir -p "$tmp/bin" /etc/nowhere /etc/adam /run /etc/systemd/system /usr/local/bin
+printf 'nowhere:x:28772:\n' >> /etc/group
+printf 'nowhere:x:28772:28772:Nowhere:/nonexistent:/bin/false\n' >> /etc/passwd
+printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/nowhere
+chmod +x /usr/local/bin/nowhere
 export PATH="$tmp/bin:$PATH"
 : > "$TEST_CALLS"
 touch /etc/systemd/system/nowhere.service
@@ -18,6 +22,7 @@ cat > /etc/nowhere/nowhere.env <<'ENV'
 PORT_VALUE="7443"
 NET_VALUE="tcp"
 TLS_MODE_VALUE="1"
+SHARED_KEY_VALUE="00112233445566778899aabbccddeeff"
 ENV
 printf 'MAINT_WATCHDOG="1"\n' > /etc/adam/maintain.env
 printf 'NOTIFY_ENABLED="0"\n' > /etc/adam/notify.env
@@ -46,14 +51,7 @@ if [ -e "$TEST_ACTIVE" ]; then
     echo 'LISTEN 0 128 0.0.0.0:7443 0.0.0.0:*'
 fi
 TOOL
-cat > "$ADAM_LEGACY_SCRIPT" <<'TOOL'
-#!/bin/sh
-printf 'component %s\n' "$*" >> "$TEST_CALLS"
-case "$*" in
-    *'nowhere-repair') touch "$TEST_ACTIVE" ;;
-esac
-TOOL
-chmod +x "$tmp/bin/"* "$ADAM_LEGACY_SCRIPT"
+chmod +x "$tmp/bin/"*
 
 touch /run/nowhere-certbot-renewing
 "$ADAM" watchdog
@@ -71,16 +69,14 @@ rm "$TEST_ACTIVE"
 now=$(date +%s)
 printf '%s\n%s\n%s\n' "$now" "$now" "$now" > /run/adam-wd-heal.r1.nowhere
 : > "$TEST_CALLS"
-"$ADAM" watchdog
-grep -q '^component .*nowhere-repair$' "$TEST_CALLS"
-if grep -q 'restart -- nowhere' "$TEST_CALLS"; then
-    echo 'watchdog exceeded its three-restart window' >&2
-    exit 1
-fi
+"$ADAM" watchdog > "$tmp/recovery"
+grep -q 'attempting component repair' "$tmp/recovery"
+grep -q 'recovered after component repair' "$tmp/recovery"
+test "$(grep -c '^systemctl restart -- nowhere$' "$TEST_CALLS")" -eq 1
 rm "$TEST_ACTIVE"
 : > "$TEST_CALLS"
 "$ADAM" watchdog
-if grep -q '^component ' "$TEST_CALLS"; then
+if grep -q 'restart -- nowhere' "$TEST_CALLS"; then
     echo 'watchdog ignored its repair cooldown' >&2
     exit 1
 fi

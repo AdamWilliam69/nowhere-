@@ -78,6 +78,11 @@ func (m Manager) Repair(ctx context.Context, only string) error {
 		if reacquire != nil {
 			return errors.Join(result, reacquire)
 		}
+		if repair == nil && c.Name == "nowhere" && m.Control.Init != "none" {
+			if _, err := refreshNowherePin(ctx, m.Control.Init); err != nil {
+				m.log(ctx, err.Error())
+			}
+		}
 	}
 	if only != "" && !found {
 		return fmt.Errorf("%s is not installed", only)

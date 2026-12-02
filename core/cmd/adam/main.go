@@ -18,6 +18,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
+	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -258,6 +259,17 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
+	case "run-nowhere":
+		if len(rest) != 1 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
+			fmt.Fprintln(stderr, "invalid Nowhere service invocation")
+			return 1
+		}
+		if err := nowhere.Run(rest[0]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
+
 	case "run-tunnel":
 		if len(rest) != 1 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
 			fmt.Fprintln(stderr, "invalid Cloudflare Tunnel service invocation")
@@ -269,7 +281,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 
-	case "watchdog", "repair":
+	case "watchdog", "repair", "nowhere-repair":
 		return handleMaintenanceJob(action, stdout, stderr, loc)
 
 	case "export":

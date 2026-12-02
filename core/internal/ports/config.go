@@ -98,6 +98,7 @@ func collectNowhere(p Paths, add addReservation, listenerOnly bool) {
 	port := portNumber(kv["PORT_VALUE"])
 	tcp, udp := port, port
 	if kv["PORT_MODE_VALUE"] == "split" {
+		kv["NET_VALUE"] = "mix"
 		if kv["TCP_PORT_VALUE"] != "" {
 			tcp = portNumber(kv["TCP_PORT_VALUE"])
 		}

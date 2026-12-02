@@ -15,6 +15,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
+	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/realm"
@@ -198,16 +199,15 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 			if component.Name == "caddy" {
 				return proxy.RepairCaddy(ctx, service.Controller{Init: init, Runner: runner})
 			}
+			if component.Name == "nowhere" {
+				return nowhere.Repair(ctx, service.Controller{Init: init, Runner: runner}, binary)
+			}
 			script := legacyManagerPath()
 			if !legacyManagerExists(script) {
 				return fmt.Errorf("component repair requires the installed %s manager", component.Name)
 			}
 			args := []string{"--lang", loc.Lang, "--non-interactive"}
-			if component.Name == "nowhere" {
-				args = append(args, "nowhere-repair")
-			} else {
-				args = append(args, component.Name, "repair")
-			}
+			args = append(args, component.Name, "repair")
 			return runLegacy(ctx, runner, script, args)
 		},
 	}
@@ -230,6 +230,8 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		err = manager.Repair(ctx, "realm")
 	case "caddy-repair":
 		err = manager.Repair(ctx, "caddy")
+	case "nowhere-repair":
+		err = manager.Repair(ctx, "nowhere")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
