@@ -107,6 +107,7 @@ jobs:
             run_contract proxy-updates /release-proxy
             run_contract maintenance-daily /cert-fixture
             run_contract realm-repair
+            run_contract realm-update /release-proxy
             run_contract caddy-repair
             run_contract nowhere-repair
             run_contract xray-repair /cert-fixture

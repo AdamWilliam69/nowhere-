@@ -31,6 +31,7 @@ import (
 
 const caddyTag = "v2.99.88"
 const cloudflaredTag = "2026.88.1"
+const realmTag = "v2.99.7"
 
 type asset struct {
 	Name   string `json:"name"`
@@ -54,6 +55,9 @@ func main() {
 		default:
 			os.Exit(1)
 		}
+		return
+	case "realm":
+		fmt.Println("realm " + strings.TrimPrefix(realmTag, "v"))
 		return
 	case "cloudflared", "cloudflared-linux-amd64", "cloudflared-linux-arm64", "cloudflared-linux-arm":
 		fmt.Println("cloudflared version " + cloudflaredTag)
@@ -92,7 +96,15 @@ func serve(dir string) error {
 		assets := make([]asset, 0, len(files))
 		for name, data := range files {
 			download := "/" + prefix + "/releases/download/" + tag + "/" + name
-			assets = append(assets, asset{Name: name, URL: "https://github.com" + download, Size: len(data)})
+			entry := asset{Name: name, URL: "https://github.com" + download, Size: len(data)}
+			if prefix == "zhboner/realm" {
+				entry.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256(data))
+				if strings.HasSuffix(name, "-musl.tar.gz") {
+					// Leave the advertised checksum intact while corrupting this variant.
+					data = []byte("corrupt musl build")
+				}
+			}
+			assets = append(assets, entry)
 			targets["github.com"+download] = data
 		}
 		encoded, err := json.Marshal(map[string]any{"tag_name": tag, "body": notes, "assets": assets})
@@ -108,6 +120,21 @@ func serve(dir string) error {
 	}
 	tunnelNotes := fmt.Sprintf("| %s | %x |", tunnelName, sha256.Sum256(payload))
 	if err := register("cloudflare/cloudflared", cloudflaredTag, tunnelNotes, map[string][]byte{tunnelName: payload}); err != nil {
+		return err
+	}
+
+	realmArch := "x86_64"
+	if arch == "arm64" {
+		realmArch = "aarch64"
+	}
+	realm, err := bundle("realm", payload)
+	if err != nil {
+		return err
+	}
+	realmPrefix := "realm-" + realmArch + "-unknown-linux-"
+	if err := register("zhboner/realm", realmTag, "", map[string][]byte{
+		realmPrefix + "musl.tar.gz": realm, realmPrefix + "gnu.tar.gz": realm,
+	}); err != nil {
 		return err
 	}
 

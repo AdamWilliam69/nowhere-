@@ -189,6 +189,10 @@ func activate(ctx context.Context, control service.Controller, rules []rule) err
 	if err := control.Control(ctx, "restart", unit); err != nil {
 		return err
 	}
+	return waitForListeners(ctx, control, rules)
+}
+
+func waitForListeners(ctx context.Context, control service.Controller, rules []rule) error {
 	wait, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	return service.WaitHealthy(wait, func() error {

@@ -10,6 +10,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/proxy"
+	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
@@ -37,6 +38,7 @@ func (m Manager) Daily(ctx context.Context) error {
 		name, flag string
 		run        func(context.Context, service.Controller) (string, error)
 	}{
+		{"Realm", "MAINT_REALM_AUTO", realm.AutoUpdate},
 		{"Caddy", "MAINT_CADDY_AUTO", proxy.AutoUpdateCaddy},
 		{"Cloudflare Tunnel", "MAINT_CF_TUNNEL_AUTO", proxy.AutoUpdateTunnel},
 	} {
@@ -97,7 +99,7 @@ func (m Manager) Daily(ctx context.Context) error {
 
 func legacyDaily(settings map[string]string) bool {
 	for _, flag := range []string{
-		"MAINT_SCRIPT_AUTO", "MAINT_NOWHERE_AUTO", "MAINT_REALM_AUTO",
+		"MAINT_SCRIPT_AUTO", "MAINT_NOWHERE_AUTO",
 	} {
 		if settings[flag] == "1" {
 			return true
