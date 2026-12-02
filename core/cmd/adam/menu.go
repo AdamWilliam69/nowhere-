@@ -24,13 +24,17 @@ func (o cliOpts) prompter(stderr io.Writer) *prompt.Prompter {
 	return prompt.New(os.Stdin, stderr)
 }
 
-func (o cliOpts) confirmUninstall(ui *prompt.Prompter, label string) (bool, error) {
+func (o cliOpts) confirmUninstall(ui *prompt.Prompter, loc i18n.Localizer, out io.Writer, label string) (bool, error) {
 	if o.AssumeYes || o.NonInteractive || !ui.IsTerminal() {
 		return false, fmt.Errorf("uninstall requires interactive confirmation")
 	}
 	answer, err := ui.Line(label)
 	answer = strings.ToLower(strings.TrimSpace(answer))
-	return answer == "y" || answer == "yes", err
+	ok := answer == "y" || answer == "yes"
+	if !ok && err == nil {
+		fmt.Fprintln(out, loc.T("已取消"))
+	}
+	return ok, err
 }
 
 type menuEntry struct {
