@@ -58,6 +58,22 @@ fi
 test "$(cat "$tmp/rollback/etc/adam/lang")" = zh
 test -d "$tmp/rollback/etc/nowhere/nowhere.env"
 
+mkdir -p "$tmp/unsafe/etc/fail2ban/jail.d" "$tmp/unsafe/etc/nowhere/certs"
+printf '[sshd]\naction = custom-action\n' > "$tmp/unsafe/etc/fail2ban/jail.d/adam-sshd.local"
+tar -C "$tmp/unsafe" -czf "$tmp/unsafe-jail.tgz" etc/fail2ban/jail.d/adam-sshd.local
+if "$ADAM" restore "$tmp/unsafe-jail.tgz" --root "$tmp/rejected-jail" > "$tmp/out" 2>&1; then
+    echo 'restore accepted an arbitrary Fail2ban action directive' >&2
+    exit 1
+fi
+test ! -e "$tmp/rejected-jail"
+ln -s ../../../tmp "$tmp/unsafe/etc/nowhere/certs/active"
+tar -C "$tmp/unsafe" -czf "$tmp/unsafe-link.tgz" etc/nowhere/certs/active
+if "$ADAM" restore "$tmp/unsafe-link.tgz" --root "$tmp/rejected-link" > "$tmp/out" 2>&1; then
+    echo 'restore accepted a certificate link outside its managed directory' >&2
+    exit 1
+fi
+test ! -e "$tmp/rejected-link"
+
 export ADAM_BACKUP_PASSPHRASE='backup-test-password'
 "$ADAM" --non-interactive backup --encrypt
 set -- "$ADAM_BACKUP_DIR"/*.tgz.enc
