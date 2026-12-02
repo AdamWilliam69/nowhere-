@@ -12,6 +12,10 @@ cleanup() {
 }
 trap cleanup EXIT
 export ADAM_LANG=en SVC_INIT_OVERRIDE=systemd ADAM_LEGACY_SCRIPT=/nonexistent
+if test -f /etc/alpine-release; then
+    export SVC_INIT_OVERRIDE=openrc
+    mkdir -p /etc/crontabs
+fi
 export TEST_CALLS="$tmp/calls" TEST_STATUS="$tmp" TEST_PEMS="$pems"
 unset ADAM_ROOT_PREFIX GITHUB_TOKEN GH_TOKEN HTTP_PROXY NO_PROXY no_proxy
 mkdir -p "$tmp/bin" /etc/adam
@@ -43,6 +47,37 @@ case "$1" in
         touch "$TEST_STATUS/$unit.active" ;;
     enable) touch "$TEST_STATUS/$unit.enabled" ;;
     disable) rm -f "$TEST_STATUS/$unit.enabled" "$TEST_STATUS/$unit.active" ;;
+esac
+TOOL
+cat > "$tmp/bin/rc-service" <<'TOOL'
+#!/bin/sh
+printf 'rc-service %s\n' "$*" >> "$TEST_CALLS"
+unit=$1
+case "$2" in
+    status) test -f "$TEST_STATUS/$unit.active" ;;
+    restart)
+        if test "$unit" = nowhere && test -f "$TEST_STATUS/fail"; then
+            rm -f "$TEST_STATUS/fail" "$TEST_STATUS/$unit.active"
+            exit 1
+        fi
+        touch "$TEST_STATUS/$unit.active" ;;
+    start) touch "$TEST_STATUS/$unit.active" ;;
+    stop) rm -f "$TEST_STATUS/$unit.active" ;;
+esac
+TOOL
+cat > "$tmp/bin/rc-update" <<'TOOL'
+#!/bin/sh
+printf 'rc-update %s\n' "$*" >> "$TEST_CALLS"
+case "$1" in
+    add) touch "$TEST_STATUS/$2.enabled" ;;
+    del) rm -f "$TEST_STATUS/$2.enabled" ;;
+    show)
+        for file in "$TEST_STATUS"/*.enabled; do
+            if test -f "$file"; then
+                name=${file##*/}
+                printf ' %s | default\n' "${name%.enabled}"
+            fi
+        done ;;
 esac
 TOOL
 cat > "$tmp/bin/ss" <<'TOOL'
@@ -101,7 +136,13 @@ test -f "$tmp/nowhere.active"
 test -f "$tmp/snell.active"
 test -f "$tmp/nowhere.enabled"
 test -f "$tmp/snell.enabled"
-test -f /etc/systemd/system/adam-maintain.timer
+if test "$SVC_INIT_OVERRIDE" = openrc; then
+    test -x /etc/init.d/nowhere
+    test -x /etc/init.d/snell
+    grep -Fq 'maintain' /etc/crontabs/root
+else
+    test -f /etc/systemd/system/adam-maintain.timer
+fi
 test "$(cat /etc/adam/lang)" = en
 grep -Fqx 'MAINT_NOWHERE_AUTO="1"' /etc/adam/maintain.env
 grep -Fqx 'MAINT_WATCHDOG="0"' /etc/adam/maintain.env
