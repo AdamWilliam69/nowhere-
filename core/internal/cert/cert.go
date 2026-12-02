@@ -13,8 +13,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -143,93 +141,6 @@ func CoversDomain(certPath, domain string) bool {
 		return false
 	}
 	return c.VerifyHostname(strings.ToLower(strings.TrimSpace(domain))) == nil
-}
-
-// InstallDeployHook writes a lineage-scoped renewal hook with rollback for legacy file pairs.
-func InstallDeployHook(hookDir, serviceID, domain, srcCrt, srcKey, dstCrt, dstKey, unit, groupName string) (string, error) {
-	if !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(serviceID) {
-		return "", fmt.Errorf("invalid service id %q", serviceID)
-	}
-	if err := os.MkdirAll(hookDir, 0o755); err != nil {
-		return "", err
-	}
-	if groupName == "" {
-		groupName = "root"
-	}
-	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
-	body := fmt.Sprintf(`#!/usr/bin/env bash
-set -euo pipefail
-TARGET_DOM=%s
-SRC_CRT=%s
-SRC_KEY=%s
-DST_CRT=%s
-DST_KEY=%s
-UNIT=%s
-GRP=%s
-
-if [ -n "${RENEWED_LINEAGE:-}" ] && [ "${RENEWED_LINEAGE%%/}" != "/etc/letsencrypt/live/${TARGET_DOM}" ]; then
-    exit 0
-fi
-[ -f "$SRC_CRT" ] && [ -f "$SRC_KEY" ] || exit 1
-_p1="$(openssl x509 -in "$SRC_CRT" -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform PEM 2>/dev/null || true)"
-_p2="$(openssl pkey -in "$SRC_KEY" -pubout -outform PEM 2>/dev/null || true)"
-if [ -z "$_p1" ] || [ "$_p1" != "$_p2" ]; then
-    echo "adam-core cert-hook (${UNIT}): cert/key mismatch, aborting" >&2
-    exit 1
-fi
-_dir="$(dirname "$DST_CRT")"
-if [ "$GRP" != "root" ] && ! getent group "$GRP" >/dev/null 2>&1; then _grp="root"; else _grp="$GRP"; fi
-install -d -m 750 "$_dir"
-_pair="$(mktemp -d "${_dir}/.pair.XXXXXX")"
-trap 'rm -rf -- "$_pair"' EXIT
-_tc="$_pair/fullchain.pem"
-_tk="$_pair/privkey.pem"
-cp -- "$SRC_CRT" "$_tc"
-cp -- "$SRC_KEY" "$_tk"
-chown "root:${_grp}" "$_tc" "$_tk"
-chmod 640 "$_tc" "$_tk"
-if [ -e "$DST_CRT" ] || [ -L "$DST_CRT" ]; then cp -a -- "$DST_CRT" "$_pair/previous"; fi
-mv -fT -- "$_tc" "$DST_CRT"
-if ! mv -fT -- "$_tk" "$DST_KEY"; then
-    if [ -e "$_pair/previous" ] || [ -L "$_pair/previous" ]; then
-        mv -fT -- "$_pair/previous" "$DST_CRT" || { trap - EXIT; exit 1; }
-    else
-        rm -f -- "$DST_CRT"
-    fi
-    exit 1
-fi
-if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
-    systemctl restart "$UNIT" 2>/dev/null || true
-elif command -v rc-service >/dev/null 2>&1; then
-    rc-service "$UNIT" restart 2>/dev/null || true
-fi
-`, quote(domain), quote(srcCrt), quote(srcKey), quote(dstCrt), quote(dstKey), quote(unit), quote(groupName))
-
-	target := filepath.Join(hookDir, "adam-sync-"+serviceID+".sh")
-	tmp, err := os.CreateTemp(hookDir, ".adam-sync-*")
-	if err != nil {
-		return "", err
-	}
-	tmpName := tmp.Name()
-	if err := tmp.Chmod(0o700); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return "", err
-	}
-	if _, err := tmp.WriteString(body); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return "", err
-	}
-	if err := os.Rename(tmpName, target); err != nil {
-		_ = os.Remove(tmpName)
-		return "", err
-	}
-	return target, nil
 }
 
 // InspectStatus checks source cert, runtime copy, drift, and tls=1 pin status (H4 + H7).

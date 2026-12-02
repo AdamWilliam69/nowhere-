@@ -8,6 +8,7 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
+	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
 	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/proxy"
@@ -84,6 +85,9 @@ func (m Manager) Daily(ctx context.Context) error {
 	}
 	if err := xray.Daily(ctx, m.Control); err != nil {
 		m.log(ctx, "[daily] Xray reconciliation: "+err.Error())
+	}
+	if err := acme.RenewPortalIfDue(ctx, m.Control); err != nil {
+		m.log(ctx, "[daily] Nowhere certificate renewal: "+err.Error())
 	}
 	if err := cert.SyncNowhere(ctx, "/etc/nowhere", m.Control); err != nil {
 		m.log(ctx, "[daily] Nowhere certificate sync: "+err.Error())

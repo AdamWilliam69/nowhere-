@@ -122,6 +122,12 @@ run config | grep -Fq 'sni=portal.example.test'
 run probe --local example.com:443 > "$tmp/tls-probe"
 grep -Fq '@[::1]/tcp6:19666?' "$tmp/tls-probe"
 grep -Fq 'sni=portal.example.test' "$tmp/tls-probe"
+active=$(readlink "$nw/certs/active")
+cat "$pems/fullchain.pem" "$pems/fullchain.pem" > "$tmp/new-chain.pem"
+touch "$TEST_FAIL"
+if run reconfig --cert-method manual --cert "$tmp/new-chain.pem" --cert-key "$pems/privkey.pem"; then exit 1; fi
+test "$(readlink "$nw/certs/active")" = "$active"
+test -e "$TEST_ACTIVE"
 run select-version --tag v3.5.2
 test -x /usr/local/bin/nowhere.previous
 run rollback | grep -Fx v3.5.2

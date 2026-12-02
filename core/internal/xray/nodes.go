@@ -102,7 +102,7 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 			if err != nil {
 				return err
 			}
-			n.settings["N_CERT_SRC"], n.settings["N_KEY_SRC"] = cert.Chain, cert.Key
+			n.settings["N_CERT_SRC"], n.settings["N_KEY_SRC"], n.settings["N_CERT_METHOD"] = cert.Chain, cert.Key, options.Issuer
 		}
 		document, err := newNodeFragment(ctx, &n, options)
 		if err != nil {

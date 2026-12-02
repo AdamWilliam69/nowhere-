@@ -90,4 +90,12 @@ grep -Fxq '/etc/letsencrypt/live/portal.example.test/fullchain.pem' "$tmp/issued
 grep -Fxq 'certbot certonly --non-interactive --agree-tos --email admin@example.test --cert-name portal.example.test -d portal.example.test --standalone --preferred-challenges http' "$TEST_CALLS"
 test ! -e "$TEST_STOP"
 test ! -e /run/nowhere-certbot-renewing
+# The daily job refreshes a due managed source through the same external client.
+: > "$TEST_CALLS"
+sed 's/letsencrypt-http/letsencrypt-dns/' /etc/nowhere/nowhere.env > "$tmp/dns.env"
+mv "$tmp/dns.env" /etc/nowhere/nowhere.env
+rm /etc/nowhere/certs/portal.example.test/fullchain.pem
+"$ADAM" maintain
+grep -Fq ' --renew -d portal.example.test --ecc' "$TEST_CALLS"
+test -f /etc/nowhere/certs/portal.example.test/fullchain.pem
 printf 'PASS ACME issuance, renewal lease and acme.sh exit 2 contract\n'

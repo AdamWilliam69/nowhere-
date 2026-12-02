@@ -72,8 +72,22 @@ func SyncCertCopy(srcCrt, srcKey, dstCrt, dstKey, groupName string) (bool, error
 	}
 	generationOK := true
 	if isGeneration {
-		active, err := os.Readlink(filepath.Join(dest, "active"))
-		generationOK = err == nil && validGeneration.MatchString(active)
+		path := filepath.Join(dest, "active")
+		if info, err := os.Lstat(path); err == nil && info.IsDir() {
+			// Earlier installations used a real active directory.
+			isGeneration = false
+			if gid >= 0 {
+				if err := os.Chown(path, 0, gid); err != nil {
+					return false, err
+				}
+			}
+			if err := os.Chmod(path, 0o750); err != nil {
+				return false, err
+			}
+		} else {
+			active, err := os.Readlink(path)
+			generationOK = err == nil && validGeneration.MatchString(active)
+		}
 	}
 	if generationOK && samePair(dstCrt, dstKey, certPEM, keyPEM, gid) {
 		return false, nil
@@ -147,6 +161,46 @@ func writePairFile(path string, data []byte, gid int) error {
 	return file.Sync()
 }
 
+// SaveActiveGeneration records the active link before a service transaction.
+func SaveActiveGeneration(dir string) (restore func() error, legacy bool, err error) {
+	active := filepath.Join(dir, "active")
+	info, err := os.Lstat(active)
+	if os.IsNotExist(err) {
+		return func() error {
+			if current, err := os.Readlink(active); err == nil && validGeneration.MatchString(current) {
+				return os.Remove(active)
+			} else if os.IsNotExist(err) {
+				return nil
+			}
+			return fmt.Errorf("invalid live certificate generation")
+		}, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if info.IsDir() {
+		return nil, true, nil
+	}
+	target, err := os.Readlink(active)
+	if err != nil || !validGeneration.MatchString(target) {
+		return nil, false, fmt.Errorf("invalid active certificate generation")
+	}
+	return func() error { return publishGenerationLink(dir, target) }, false, nil
+}
+
+func publishGenerationLink(dir, name string) error {
+	links, err := os.MkdirTemp(dir, ".link.")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(links)
+	pending := filepath.Join(links, "active")
+	if err := os.Symlink(name, pending); err != nil {
+		return err
+	}
+	return os.Rename(pending, filepath.Join(dir, "active"))
+}
+
 func publishGeneration(dir string, crt, key []byte, gid int) error {
 	active := filepath.Join(dir, "active")
 	previous, _ := os.Readlink(active)
@@ -174,17 +228,8 @@ func publishGeneration(dir string, crt, key []byte, gid int) error {
 	if err := os.Chmod(generation, 0o750); err != nil {
 		return err
 	}
-	links, err := os.MkdirTemp(dir, ".link.")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(links)
-	pending := filepath.Join(links, "active")
 	name := filepath.Base(generation)
-	if err := os.Symlink(name, pending); err != nil {
-		return err
-	}
-	if err := os.Rename(pending, active); err != nil {
+	if err := publishGenerationLink(dir, name); err != nil {
 		return err
 	}
 	published = true

@@ -92,14 +92,7 @@ func TestCertKeyMatchSyncAndDrift(t *testing.T) {
 	}
 
 	// Deploy hook generation
-	hook, err := InstallDeployHook(filepath.Join(dir, "hooks"), "nowhere", "vpn.example.com", c1, k1, rtC, rtK, "nowhere", "root")
-	if err != nil {
-		t.Fatalf("InstallDeployHook: %v", err)
-	}
-	fi, err := os.Stat(hook)
-	if err != nil || fi.Mode().Perm() != 0o700 {
-		t.Fatalf("unexpected hook mode: %v (%v)", fi.Mode(), err)
-	}
+
 }
 
 func TestSyncCertCopyPublishesOneGeneration(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -29,20 +30,48 @@ func Renew(ctx context.Context, control service.Controller) error {
 	if role, err := os.ReadFile(nowDir + "/role"); err == nil && strings.TrimSpace(string(role)) != "portal" {
 		return fmt.Errorf("certificate renewal requires a Nowhere Portal")
 	}
-	switch values["CERT_METHOD_VALUE"] {
+	return RenewDomain(ctx, control, values["CERT_METHOD_VALUE"], domain, values["CRT_VALUE"], values["KEY_PEM_VALUE"])
+}
+
+// RenewDomain renews a managed certificate using its configured issuer.
+func RenewDomain(ctx context.Context, control service.Controller, method, domain, chain, key string) error {
+	if !config.IsValidDomain(domain) {
+		return fmt.Errorf("invalid ACME renewal domain")
+	}
+	switch method {
 	case "letsencrypt-http", "cloudflare-dns":
 		action := func() error {
 			return control.Runner.Run(ctx, "certbot", "renew", "--cert-name", domain, "--non-interactive")
 		}
-		if values["CERT_METHOD_VALUE"] == "letsencrypt-http" {
+		if method == "letsencrypt-http" {
 			return withHTTPPort(ctx, control, action)
 		}
 		return action()
 	case "letsencrypt-dns", "acmesh-dns":
-		return renewDNS(ctx, control.Runner, domain, values["CRT_VALUE"], values["KEY_PEM_VALUE"])
+		return renewDNS(ctx, control.Runner, domain, chain, key)
 	default:
 		return fmt.Errorf("the configured certificate has no managed renewal method")
 	}
+}
+
+// Due reports when a managed source is missing, invalid or approaching expiry.
+func Due(chain string, now time.Time) bool {
+	leaf, err := cert.ParseLeafCert(chain)
+	return err != nil || leaf.NotBefore.After(now) || leaf.NotAfter.Sub(now) < 30*24*time.Hour
+}
+
+func RenewPortalIfDue(ctx context.Context, ctl service.Controller) error {
+	report, values, found := cert.NowhereStatus(nowDir, time.Now())
+	if !found || report.TLSMode != "2" {
+		return nil
+	}
+	switch values["CERT_METHOD_VALUE"] {
+	case "letsencrypt-http", "cloudflare-dns", "letsencrypt-dns", "acmesh-dns":
+		if Due(values["CRT_VALUE"], time.Now()) {
+			return Renew(ctx, ctl)
+		}
+	}
+	return nil
 }
 
 func renewDNS(ctx context.Context, runner execx.Runner, domain, crt, key string) error {

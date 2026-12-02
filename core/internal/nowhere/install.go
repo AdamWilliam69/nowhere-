@@ -202,8 +202,16 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		return "", fmt.Errorf("Nowhere configuration path must be a directory")
 	}
 	paths := []string{file, runtimeFile, dir + "/role", unitPath(ctl.Init), probe.PinPath}
+	var restoreCertificate func() error
 	if options.Role == "portal" && values["TLS_MODE_VALUE"] == "2" {
-		paths = append(paths, activeCrt, activeKey)
+		restore, legacy, err := cert.SaveActiveGeneration(filepath.Dir(filepath.Dir(activeCrt)))
+		if err != nil {
+			return "", err
+		}
+		restoreCertificate = restore
+		if legacy {
+			paths = append(paths, activeCrt, activeKey)
+		}
 	}
 	if candidate != "" {
 		paths = append(paths, binary, binary+".previous", versionPath, previousVersionPath)
@@ -222,6 +230,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		result = errors.Join(result, saved.restore())
+		if restoreCertificate != nil {
+			result = errors.Join(result, restoreCertificate())
+		}
 		if started {
 			result = errors.Join(result, recoverService(restore, ctl, active, enabled))
 		}

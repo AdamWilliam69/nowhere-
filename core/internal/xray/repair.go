@@ -13,6 +13,7 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/netdl"
+	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
@@ -86,7 +87,25 @@ func Daily(ctx context.Context, ctl service.Controller) error {
 	if !installed() {
 		return nil
 	}
-	return reconcile(ctx, ctl, 30, false, true)
+	nodes, err := loadNodes()
+	if err != nil {
+		return err
+	}
+	var renewalErrors error
+	seen := make(map[string]bool)
+	for _, n := range nodes {
+		settings := n.settings
+		domain, method := settings["N_DOMAIN"], settings["N_CERT_METHOD"]
+		chain, key := settings["N_CERT_SRC"], settings["N_KEY_SRC"]
+		if method == "" || !config.IsValidDomain(domain) || seen[chain] || !acme.Due(chain, time.Now()) {
+			continue
+		}
+		seen[chain] = true
+		if err := acme.RenewDomain(ctx, ctl, method, domain, chain, key); err != nil {
+			renewalErrors = errors.Join(renewalErrors, fmt.Errorf("renew Xray certificate for %s: %w", domain, err))
+		}
+	}
+	return errors.Join(renewalErrors, reconcile(ctx, ctl, 30, false, true))
 }
 
 // SyncCertificates refreshes Xray certificates without changing node routing.
