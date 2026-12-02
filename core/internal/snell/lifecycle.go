@@ -19,14 +19,18 @@ import (
 const baseline = "v6.0.0"
 
 func Install(ctx context.Context, control service.Controller, tag string, next Config, state map[string]string) (string, error) {
-	if err := validateSettings(state); err != nil {
-		return "", err
-	}
 	lease, err := acquireLock(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer lease.Close()
+	return installLocked(ctx, control, tag, next, state)
+}
+
+func installLocked(ctx context.Context, control service.Controller, tag string, next Config, state map[string]string) (string, error) {
+	if err := validateSettings(state); err != nil {
+		return "", err
+	}
 	priorConfig, err := readRegular(mainConfig)
 	if err != nil {
 		return "", err
@@ -346,4 +350,32 @@ func removeUnits(ctx context.Context, control service.Controller, units []string
 		result = errors.Join(result, control.Runner.Run(wait, "systemctl", "daemon-reload"))
 	}
 	return result
+}
+
+// ApplyLocked reconciles the primary listener while the caller holds the host maintenance lock.
+func ApplyLocked(ctx context.Context, control service.Controller, next Config) error {
+	info, err := os.Lstat(Binary)
+	if os.IsNotExist(err) {
+		_, err = installLocked(ctx, control, "", next, nil)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return fmt.Errorf("Snell executable must be a regular file")
+	}
+	if _, err := os.Lstat(mainConfig); os.IsNotExist(err) {
+		raw, err := encodeConfig(mainConfig, next)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(extraDir, 0o750); err != nil {
+			return err
+		}
+		return applyConfig(ctx, control, []fileEdit{{mainConfig, raw}}, 0)
+	} else if err != nil {
+		return err
+	}
+	return configureLocked(ctx, control, "edit", next)
 }

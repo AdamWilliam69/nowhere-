@@ -238,7 +238,8 @@ func serve(dir string) error {
 	}
 	targets["dl.nssurge.com/snell/snell-server-"+snellTag+"-linux-"+snellArch+".zip"] = snell
 	targets["kb.nssurge.com/surge-knowledge-base/release-notes/snell.md"] = []byte(
-		"https://dl.nssurge.com/snell/snell-server-v7.0.0-linux-" + snellArch + ".zip")
+		"https://dl.nssurge.com/snell/snell-server-v7.0.0-linux-" + snellArch + ".zip\n" +
+			"https://dl.nssurge.com/snell/snell-server-" + snellTag + "-linux-" + snellArch + ".zip")
 
 	nowhere, err := bundle("nowhere", payload)
 	if err != nil {

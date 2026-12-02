@@ -303,12 +303,6 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return handleFail2ban(rest, argv, stdout, stderr, opts, loc)
 
 	case "apply":
-		if os.Getenv("ADAM_ROOT_PREFIX") == "" &&
-			!slices.Contains(rest, "--dry-run") &&
-			!slices.Contains(rest, "--help") &&
-			!slices.Contains(rest, "-h") {
-			return delegateOrMissing("apply", argv, stdout, stderr, loc)
-		}
 		return handleApply(rest, stdout, stderr, loc)
 
 	case "restore":
@@ -470,6 +464,10 @@ func handleApply(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 	var kv map[string]string
 	var err error
 	if useEnv {
+		if profile != "" {
+			fmt.Fprintln(stderr, "choose a profile file or --env")
+			return 1
+		}
 		kv, err = apply.ParseProfileEnv()
 	} else {
 		if profile == "" {
@@ -502,7 +500,9 @@ func handleApply(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 			InitOverride:      os.Getenv("SVC_INIT_OVERRIDE"),
 		}
 	}
-	actions, err := apply.Execute(kv, paths, dryRun)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	actions, err := apply.Execute(ctx, execx.Runner{Out: stdout, Err: stderr}, kv, paths, dryRun)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -513,8 +513,10 @@ func handleApply(args []string, stdout, stderr io.Writer, loc i18n.Localizer) in
 	}
 	if dryRun {
 		fmt.Fprintln(stdout, loc.T("预演校验通过（未做任何修改）"))
-	} else {
+	} else if paths.RootPrefix != "" {
 		fmt.Fprintln(stdout, "Sandbox configuration staged. Service activation and firewall changes require live apply.")
+	} else {
+		fmt.Fprintln(stdout, loc.T("声明式配置全部应用完成"))
 	}
 	return 0
 }
