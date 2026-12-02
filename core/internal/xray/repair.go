@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
-	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -99,9 +98,7 @@ func SyncCertificates(ctx context.Context, ctl service.Controller) error {
 }
 
 func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, repair, syncReality bool) (result error) {
-	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-	lease, err := lock.Acquire(wait, "/run/adam-xray-config.lock")
-	cancel()
+	lease, err := acquire(ctx)
 	if err != nil {
 		return err
 	}
@@ -201,22 +198,12 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 		return nil
 	}
 	if repair {
-		unitDir, unitName, mode := "/etc/systemd/system", unit+".service", os.FileMode(0o644)
-		if ctl.Init == "openrc" {
-			unitDir, unitName, mode = "/etc/init.d", unit, 0o755
-		}
-		previous, err := stageFile(filepath.Join(unitDir, unitName), mode, 0, nil)
+		previous, err := unitFile(ctl)
 		if err != nil {
 			return err
 		}
 		applied = append(applied, previous)
-		_, err = service.InstallUnit(ctl.Init, unitDir, service.UnitSpec{
-			Name: unit, Description: "Xray Service (managed by adam)",
-			ExecStart: binary + " run -confdir " + fragmentDir,
-			User:      unit, Group: unit, NetBindCap: true,
-			Environment: []string{"XRAY_LOCATION_ASSET=" + binaryDir},
-		})
-		if err != nil {
+		if err := installUnit(ctl); err != nil {
 			return err
 		}
 		if err := reloadInit(ctx, ctl); err != nil {

@@ -188,14 +188,22 @@ func readAssignments(path string) ([]byte, error) {
 
 // WriteSafeEnvAtomic writes key/value pairs sorted deterministically with strict permissions.
 func WriteSafeEnvAtomic(path string, kv map[string]string, dirMode, fileMode os.FileMode) error {
+	data, err := RenderSafeEnv(kv)
+	if err != nil {
+		return err
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return err
 	}
+	return WriteAtomic(path, data, fileMode)
+}
+
+func RenderSafeEnv(kv map[string]string) ([]byte, error) {
 	keys := make([]string, 0, len(kv))
 	for k := range kv {
 		if !EnvKeyRe.MatchString(k) {
-			return fmt.Errorf("invalid env key %q", k)
+			return nil, fmt.Errorf("invalid env key %q", k)
 		}
 		keys = append(keys, k)
 	}
@@ -205,7 +213,7 @@ func WriteSafeEnvAtomic(path string, kv map[string]string, dirMode, fileMode os.
 	for _, k := range keys {
 		fmt.Fprintf(&buf, "%s=\"%s\"\n", k, EscapeDQ(kv[k]))
 	}
-	return WriteAtomic(path, buf.Bytes(), fileMode)
+	return buf.Bytes(), nil
 }
 
 // WriteAtomic publishes data with the requested permissions via a same-directory rename.

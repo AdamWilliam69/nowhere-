@@ -67,6 +67,16 @@ func main() {
 		switch os.Args[1] {
 		case "version":
 			fmt.Println("Xray " + strings.TrimPrefix(xrayTag, "v"))
+		case "mldsa65":
+			fmt.Println("Seed: " + strings.Repeat("x", 40))
+			fmt.Println("Verify: " + strings.Repeat("y", 40))
+		case "vlessenc":
+			fmt.Println("Authentication: ML-KEM-768")
+			fmt.Println(`"decryption": "mlkem768x25519plus.native.600s.secret"`)
+			fmt.Println(`"encryption": "mlkem768x25519plus.native.0rtt.public"`)
+			fmt.Println("Authentication: X25519")
+			fmt.Println(`"decryption": "mlkem768x25519plus.native.600s.xsecret"`)
+			fmt.Println(`"encryption": "mlkem768x25519plus.native.0rtt.xpublic"`)
 		case "run":
 			dir := os.Getenv("XRAY_LOCATION_ASSET")
 			data, err := os.ReadFile(filepath.Join(dir, "geoip.dat"))
@@ -195,6 +205,10 @@ func serve(dir string) error {
 		return err
 	}
 	targets[xrayPath] = all
+	targets[xrayPath+"/tags/"+xrayTag], err = json.Marshal(release)
+	if err != nil {
+		return err
+	}
 	delete(targets, xrayPath+"/latest")
 
 	snellArch := map[string]string{"amd64": "amd64", "arm64": "aarch64", "386": "i386", "arm": "armv7l"}[arch]

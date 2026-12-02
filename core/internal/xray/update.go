@@ -15,7 +15,6 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
-	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
@@ -26,38 +25,90 @@ var sha256Line = regexp.MustCompile(`^sha(?:2-)?256(?:[	 :=(]|$)`)
 
 var calver = regexp.MustCompile(`^v?[0-9]+(?:\.[0-9]+){1,3}$`)
 
+type InstallOptions struct {
+	Tag, Channel, Host string
+	Auto               *bool
+	Reinstall          bool
+}
+
 func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
-	if !installed() {
-		return "", nil
-	}
-	state, err := config.ParseSafeEnvFile(StatePath, nil)
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if state["XRAY_AUTO_UPDATE"] != "1" || state["XRAY_CHANNEL"] == "pin" {
-		return "", nil
-	}
-	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-	lease, err := lock.Acquire(wait, "/run/adam-xray-config.lock")
-	cancel()
+	return install(ctx, ctl, InstallOptions{}, true)
+}
+
+func Install(ctx context.Context, ctl service.Controller, options InstallOptions) (string, error) {
+	return install(ctx, ctl, options, false)
+}
+
+func install(ctx context.Context, ctl service.Controller, options InstallOptions, automatic bool) (version string, result error) {
+	lease, err := acquire(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer lease.Close()
-	current, err := binaryVersion(ctx, binary)
+	existing := installed()
+	if automatic && !existing {
+		return "", nil
+	}
+	values, err := state()
 	if err != nil {
 		return "", err
 	}
+	if automatic && (values["XRAY_AUTO_UPDATE"] != "1" || values["XRAY_CHANNEL"] == "pin") {
+		return "", nil
+	}
+	channel, tag := options.Channel, options.Tag
+	if channel == "" {
+		channel = values["XRAY_CHANNEL"]
+		if channel == "" {
+			channel = "stable"
+		}
+	}
+	if tag != "" {
+		channel = "pin"
+	}
+	if channel == "pin" && tag == "" {
+		tag = values["XRAY_PIN_VERSION"]
+	}
+	if channel != "stable" && channel != "prerelease" && !(channel == "pin" && calver.MatchString(tag)) {
+		return "", fmt.Errorf("choose stable, prerelease or an official Xray release tag")
+	}
+	host := options.Host
+	if host == "" {
+		host = values["XRAY_PUBLIC_HOST"]
+	}
+	if host == "" && !automatic {
+		host = netdl.PublicHost(ctx)
+	}
+	if !automatic && !config.IsSafeHost(host) {
+		return "", fmt.Errorf("a valid Xray public host is required")
+	}
 	client := netdl.New()
-	release, err := newestRelease(ctx, client, state["XRAY_CHANNEL"] == "stable")
+	var release netdl.Release
+	if channel == "pin" {
+		release, err = client.GitHubRelease(ctx, repository, "v"+strings.TrimPrefix(tag, "v"))
+		if err == nil && (release.Draft || strings.TrimPrefix(release.Tag, "v") != strings.TrimPrefix(tag, "v")) {
+			err = fmt.Errorf("Xray pinned release did not match %s", tag)
+		}
+	} else {
+		release, err = newestRelease(ctx, client, channel == "stable")
+	}
 	if err != nil {
 		return "", err
 	}
 	next, err := netdl.ParseVersion(release.Tag)
-	if err != nil || current.Compare(next) >= 0 {
+	if err != nil {
+		return "", err
+	}
+	if existing && (automatic || !options.Reinstall && options.Tag == "" && options.Channel == "" && options.Host == "" && options.Auto == nil) {
+		current, err := binaryVersion(ctx, binary)
+		if err != nil {
+			return "", err
+		}
+		if current.Compare(next) >= 0 {
+			return "", nil
+		}
+	}
+	if err := configureDir(binaryDir, 0o755, 0); err != nil {
 		return "", err
 	}
 	work, err := os.MkdirTemp("", "adam-xray-update-")
@@ -83,48 +134,106 @@ func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
 			return "", err
 		}
 	}
-	running := inUse && ctl.Init != "none" &&
-		(ctl.Control(ctx, "is-active", unit) == nil || ctl.Control(ctx, "is-enabled", unit) == nil)
-	first := true
+	managed := ctl.Init != "none"
+	running := inUse && managed && (ctl.Control(ctx, "is-active", unit) == nil || ctl.Control(ctx, "is-enabled", unit) == nil)
+	shouldRun := inUse && managed && (!automatic || running)
 	var applied []fileChange
+	var gid int
+	if !automatic {
+		gid, err = service.EnsureSystemUser(ctx, unit)
+		if err != nil {
+			return "", err
+		}
+		if err := protectPaths(gid, false); err != nil {
+			return "", err
+		}
+		values["XRAY_CHANNEL"], values["XRAY_PIN_VERSION"] = channel, tag
+		values["XRAY_PUBLIC_HOST"] = strings.Trim(strings.ToLower(host), "[]")
+		if channel == "pin" || options.Auto != nil && !*options.Auto {
+			values["XRAY_AUTO_UPDATE"] = "0"
+		} else if options.Auto != nil || values["XRAY_AUTO_UPDATE"] == "" {
+			values["XRAY_AUTO_UPDATE"] = "1"
+		}
+	}
+	defer func() {
+		if result != nil && !existing && len(applied) > 0 {
+			recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+			defer cancel()
+			result = errors.Join(result, restoreInstallation(recovery, ctl, applied, false))
+		}
+	}()
+	first := true
 	restart := func() error {
-		var err error
-		if first {
-			first = false
-			for _, change := range geo {
-				if change.before != nil {
-					if err := config.WriteAtomic(change.path+".previous", change.before, 0o644); err != nil {
-						return err
-					}
-				}
-				applied = append(applied, change)
-				if err := change.write(change.after); err != nil {
+		if !first {
+			recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			return restoreInstallation(recovery, ctl, applied, running)
+		}
+		first = false
+		for _, change := range geo {
+			if change.before != nil {
+				if err := config.WriteAtomic(change.path+".previous", change.before, 0o644); err != nil {
 					return err
 				}
 			}
-		} else {
-			for i := len(applied) - 1; i >= 0; i-- {
-				err = errors.Join(err, applied[i].write(applied[i].before))
+		}
+		if err := applyChanges(geo, &applied); err != nil {
+			return err
+		}
+		if !automatic {
+			if !hasData("geoip.dat") || !hasData("geosite.dat") {
+				values["XRAY_CN_BLOCK"] = "0"
+			} else if values["XRAY_CN_BLOCK"] == "" {
+				values["XRAY_CN_BLOCK"] = "1"
+			}
+			settings, err := stageEnv(StatePath, values)
+			if err != nil {
+				return err
+			}
+			base, err := baseChanges(forwards, values["XRAY_CN_BLOCK"] == "1", gid)
+			if err != nil {
+				return err
+			}
+			if err := applyChanges(append(base, settings), &applied); err != nil {
+				return err
+			}
+			if err := validateConfig(ctx, ctl, binary, binaryDir); err != nil {
+				return err
+			}
+			if managed {
+				file, err := unitFile(ctl)
+				if err != nil {
+					return err
+				}
+				applied = append(applied, file)
+				if err := installUnit(ctl); err != nil {
+					return err
+				}
+				if err := reloadInit(ctx, ctl); err != nil {
+					return err
+				}
 			}
 		}
-		if running {
-			recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			err = errors.Join(err, ctl.Control(recovery, "restart", unit))
+		if shouldRun {
+			return ctl.Control(ctx, "restart", unit)
 		}
-		return err
+		return nil
 	}
 	var health func() error
-	if running {
+	if shouldRun {
 		expected := listeners(nodes, forwards)
 		health = func() error {
 			return waitForXray(context.WithoutCancel(ctx), ctl, expected)
 		}
 	}
+	var commit func() error
+	if !automatic && shouldRun {
+		commit = func() error { return ctl.Control(ctx, "enable", unit) }
+	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if err := service.UpgradeBinary(binary, candidate, binary+".previous", restart, health); err != nil {
+	if err := service.UpgradeBinaryWithCommit(binary, candidate, binary+".previous", restart, health, commit); err != nil {
 		return "", err
 	}
 	return release.Tag, nil
@@ -156,17 +265,25 @@ func newestRelease(ctx context.Context, client *netdl.Client, stable bool) (netd
 }
 
 func binaryVersion(ctx context.Context, path string) (netdl.Version, error) {
+	tag, err := versionTag(ctx, path)
+	if err != nil {
+		return netdl.Version{}, err
+	}
+	return netdl.ParseVersion(tag)
+}
+
+func versionTag(ctx context.Context, path string) (string, error) {
 	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, err := (execx.Runner{}).Output(probe, path, "version")
 	if err != nil {
-		return netdl.Version{}, err
+		return "", err
 	}
 	fields := strings.Fields(string(out))
 	if len(fields) < 2 || !calver.MatchString(fields[1]) {
-		return netdl.Version{}, fmt.Errorf("could not read Xray version")
+		return "", fmt.Errorf("could not read Xray version")
 	}
-	return netdl.ParseVersion(fields[1])
+	return fields[1], nil
 }
 
 func fetchCandidate(ctx context.Context, client *netdl.Client, release netdl.Release, work string, expected netdl.Version) (string, []fileChange, error) {
