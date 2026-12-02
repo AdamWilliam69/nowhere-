@@ -108,34 +108,7 @@ func Collect(opts Options) Report {
 		xrNodes = len(matches)
 	}
 
-	strictFiles := []string{
-		p("/etc/nowhere/nowhere.env"),
-		p("/etc/nowhere/egress.env"),
-		p("/etc/nowhere/tls-pin.txt"),
-		p("/etc/adam/maintain.env"),
-		p("/etc/adam/notify.env"),
-		p("/etc/adam-cloudflared/tunnel.env"),
-		p("/etc/cloudflare/credentials.ini"),
-	}
-	groupROFiles := []string{
-		p("/etc/nowhere"),
-		p("/etc/nowhere/certs"),
-		p("/etc/snell"),
-		p("/etc/snell/snell-server.conf"),
-		p("/etc/adam-caddy"),
-		p("/etc/adam-caddy/Caddyfile"),
-	}
-	permIssues := make([]string, 0)
-	for _, f := range strictFiles {
-		if !permOK(f, 0o077) {
-			permIssues = append(permIssues, f)
-		}
-	}
-	for _, f := range groupROFiles {
-		if !permOK(f, 0o027) {
-			permIssues = append(permIssues, f)
-		}
-	}
+	permIssues := permissionIssues(p)
 
 	initB := service.DetectInit("")
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
@@ -196,15 +169,58 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-func permOK(path string, forbidMask os.FileMode) bool {
+func permissionIssues(rooted func(string) string) []string {
+	const caddyData = "/var/lib/adam-caddy"
+	scopes := []struct {
+		mask  os.FileMode
+		paths []string
+	}{
+		{0o077, []string{
+			"/etc/nowhere/nowhere.env", "/etc/nowhere/egress.env", "/etc/nowhere/tls-pin.txt",
+			"/etc/nowhere/config.txt", "/etc/nowhere/egress-config.txt", "/etc/nowhere/.install-draft.env",
+			"/etc/nowhere/.service.env", "/etc/snell/adam-snell.env", "/etc/adam-xray/nodes",
+			"/etc/adam-xray/forward", "/etc/adam-xray/adam-xray.env", "/etc/adam-realm/rules",
+			caddyData, "/etc/adam-caddy/adam-caddy.env", "/etc/adam-cloudflared",
+			"/etc/adam-cloudflared/tunnel.env", "/etc/adam/maintain.env", "/etc/adam/notify.env",
+			"/var/log/adam-maintain.log", "/etc/cloudflare/credentials.ini",
+			"/etc/adam-xray/nodes/*.env", "/etc/adam-xray/forward/*.env",
+			"/etc/adam-realm/rules/*.env", "/etc/adam-caddy/sites/*.env",
+		}},
+		{0o027, []string{
+			"/etc/nowhere", "/etc/nowhere/certs", "/etc/snell", "/etc/snell/snell-server.conf",
+			"/etc/snell/ports", "/etc/adam-xray", "/etc/adam-xray/conf.d", "/etc/adam-xray/certs",
+			"/etc/adam-realm", "/etc/adam-realm/conf.d", "/etc/adam-caddy", "/etc/adam-caddy/sites",
+			"/etc/adam-caddy/Caddyfile", "/etc/snell/ports/*.conf", "/etc/nowhere/certs/*.pem",
+			"/etc/nowhere/certs/active/*.pem",
+		}},
+	}
+	issues := make([]string, 0)
+	for _, scope := range scopes {
+		for _, path := range scope.paths {
+			paths := []string{rooted(path)}
+			if strings.Contains(path, "*") {
+				paths, _ = filepath.Glob(paths[0])
+			}
+			for _, name := range paths {
+				if !permOK(name, scope.mask, path != caddyData) {
+					issues = append(issues, name)
+				}
+			}
+		}
+	}
+	return issues
+}
+
+func permOK(path string, forbidMask os.FileMode, rootOwned bool) bool {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return true // absent file has no permission violation
 	}
-	if fi.Mode()&os.ModeSymlink != 0 {
+	const unsafeModes = os.ModeSymlink | os.ModeSetuid | os.ModeSetgid | os.ModeSticky
+	if fi.Mode()&(unsafeModes|forbidMask) != 0 {
 		return false
 	}
-	return (fi.Mode().Perm() & forbidMask) == 0
+	return !rootOwned || os.Geteuid() != 0 || fi.Sys().(*syscall.Stat_t).Uid == 0
 }
 
 func diskAvailMB(path string) uint64 {

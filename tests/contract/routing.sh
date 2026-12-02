@@ -45,6 +45,19 @@ ENV
 "$tmp/zt" | grep -Fx 'Nowhere v3.5.0 (portal)'
 "$tmp/pz" | grep -Fq '@portal.example.test:7443?'
 "$tmp/adam" version | grep -Fx 'v3.5.0'
+mkdir -p /etc/adam-xray/nodes /etc/snell/ports /var/lib/adam-caddy
+chmod 700 /etc/adam-xray/nodes /var/lib/adam-caddy
+chown 65534 /var/lib/adam-caddy
+touch /etc/adam-xray/nodes/perms.env /etc/adam-xray/nodes/owner.env /etc/snell/ports/1234.conf
+chmod 644 /etc/adam-xray/nodes/perms.env
+chmod 600 /etc/adam-xray/nodes/owner.env
+chown 65534 /etc/adam-xray/nodes/owner.env
+chmod 2640 /etc/snell/ports/1234.conf
+"$tmp/adam" doctor --json > "$tmp/doctor"
+for issue in /etc/snell/ports/1234.conf /etc/adam-xray/nodes/perms.env /etc/adam-xray/nodes/owner.env; do
+    grep -Fq "\"$issue\"" "$tmp/doctor"
+done
+if grep -Fq '"/var/lib/adam-caddy"' "$tmp/doctor"; then exit 1; fi
 if "$tmp/adam" invalid-command > "$tmp/unknown" 2>&1; then exit 1; fi
 grep -Fq 'unknown Adam command' "$tmp/unknown"
 if grep -Fq 'legacy execution' "$tmp/unknown"; then exit 1; fi
