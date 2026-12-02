@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
-	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -95,19 +94,16 @@ func (m Manager) Repair(ctx context.Context, only string) error {
 	result = errors.Join(result, repairPrivateModes())
 	registry := ports.Collect(ports.Discover(ctx, ""))
 	result = errors.Join(result, registry.Reserve())
-	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
-	if status, err := runner.Output(ctx, "ufw", "status"); err == nil && strings.Contains(string(status), "Status: active") {
-		firewall := registry
-		if only != "" {
-			firewall = ports.Registry{}
-			for _, entry := range registry.Entries {
-				if entry.Service == only || entry.Service == "ssh" {
-					firewall.Entries = append(firewall.Entries, entry)
-				}
-			}
+firewall := registry
+if only != "" {
+	firewall = ports.Registry{}
+	for _, entry := range registry.Entries {
+		if entry.Service == only || entry.Service == "ssh" {
+			firewall.Entries = append(firewall.Entries, entry)
 		}
-		result = errors.Join(result, firewall.SyncFirewall(ctx, "ufw"))
 	}
+}
+	result = errors.Join(result, firewall.SyncActiveFirewall(ctx))
 	if err := m.Timers.Install(ctx, settings["MAINT_WATCHDOG"] != "0"); err != nil && !errors.Is(err, ErrNoScheduler) {
 		result = errors.Join(result, err)
 	}
