@@ -19,7 +19,9 @@ if [[ -n "${ADAM_BUILD_RELEASE_TAG:-}" ]]; then
     fi
     ldflags+=" -X github.com/siyep/nowhere-/core/internal/selfupdate.ReleaseTag=$ADAM_BUILD_RELEASE_TAG"
 fi
+# Adam's HTTPS release and notification endpoints use HTTP/1.1. Omit the
+# HTTP/2 implementation and disable inlining to keep each static build small.
 for arch in amd64 arm64 386 arm; do
-    GOARCH="$arch" GOARM=7 go build -tags=nethttpomithttp2 -trimpath -ldflags="$ldflags" \
+    GOARCH="$arch" GOARM=7 go build -tags=nethttpomithttp2 -gcflags=all=-l -trimpath -ldflags="$ldflags" \
         -o "$out_dir/adam-core-linux-$arch" ./cmd/adam
 done
