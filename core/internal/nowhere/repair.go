@@ -15,6 +15,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/lock"
+	egressurl "github.com/siyep/nowhere-/core/internal/nowhere/egress"
 	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -39,13 +40,7 @@ func Repair(ctx context.Context, control service.Controller, adam string) error 
 	if info, err := os.Stat(binary); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return fmt.Errorf("Nowhere executable is missing")
 	}
-	roleData, _ := os.ReadFile(dir + "/role")
-	egress := strings.TrimSpace(string(roleData)) == "egress"
-	if len(strings.TrimSpace(string(roleData))) == 0 {
-		if unit, err := os.ReadFile("/etc/systemd/system/nowhere.service"); err == nil {
-			egress = strings.Contains(string(unit), "NOWHERE_EGRESS")
-		}
-	}
+	egress := currentRole() == "egress"
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 		return fmt.Errorf("invalid Nowhere configuration directory")
 	}
@@ -68,8 +63,8 @@ func Repair(ctx context.Context, control service.Controller, adam string) error 
 	}
 	if egress {
 		uri = values[uriKey]
-		if !strings.HasPrefix(uri, "egress://") || strings.ContainsAny(uri, " \r\n\t\x00") {
-			return fmt.Errorf("invalid saved Nowhere Egress URL")
+		if _, err := egressurl.Parse(uri); err != nil {
+			return err
 		}
 		prelude := values["EGRESS_PRELUDE"]
 		if prelude != "full8" && prelude != "low7" {
@@ -208,19 +203,10 @@ func writeUnit(backend, adam, name string, gid int, key string) error {
 	return err
 }
 
-func activate(ctx context.Context, control service.Controller, listeners []portal.Listener) error {
-	if control.Init == "systemd" {
-		if err := control.Runner.Run(ctx, "systemctl", "daemon-reload"); err != nil {
-			return err
-		}
-	}
-	_ = control.Control(ctx, "reset-failed", "nowhere")
-	if err := control.Control(ctx, "restart", "nowhere"); err != nil {
-		return err
-	}
+func waitForNowhere(ctx context.Context, control service.Controller, listeners []portal.Listener) error {
 	wait, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	err := service.WaitHealthy(wait, func() error {
+	return service.WaitHealthy(wait, func() error {
 		if err := control.Control(wait, "is-active", "nowhere"); err != nil {
 			return err
 		}
@@ -235,6 +221,19 @@ func activate(ctx context.Context, control service.Controller, listeners []porta
 		}
 		return nil
 	})
+}
+
+func activate(ctx context.Context, control service.Controller, listeners []portal.Listener) error {
+	if control.Init == "systemd" {
+		if err := control.Runner.Run(ctx, "systemctl", "daemon-reload"); err != nil {
+			return err
+		}
+	}
+	_ = control.Control(ctx, "reset-failed", "nowhere")
+	if err := control.Control(ctx, "restart", "nowhere"); err != nil {
+		return err
+	}
+	err := waitForNowhere(ctx, control, listeners)
 	if err != nil {
 		return err
 	}

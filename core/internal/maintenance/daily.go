@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/cert"
+	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/realm"
@@ -38,6 +39,7 @@ func (m Manager) Daily(ctx context.Context) error {
 		name, flag string
 		run        func(context.Context, service.Controller) (string, error)
 	}{
+		{"Nowhere", "MAINT_NOWHERE_AUTO", nowhere.AutoUpdate},
 		{"Snell", "", snell.AutoUpdate},
 		{"Xray", "", xray.AutoUpdate},
 		{"Realm", "MAINT_REALM_AUTO", realm.AutoUpdate},
@@ -46,6 +48,14 @@ func (m Manager) Daily(ctx context.Context) error {
 	} {
 		if update.flag != "" && kv[update.flag] != "1" {
 			continue
+		}
+		nw := Component{Name: "nowhere", Unit: "nowhere"}
+		oldPin := ""
+		if update.flag == "MAINT_NOWHERE_AUTO" {
+			if renewing(nw) {
+				continue
+			}
+			oldPin = readPin()
 		}
 		version, err := update.run(ctx, m.Control)
 		switch {
@@ -58,6 +68,11 @@ func (m Manager) Daily(ctx context.Context) error {
 			}
 		case version != "":
 			m.log(ctx, "[daily] "+update.name+" updated to "+version)
+		}
+		if update.flag == "MAINT_NOWHERE_AUTO" && (version != "" || errors.Is(err, service.ErrRolledBack)) {
+			if notifier, err := LoadNotifier(NotifyPath); err == nil {
+				m.refreshPin(ctx, notifier, nw, oldPin)
+			}
 		}
 	}
 	if err := xray.Daily(ctx, m.Control); err != nil {
@@ -100,12 +115,5 @@ func (m Manager) Daily(ctx context.Context) error {
 }
 
 func legacyDaily(settings map[string]string) bool {
-	for _, flag := range []string{
-		"MAINT_SCRIPT_AUTO", "MAINT_NOWHERE_AUTO",
-	} {
-		if settings[flag] == "1" {
-			return true
-		}
-	}
-	return false
+	return settings["MAINT_SCRIPT_AUTO"] == "1"
 }

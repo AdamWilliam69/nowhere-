@@ -38,7 +38,7 @@ func FileChecksum(listing, asset string, single bool) string {
 		if len(fields) == 1 && single {
 			return checksumField(fields[0])
 		}
-		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == asset {
+		if len(fields) == 2 && strings.TrimPrefix(strings.TrimPrefix(fields[1], "*"), "./") == asset {
 			return checksumField(fields[0])
 		}
 	}

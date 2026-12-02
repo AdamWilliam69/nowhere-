@@ -35,6 +35,7 @@ const cloudflaredTag = "2026.88.1"
 const realmTag = "v2.99.7"
 const xrayTag = "v26.52.2"
 const snellTag = "v6.0.0b2"
+const nowhereTag = "v3.5.2"
 
 type asset struct {
 	Name   string `json:"name"`
@@ -75,6 +76,9 @@ func main() {
 		default:
 			os.Exit(1)
 		}
+		return
+	case "nowhere":
+		fmt.Println("nowhere " + strings.TrimPrefix(nowhereTag, "v"))
 		return
 	case "snell-server":
 		fmt.Fprintln(os.Stderr, "Snell Server "+snellTag)
@@ -197,6 +201,19 @@ func serve(dir string) error {
 	targets["dl.nssurge.com/snell/snell-server-"+snellTag+"-linux-"+snellArch+".zip"] = snell
 	targets["kb.nssurge.com/surge-knowledge-base/release-notes/snell.md"] = []byte(
 		"https://dl.nssurge.com/snell/snell-server-v7.0.0-linux-" + snellArch + ".zip")
+
+	nowhere, err := bundle("nowhere", payload)
+	if err != nil {
+		return err
+	}
+	nowherePrefix := "nowhere-" + realmArch + "-unknown-linux-"
+	nowhereSums := fmt.Sprintf("%x  *./%sgnu.tar.gz\n%x  %smusl.tar.gz\n",
+		sha256.Sum256(nowhere), nowherePrefix, sha256.Sum256(nowhere), nowherePrefix)
+	if err := register("NodePassProject/Nowhere", nowhereTag, "", map[string][]byte{
+		nowherePrefix + "gnu.tar.gz": nowhere, nowherePrefix + "musl.tar.gz": nowhere, "SHA256SUMS": []byte(nowhereSums),
+	}); err != nil {
+		return err
+	}
 
 	tlsConfig, certPEM, err := fixtureTLS()
 	if err != nil {
