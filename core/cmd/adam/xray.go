@@ -147,7 +147,7 @@ func (x xrayCLI) run(action string, args []string) error {
 		if fs.NArg() > 0 {
 			return fmt.Errorf("usage: adam xray uninstall [--purge]")
 		}
-		if ok, err := x.opts.confirmUninstall(x.ui, x.loc.T("确认卸载 Xray? [y/N] ")); err != nil || !ok {
+		if ok, err := x.opts.confirmUninstall(x.ui, x.loc, x.out, x.loc.T("确认卸载 Xray? [y/N] ")); err != nil || !ok {
 			return err
 		}
 		return xray.Uninstall(ctx, x.control, *purge)
