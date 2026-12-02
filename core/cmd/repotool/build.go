@@ -18,7 +18,7 @@ var architectures = []struct {
 	{"amd64", "x86_64|amd64", elf.EM_X86_64, elf.ELFCLASS64},
 	{"arm64", "aarch64|arm64", elf.EM_AARCH64, elf.ELFCLASS64},
 	{"386", "i386|i486|i586|i686", elf.EM_386, elf.ELFCLASS32},
-	{"arm", "armv7l", elf.EM_ARM, elf.ELFCLASS32},
+	{"arm", "armv7l|armv7|armv8l", elf.EM_ARM, elf.ELFCLASS32},
 }
 
 var binaries = []struct {
