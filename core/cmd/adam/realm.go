@@ -1,0 +1,489 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/prompt"
+	"github.com/siyep/nowhere-/core/internal/realm"
+	"github.com/siyep/nowhere-/core/internal/service"
+)
+
+type realmCLI struct {
+	control service.Controller
+	ui      *prompt.Prompter
+	opts    cliOpts
+	loc     i18n.Localizer
+	output  io.Writer
+}
+
+func handleRealm(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
+	screen := realmCLI{
+		control: service.Controller{
+			Init:   service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")),
+			Runner: execx.Runner{Out: stdout, Err: stderr},
+		},
+		ui: prompt.New(os.Stdin, stderr), opts: opts, loc: loc, output: stdout,
+	}
+	if len(args) > 0 && args[0] == "auto" {
+		return handleMaintenanceSettings([]string{"setting", "realm", "toggle"}, stdout, stderr, opts, loc)
+	}
+	if len(args) > 0 && args[0] == "repair" {
+		return handleMaintenanceJob("realm-repair", stdout, stderr)
+	}
+	var err error
+	if len(args) == 0 || args[0] == "menu" {
+		err = screen.menu()
+	} else {
+		err = screen.run(args[0], args[1:])
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func (r realmCLI) run(action string, args []string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	switch action {
+	case "list":
+		return r.list(len(args) == 1 && args[0] == "--json")
+	case "config":
+		cfg, err := realm.Config()
+		if err == nil {
+			_, err = r.output.Write(cfg)
+		}
+		return err
+	case "status":
+		return realm.ServiceStatus(ctx, r.control)
+	case "logs":
+		return realm.ServiceLogs(context.Background(), r.control, r.ui.IsTerminal() && !r.opts.NonInteractive)
+	case "test":
+		return realm.TestConnections(ctx, r.output)
+	}
+	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
+		return fmt.Errorf("Realm configuration changes require root on the live host")
+	}
+	switch action {
+	case "install", "update":
+		fs := flag.NewFlagSet("realm "+action, flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		tag := fs.String("tag", "", "official release tag")
+		reinstall := fs.Bool("reinstall", false, "reinstall the selected version")
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 {
+			return fmt.Errorf("usage: adam realm %s [--tag VERSION] [--reinstall]", action)
+		}
+		version, err := realm.Install(ctx, r.control, *tag, *reinstall)
+		if err != nil {
+			return err
+		}
+		if version != "" {
+			fmt.Fprintln(r.output, "Realm "+version)
+		}
+		return nil
+	case "add", "batch", "edit":
+		return r.changeRules(ctx, action, args)
+	case "toggle", "delete":
+		id, err := r.ruleID(args)
+		if err != nil || id == "" {
+			return err
+		}
+		_, err = realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id}})
+		return err
+	case "restart", "repair":
+		return realm.Repair(ctx, r.control)
+	case "auto":
+		if handleMaintenanceSettings([]string{"setting", "realm", "toggle"}, r.output, r.control.Runner.Err, r.opts, r.loc) != 0 {
+			return fmt.Errorf("could not change scheduled Realm updates")
+		}
+		return nil
+	case "export", "import":
+		if len(args) > 1 {
+			return fmt.Errorf("usage: adam realm %s [archive.tgz]", action)
+		}
+		var file string
+		if len(args) == 1 {
+			file = args[0]
+		} else if action == "import" {
+			var err error
+			file, err = r.line("输入导出的 .tgz 备份文件路径: ")
+			if err != nil {
+				return err
+			}
+		}
+		if action == "import" {
+			return realm.Import(ctx, r.control, file)
+		}
+		out, err := realm.Export(ctx, file)
+		if err == nil {
+			fmt.Fprintln(r.output, out)
+		}
+		return err
+	case "tune":
+		return r.tune(ctx, args)
+	case "uninstall":
+		if !r.ui.IsTerminal() || r.opts.NonInteractive || r.opts.AssumeYes {
+			return fmt.Errorf("Realm uninstall requires interactive confirmation")
+		}
+		answer, err := r.line("确认卸载 Realm（含服务与二进制）？")
+		if err != nil || !yes(answer) {
+			return err
+		}
+		answer, err = r.line("同时删除规则配置目录")
+		if err != nil {
+			return err
+		}
+		return realm.Uninstall(ctx, r.control, yes(answer))
+	default:
+		return fmt.Errorf("unknown Realm command %q", action)
+	}
+}
+
+func yes(answer string) bool {
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+func (r realmCLI) line(label string) (string, error) {
+	if !r.ui.IsTerminal() || r.opts.NonInteractive {
+		return "", fmt.Errorf("missing required arguments for non-interactive Realm operation")
+	}
+	return r.ui.Line(r.loc.T(label) + " ")
+}
+
+func (r realmCLI) list(asJSON bool) error {
+	rules, err := realm.Rules()
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		if rules == nil {
+			rules = []realm.SavedRule{}
+		}
+		return json.NewEncoder(r.output).Encode(rules)
+	}
+	fmt.Fprintln(r.output, "ID     LISTEN                     REMOTE                     PROTO  STATE")
+	for _, rule := range rules {
+		v := rule.Values
+		listen := net.JoinHostPort(strings.Trim(v["RULE_LIP"], "[]"), v["RULE_LPORT"])
+		remote := net.JoinHostPort(strings.Trim(v["RULE_RHOST"], "[]"), v["RULE_RPORT"])
+		fmt.Fprintf(r.output, "%-6s %-26s %-26s %-6s %s %s\n", rule.ID, listen, remote,
+			v["RULE_PROTO"], onOff(v["RULE_ENABLED"] == "1"), v["RULE_REMARK"])
+	}
+	return nil
+}
+
+func (r realmCLI) ruleID(args []string) (string, error) {
+	switch len(args) {
+	case 0:
+		if err := r.list(false); err != nil {
+			return "", err
+		}
+		return r.line("请选择")
+	case 1:
+		return args[0], nil
+	default:
+		return "", fmt.Errorf("a single Realm rule ID is required")
+	}
+}
+
+func (r realmCLI) tune(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("realm tune", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	dns := fs.String("dns-mode", "ipv4_and_ipv6", "DNS address selection")
+	tcp := fs.Int("tcp-timeout", 5, "TCP timeout in seconds")
+	udp := fs.Int("udp-timeout", 30, "UDP timeout in seconds")
+	keepalive := fs.Int("tcp-keepalive", 15, "TCP keepalive in seconds")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected Realm tuning arguments")
+	}
+	if len(args) == 0 && r.ui.IsTerminal() && !r.opts.NonInteractive {
+		answer, err := r.line("DNS 解析策略: 1) ipv4_and_ipv6  2) ipv4_only  3) ipv6_only  4) ipv4_then_ipv6  5) ipv6_then_ipv4")
+		if err != nil {
+			return err
+		}
+		names := []string{"ipv4_and_ipv6", "ipv4_only", "ipv6_only", "ipv4_then_ipv6", "ipv6_then_ipv4"}
+		if index, err := strconv.Atoi(answer); err == nil && index >= 1 && index <= len(names) {
+			*dns = names[index-1]
+		}
+		for _, entry := range []struct {
+			label string
+			dest  *int
+		}{
+			{"TCP 连接超时 tcp_timeout（秒，默认 5）: ", tcp},
+			{"UDP 会话超时 udp_timeout（秒，默认 30）: ", udp},
+			{"TCP 保活间隔 tcp_keepalive（秒，默认 15）: ", keepalive},
+		} {
+			answer, err := r.line(entry.label)
+			if err != nil {
+				return err
+			}
+			if answer != "" {
+				*entry.dest, err = strconv.Atoi(answer)
+				if err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return realm.Configure(ctx, r.control, *dns, *tcp, *udp, *keepalive)
+}
+
+var realmRuleFlags = []struct {
+	name, key string
+	boolean   bool
+}{
+	{"protocol", "RULE_PROTO", false},
+	{"remark", "RULE_REMARK", false},
+	{"remote-transport", "RULE_RTRANS", false},
+	{"listen-transport", "RULE_LTRANS", false},
+	{"extra-remotes", "RULE_EXTRA_REMOTES", false},
+	{"balance", "RULE_BALANCE", false},
+	{"through", "RULE_THROUGH", false},
+	{"interface", "RULE_OUT_IF", false},
+	{"listen-interface", "RULE_IN_IF", false},
+	{"send-proxy", "RULE_SEND_PROXY", true},
+	{"accept-proxy", "RULE_ACCEPT_PROXY", true},
+	{"send-mptcp", "RULE_SEND_MPTCP", true},
+	{"accept-mptcp", "RULE_ACCEPT_MPTCP", true},
+}
+
+func (r realmCLI) changeRules(ctx context.Context, action string, args []string) error {
+	id := ""
+	if action == "edit" {
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			id, args = args[0], args[1:]
+		} else {
+			var err error
+			id, err = r.ruleID(nil)
+			if err != nil || id == "" {
+				return err
+			}
+		}
+	}
+	fs := flag.NewFlagSet("realm "+action, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	listen := fs.String("listen", "", "local host:port")
+	remote := fs.String("remote", "", "remote host:port")
+	localPorts := fs.String("ports", "", "local ports or ranges")
+	for _, f := range realmRuleFlags {
+		if f.boolean {
+			fs.Bool(f.name, false, f.key)
+		} else {
+			fs.String(f.name, "", f.key)
+		}
+	}
+	if len(args) == 0 {
+		var err error
+		args, err = r.promptRule(action)
+		if err != nil {
+			return err
+		}
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected Realm rule arguments")
+	}
+	fields := make(map[string]string)
+	fs.Visit(func(f *flag.Flag) {
+		for _, field := range realmRuleFlags {
+			if f.Name == field.name {
+				value := f.Value.String()
+				if field.boolean {
+					value = "0"
+					if f.Value.String() == "true" {
+						value = "1"
+					}
+				}
+				fields[field.key] = value
+				break
+			}
+		}
+	})
+	if value := fields["RULE_PROTO"]; value != "" && value != "tcp" && value != "udp" && value != "both" {
+		return fmt.Errorf("Realm protocol must be tcp, udp or both")
+	}
+	if *remote != "" {
+		host, port, err := net.SplitHostPort(*remote)
+		if err != nil {
+			if action != "batch" {
+				return err
+			}
+			host, port = *remote, ""
+		}
+		fields["RULE_RHOST"], fields["RULE_RPORT"] = strings.Trim(host, "[]"), port
+	}
+	if action == "batch" {
+		return r.batch(ctx, *listen, *localPorts, fields)
+	}
+	if *listen != "" {
+		host, port, err := net.SplitHostPort(*listen)
+		if err != nil {
+			return err
+		}
+		if host == "" {
+			host = defaultRealmListen()
+		}
+		fields["RULE_LIP"], fields["RULE_LPORT"] = host, port
+	}
+	ids, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id, Fields: fields}})
+	if err == nil {
+		fmt.Fprintln(r.output, strings.Join(ids, " "))
+	}
+	return err
+}
+
+func (r realmCLI) batch(ctx context.Context, host, selection string, fields map[string]string) error {
+	ranges, err := ports.ParseFirewallPorts(selection)
+	if err != nil {
+		return err
+	}
+	if host == "" {
+		host = defaultRealmListen()
+	}
+	seen := make(map[int]bool)
+	var ops []realm.Change
+	for _, span := range ranges {
+		for port := span.First; port <= span.Last; port++ {
+			if seen[port] {
+				continue
+			}
+			if len(ops) == 100 {
+				return fmt.Errorf("Realm batches are limited to 100 listeners")
+			}
+			seen[port] = true
+			values := make(map[string]string, len(fields)+2)
+			for k, v := range fields {
+				values[k] = v
+			}
+			values["RULE_LIP"], values["RULE_LPORT"] = host, strconv.Itoa(port)
+			if values["RULE_RPORT"] == "" {
+				values["RULE_RPORT"] = strconv.Itoa(port)
+			}
+			ops = append(ops, realm.Change{Action: "add", Fields: values})
+		}
+	}
+	ids, err := realm.Mutate(ctx, r.control, ops)
+	if err == nil {
+		fmt.Fprintln(r.output, strings.Join(ids, " "))
+	}
+	return err
+}
+
+func defaultRealmListen() string {
+	for _, file := range []string{
+		"/proc/sys/net/ipv6/conf/all/disable_ipv6",
+		"/proc/sys/net/ipv6/conf/default/disable_ipv6",
+		"/proc/sys/net/ipv6/bindv6only",
+	} {
+		value, err := os.ReadFile(file)
+		if err != nil || strings.TrimSpace(string(value)) != "0" {
+			return "0.0.0.0"
+		}
+	}
+	return "::"
+}
+
+func (r realmCLI) promptRule(action string) ([]string, error) {
+	fields := []struct{ name, label string }{
+		{"listen", "本机监听端口 (1-65535): "},
+		{"remote", "目标地址（域名、公网 IP 或同区免费内网 IP）: "},
+	}
+	if action == "batch" {
+		fields[0] = struct{ name, label string }{"ports", "端口段或逗号列表（如 10000-10010 或 8080,8443,9000）: "}
+		fields = append(fields, struct{ name, label string }{"listen", "本机监听 IP"})
+	}
+	for _, item := range realmRuleFlags[:8] {
+		fields = append(fields, struct{ name, label string }{item.name, item.name})
+	}
+	var args []string
+	for _, field := range fields {
+		value, err := r.line(field.label)
+		if err != nil {
+			return nil, err
+		}
+		if value == "" {
+			continue
+		}
+		if action != "batch" && field.name == "listen" && !strings.Contains(value, ":") {
+			value = net.JoinHostPort(defaultRealmListen(), value)
+		}
+		args = append(args, "--"+field.name, value)
+	}
+	return args, nil
+}
+
+func (r realmCLI) menu() error {
+	if !r.ui.IsTerminal() || r.opts.NonInteractive {
+		return fmt.Errorf("usage: adam realm [install|add|batch|edit|list|toggle|delete|test|config|tune|auto|repair|restart|status|logs|export|import|uninstall]")
+	}
+	items := []struct{ command, label string }{
+		{"install", "安装 / 更新 Realm"},
+		{"add", "添加转发规则（TCP/UDP/LB/隧道/多网卡）"},
+		{"batch", "批量添加转发规则（端口段 / 多端口）"},
+		{"list", "查看转发规则列表"},
+		{"edit", "编辑已有转发规则"},
+		{"toggle", "启用 / 停用单条规则"},
+		{"delete", "删除转发规则"},
+		{"test", "测试目标连通性与延迟"},
+		{"config", "查看完整有效配置（TOML）"},
+		{"tune", "全局网络 / DNS 参数调优"},
+		{"auto", "Realm 自动更新 开 / 关"},
+		{"restart", "重启服务 / 查看状态与日志"},
+		{"export", "导出规则（迁移备份）"},
+		{"import", "导入规则（从备份恢复）"},
+		{"repair", "修复 Realm（重建配置 / 权限收敛 / 同步防火墙并重启）"},
+		{"uninstall", "卸载"},
+	}
+	for {
+		fmt.Fprintln(r.output, "Realm")
+		for i, item := range items {
+			fmt.Fprintf(r.output, "  %d) %s\n", i+1, r.loc.T(item.label))
+		}
+		fmt.Fprintln(r.output, "  0) "+r.loc.T("返回主菜单"))
+		answer, err := r.line("请选择")
+		if err == io.EOF || answer == "0" {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		n, err := strconv.Atoi(answer)
+		if err != nil || n < 1 || n > len(items) {
+			continue
+		}
+		action := items[n-1].command
+		if err := r.run(action, nil); err != nil {
+			fmt.Fprintln(r.control.Runner.Err, err)
+		}
+		if action == "restart" {
+			_ = r.run("status", nil)
+			_ = realm.ServiceLogs(context.Background(), r.control, false)
+		}
+	}
+}

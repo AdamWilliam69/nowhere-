@@ -27,13 +27,21 @@ const (
 )
 
 func Repair(ctx context.Context, control service.Controller) error {
-	claim, cancel := context.WithTimeout(ctx, 30*time.Second)
-	lease, err := lock.Acquire(claim, "/run/adam-maintain.lock")
-	cancel()
+	lease, err := acquireLock(ctx)
 	if err != nil {
 		return err
 	}
 	defer lease.Close()
+	return repairLocked(ctx, control)
+}
+
+func acquireLock(ctx context.Context) (*os.File, error) {
+	claim, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return lock.Acquire(claim, "/run/adam-maintain.lock")
+}
+
+func repairLocked(ctx context.Context, control service.Controller) error {
 	if info, err := os.Stat(binary); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return fmt.Errorf("Realm executable is missing")
 	}

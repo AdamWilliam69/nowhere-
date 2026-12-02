@@ -111,6 +111,7 @@ jobs:
             run_contract companion-update /release-proxy
             run_contract realm-repair
             run_contract realm-update /release-proxy
+            run_contract realm-cli /release-proxy
             run_contract caddy-repair
             run_contract nowhere-repair
             run_contract nowhere-update /release-proxy

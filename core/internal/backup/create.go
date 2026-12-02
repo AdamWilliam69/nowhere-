@@ -40,11 +40,11 @@ func Create(sourceRoot, directory, passphrase string) (string, error) {
 	}
 	err = publishFile(destination, func(output *os.File) error {
 		if passphrase == "" {
-			return createArchive(root, output)
+			return createArchive(root, output, sourcePaths)
 		}
 		reader, writer := io.Pipe()
 		go func() {
-			writer.CloseWithError(createArchive(root, writer))
+			writer.CloseWithError(createArchive(root, writer, sourcePaths))
 		}()
 		defer reader.Close()
 		return encrypt(reader, output, passphrase)
@@ -55,12 +55,12 @@ func Create(sourceRoot, directory, passphrase string) (string, error) {
 	return destination, pruneBackups(directory)
 }
 
-func createArchive(root *os.Root, output io.Writer) error {
+func createArchive(root *os.Root, output io.Writer, sources []string) error {
 	gz := gzip.NewWriter(output)
 	budget := &archiveSizeWriter{output: gz, remaining: maxArchiveBytes}
 	tw := tar.NewWriter(budget)
 	members, files := 0, 0
-	for _, source := range sourcePaths {
+	for _, source := range sources {
 		st, err := root.Lstat(source)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -206,4 +206,16 @@ func pruneBackups(dir string) error {
 		}
 	}
 	return nil
+}
+
+// ExportRealm writes only the files belonging to Realm using the managed archive format.
+func ExportRealm(destination string) error {
+	root, err := os.OpenRoot("/")
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return publishFile(destination, func(output *os.File) error {
+		return createArchive(root, output, []string{"etc/adam-realm"})
+	})
 }

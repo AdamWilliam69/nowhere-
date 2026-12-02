@@ -30,14 +30,9 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return "", fmt.Errorf("Realm binary must be a regular executable")
 	}
-	arch := ""
-	switch runtime.GOARCH {
-	case "amd64":
-		arch = "x86_64"
-	case "arm64":
-		arch = "aarch64"
-	default:
-		return "", fmt.Errorf("Realm releases are unsupported on %s", runtime.GOARCH)
+	arch, err := releaseArchitecture()
+	if err != nil {
+		return "", err
 	}
 	version, err := installedVersion(ctx)
 	if err != nil {
@@ -96,6 +91,17 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 		return "", err
 	}
 	return release.Tag, nil
+}
+
+func releaseArchitecture() (string, error) {
+	switch runtime.GOARCH {
+	case "amd64":
+		return "x86_64", nil
+	case "arm64":
+		return "aarch64", nil
+	default:
+		return "", fmt.Errorf("Realm releases are unsupported on %s", runtime.GOARCH)
+	}
 }
 
 func fetchRelease(ctx context.Context, client *netdl.Client, release netdl.Release, arch, dir string, target netdl.Version) (string, error) {
