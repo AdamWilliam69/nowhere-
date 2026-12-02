@@ -46,7 +46,7 @@ func installedComponents(ctx context.Context) []Component {
 		}
 		if len(c.listeners) == 0 {
 			switch c.Name {
-			case "realm", "caddy":
+			case "realm", "caddy", "xray":
 				c.idle = true
 			case "snell":
 				c.incomplete = true

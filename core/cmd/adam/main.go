@@ -235,6 +235,12 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
+	case "xray":
+		if len(rest) == 1 && rest[0] == "repair" {
+			return handleMaintenanceJob("xray-repair", stdout, stderr, loc)
+		}
+		return delegateOrMissing(action, argv, stdout, stderr, loc)
+
 	case "snell":
 		if len(rest) == 1 && rest[0] == "repair" {
 			return handleMaintenanceJob("snell-repair", stdout, stderr, loc)

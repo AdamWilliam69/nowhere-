@@ -21,6 +21,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
+	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
 func handleMaintenanceLog(stdout, stderr io.Writer, loc i18n.Localizer) int {
@@ -187,28 +188,23 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		Control: service.Controller{Init: init},
 		Timers:  maintenance.Timers{Init: init, Executable: binary, Runner: runner},
 		RepairComponent: func(ctx context.Context, component maintenance.Component) error {
-			if component.Name == "snell" {
-				return snell.Repair(ctx, service.Controller{Init: init, Runner: runner})
+			control := service.Controller{Init: init, Runner: runner}
+			switch component.Name {
+			case "snell":
+				return snell.Repair(ctx, control)
+			case "xray":
+				return xray.Repair(ctx, control)
+			case "tunnel":
+				return proxy.RepairTunnel(ctx, control, binary)
+			case "realm":
+				return realm.Repair(ctx, control)
+			case "caddy":
+				return proxy.RepairCaddy(ctx, control)
+			case "nowhere":
+				return nowhere.Repair(ctx, control, binary)
+			default:
+				return fmt.Errorf("unknown component %s", component.Name)
 			}
-			if component.Name == "tunnel" {
-				return proxy.RepairTunnel(ctx, service.Controller{Init: init, Runner: runner}, binary)
-			}
-			if component.Name == "realm" {
-				return realm.Repair(ctx, service.Controller{Init: init, Runner: runner})
-			}
-			if component.Name == "caddy" {
-				return proxy.RepairCaddy(ctx, service.Controller{Init: init, Runner: runner})
-			}
-			if component.Name == "nowhere" {
-				return nowhere.Repair(ctx, service.Controller{Init: init, Runner: runner}, binary)
-			}
-			script := legacyManagerPath()
-			if !legacyManagerExists(script) {
-				return fmt.Errorf("component repair requires the installed %s manager", component.Name)
-			}
-			args := []string{"--lang", loc.Lang, "--non-interactive"}
-			args = append(args, component.Name, "repair")
-			return runLegacy(ctx, runner, script, args)
 		},
 	}
 	switch action {
@@ -226,6 +222,8 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer, loc i18n.Loca
 		err = manager.Repair(ctx, "snell")
 	case "tunnel-repair":
 		err = manager.Repair(ctx, "tunnel")
+	case "xray-repair":
+		err = manager.Repair(ctx, "xray")
 	case "realm-repair":
 		err = manager.Repair(ctx, "realm")
 	case "caddy-repair":

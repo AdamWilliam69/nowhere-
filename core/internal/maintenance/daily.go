@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
 // ErrLegacyDaily identifies scheduled operations still implemented by protocol modules.
@@ -30,6 +30,9 @@ func (m Manager) Daily(ctx context.Context) error {
 	}
 	if legacyDaily(kv) {
 		return ErrLegacyDaily
+	}
+	if err := xray.Daily(ctx, m.Control); err != nil {
+		m.log(ctx, "[daily] Xray reconciliation: "+err.Error())
 	}
 	if err := cert.SyncNowhere(ctx, "/etc/nowhere", m.Control); err != nil {
 		m.log(ctx, "[daily] Nowhere certificate sync: "+err.Error())
@@ -80,9 +83,6 @@ func legacyDaily(settings map[string]string) bool {
 	if snell["SNELL_AUTO_UPDATE"] == "1" {
 		return true
 	}
-	// The Xray module still owns REALITY SNI updates and CDN certificate rotation.
-	if info, err := os.Stat("/opt/adam-xray/xray"); err == nil {
-		return info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
-	}
-	return false
+	xrayState, _ := config.ParseSafeEnvFile(xray.StatePath, nil)
+	return xrayState["XRAY_AUTO_UPDATE"] == "1" && xrayState["XRAY_CHANNEL"] != "pin"
 }
