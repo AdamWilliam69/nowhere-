@@ -156,8 +156,18 @@ run select-version --tag v3.5.2
 test -x /usr/local/bin/nowhere.previous
 run rollback | grep -Fx v3.5.2
 grep '^egress://' "$tmp/links" > "$tmp/egress"
+cat > /usr/local/bin/nowhere <<'TOOL'
+#!/bin/sh
+printf 'nowhere 3.4.0\n'
+TOOL
+printf 'v3.4.0\n' > "$nw/version.txt"
 run install-egress --url-file "$tmp/egress" --prelude low7 --handshake-timeout 11s
 test "$(cat "$nw/role")" = egress
+test "$(cat "$nw/version.txt")" = v3.5.2
+test "$(cat "$nw/version.previous.txt")" = v3.4.0
+grep -Fq 'morph=1&grade=core&cipher=aes' "$nw/.service.env"
+if run rollback; then exit 1; fi
+test "$(cat "$nw/version.txt")" = v3.5.2
 grep -Fx 'NOW_HANDSHAKE_TIMEOUT="11s"' "$nw/.service.env"
 grep -Fx 'NOW_MORPH_UDP_PRELUDE="low7"' "$nw/.service.env"
 run config | grep -Fq '/udp4:19667?'

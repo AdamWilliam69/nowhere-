@@ -159,9 +159,12 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		mode, grade, cipher, carrier = parsedEgress.Morph, parsedEgress.Grade, parsedEgress.Cipher, parsedEgress.Carrier
 	}
 	minimum := minimumVersion(mode, grade, cipher, carrier)
+	installedVersion, parseErr := netdl.ParseVersion(current)
+	upgradeEgress := options.Role == "egress" && parseErr == nil &&
+		installedVersion.Major() == 3 && installedVersion.Compare(minimum) < 0
 	var candidate string
 	version = current
-	if current == "" || options.Tag != "" {
+	if current == "" || options.Tag != "" || upgradeEgress {
 		work, err := os.MkdirTemp("", "adam-nowhere-install-")
 		if err != nil {
 			return "", err
@@ -189,10 +192,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	if err != nil || next.Major() != 3 || next.Compare(minimum) < 0 {
 		return "", fmt.Errorf("selected Nowhere version does not support the requested NW3 options")
 	}
-	if oldRole == "portal" && current != "" && !options.PeersUpgraded {
-		before, _ := netdl.ParseVersion(current)
+	if oldRole == "portal" && options.Role == "portal" && current != "" && !options.PeersUpgraded {
 		prelude, _ := netdl.ParseVersion("v3.2.0")
-		if before.Compare(prelude) < 0 && next.Compare(prelude) >= 0 {
+		if installedVersion.Compare(prelude) < 0 && next.Compare(prelude) >= 0 {
 			return "", fmt.Errorf("confirm legacy Portal peers are upgraded before crossing Nowhere v3.2.0")
 		}
 	}
