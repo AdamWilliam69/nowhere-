@@ -304,7 +304,7 @@ func (x xrayCLI) nodeWizard(n *xray.NodeOptions) error {
 	n.Port = []int{443, 8443, 443, 2053, 8880, 8388}[index-1]
 	switch n.Type {
 	case "vision", "xhttp-reality":
-		n.SNI, err = x.line("REALITY SNI: ")
+		n.SNI, err = x.realitySNI()
 	case "xhttp-tls", "xhttp-cdn":
 		n.Domain, err = x.line("域名: ")
 	}
@@ -366,6 +366,26 @@ func (x xrayCLI) nodeWizard(n *xray.NodeOptions) error {
 	return err
 }
 
+func (x xrayCLI) realitySNI() (string, error) {
+	answer, err := x.line("REALITY SNI [auto / list / domain]: ")
+	if err != nil || answer != "list" {
+		return answer, err
+	}
+	sites := xray.RealitySites()
+	for i, host := range sites {
+		fmt.Fprintf(x.out, "%2d) %s\n", i+1, host)
+	}
+	answer, err = x.line("选择站点: ")
+	if err != nil {
+		return "", err
+	}
+	i, err := strconv.Atoi(answer)
+	if err != nil || i < 1 || i > len(sites) {
+		return "", fmt.Errorf("invalid REALITY site selection")
+	}
+	return sites[i-1], nil
+}
+
 func (x xrayCLI) selectNode(args []string) (string, error) {
 	if len(args) == 0 {
 		if err := x.run("list", nil); err != nil {
@@ -410,7 +430,7 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 		}
 		switch choice {
 		case "1":
-			edit.SNI, err = x.line("REALITY SNI: ")
+			edit.SNI, err = x.realitySNI()
 		case "2":
 			edit.RotateShortIDs = true
 		case "3":

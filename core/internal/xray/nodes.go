@@ -71,6 +71,9 @@ func readNode(tag string) (node, error) {
 }
 
 func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (string, error) {
+	if (options.Type == "vision" || options.Type == "xhttp-reality") && (options.SNI == "" || options.SNI == "auto") {
+		options.SNI = selectRealitySite(ctx)
+	}
 	if err := normalizeNode(&options); err != nil {
 		return "", err
 	}
@@ -168,7 +171,7 @@ func normalizeNode(o *NodeOptions) error {
 		return fmt.Errorf("invalid Xray listen port")
 	}
 	if o.Fingerprint == "" {
-		o.Fingerprint = "chrome"
+		o.Fingerprint = defaultFingerprint(o.Type == "vision" || o.Type == "xhttp-reality")
 	}
 	if !validFingerprint(o.Fingerprint) {
 		return fmt.Errorf("invalid uTLS fingerprint")
@@ -420,6 +423,9 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 				return fmt.Errorf("these changes require a REALITY node")
 			}
 			if options.SNI != "" {
+				if options.SNI == "auto" {
+					options.SNI = selectRealitySite(ctx)
+				}
 				if !config.IsValidDomain(options.SNI) {
 					return fmt.Errorf("invalid REALITY server name")
 				}
