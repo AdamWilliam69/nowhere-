@@ -27,12 +27,6 @@ func parseUFWAdded(output string) []ufwRule {
 		if len(fields) > 0 && (fields[0] == "log" || fields[0] == "log-all") {
 			fields = fields[1:]
 		}
-		for i, field := range fields {
-			if field == "comment" {
-				fields = fields[:i]
-				break
-			}
-		}
 		if len(fields) == 0 || fields[0] == "on" || fields[0] == "out" {
 			continue
 		}
@@ -66,7 +60,7 @@ func ufwWords(line string) []string {
 	var words []string
 	var word strings.Builder
 	var quote rune
-	escaped := false
+	escaped, quoted := false, false
 	for _, c := range line {
 		switch {
 		case escaped:
@@ -74,6 +68,7 @@ func ufwWords(line string) []string {
 			escaped = false
 		case c == '\\' && quote != '\'':
 			escaped = true
+			quoted = true
 		case quote != 0:
 			if c == quote {
 				quote = 0
@@ -82,11 +77,18 @@ func ufwWords(line string) []string {
 			}
 		case c == '\'' || c == '"':
 			quote = c
+			quoted = true
 		case c == ' ' || c == '\t':
 			if word.Len() > 0 {
+				// UFW prints the comment verbatim inside single quotes.
+				// Its punctuation does not belong to the rule's syntax.
+				if !quoted && len(words) >= 3 && word.String() == "comment" {
+					return words
+				}
 				words = append(words, word.String())
 				word.Reset()
 			}
+			quoted = false
 		default:
 			word.WriteRune(c)
 		}

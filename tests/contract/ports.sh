@@ -110,7 +110,7 @@ printf '%s\n' "$*" >> "$TEST_LOG"
 if [ "$*" = 'show added' ]; then
     cat <<'RULES'
 Added user rules (see 'ufw status' for running firewall):
-ufw limit log 2022/tcp comment 'primary SSH port'
+ufw limit log 2022/tcp comment 'operator's primary SSH port'
 ufw allow 'Nginx Full'
 ufw allow in on lo to any port 8080 proto tcp
 ufw allow from 192.0.2.10 to any port 28000 proto tcp
