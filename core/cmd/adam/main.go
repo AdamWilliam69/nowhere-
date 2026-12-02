@@ -220,6 +220,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		printDoctorText(stdout, rep, loc)
 		return 0
 
+	case "tune":
+		return handleTuning(rest, stdout, stderr, opts, loc)
+
 	case "fw", "firewall":
 		return handleFirewall(rest, stdout, stderr, opts, loc)
 

@@ -109,6 +109,7 @@ jobs:
             run_contract tunnel-repair
             run_contract proxy-updates /release-proxy
             run_contract proxy-cli /release-proxy
+            run_contract tuning /release-proxy
             run_contract maintenance-daily /cert-fixture
             run_contract companion-update /release-proxy
             run_contract realm-repair

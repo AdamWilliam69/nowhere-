@@ -125,3 +125,33 @@ func Import(ctx context.Context, control service.Controller, archive string) err
 	_, err = applyChanges(ctx, control, ops, cfg)
 	return err
 }
+
+// AdaptIPv6 updates managed wildcard routes and preserves explicitly bound addresses.
+func AdaptIPv6(ctx context.Context, control service.Controller, enabled bool) error {
+	if requireInstalled() != nil {
+		return nil
+	}
+	rows, err := Rules()
+	if err != nil {
+		return err
+	}
+	next := "0.0.0.0"
+	if enabled {
+		next = "::"
+	}
+	var changes []Change
+	for _, row := range rows {
+		address := strings.Trim(row.Values["RULE_LIP"], "[]")
+		if address != next && (address == "::" || address == "0.0.0.0") {
+			changes = append(changes, Change{Action: "edit", ID: row.ID, Fields: map[string]string{"RULE_LIP": next}})
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	if control.Init != "none" && control.Control(ctx, "is-active", unit) != nil {
+		control.Init = "none"
+	}
+	_, err = Mutate(ctx, control, changes)
+	return err
+}

@@ -341,3 +341,58 @@ func syncPorts(ctx context.Context) error {
 	}
 	return err
 }
+
+// AdaptIPv6 updates wildcard listeners after the kernel changes address family.
+func AdaptIPv6(ctx context.Context, control service.Controller, enabled bool) error {
+	if _, err := os.Lstat(Binary); os.IsNotExist(err) {
+		return nil
+	}
+	if _, err := os.Lstat(mainConfig); os.IsNotExist(err) {
+		return nil
+	}
+	lease, err := acquireLock(ctx)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
+	listeners, err := Listeners()
+	if err != nil {
+		return err
+	}
+	var changes []fileEdit
+	active := false
+	for _, listener := range listeners {
+		path, unit := mainConfig, "snell"
+		if !listener.Primary {
+			path, unit = extraPath(listener.Port), "snell-port@"+strconv.Itoa(listener.Port)
+		}
+		raw, err := readRegular(path)
+		if err != nil {
+			return err
+		}
+		address := fmt.Sprintf("0.0.0.0:%d", listener.Port)
+		if enabled {
+			address += fmt.Sprintf(",[::]:%d", listener.Port)
+		}
+		lines := strings.Split(string(raw), "\n")
+		for i, line := range lines {
+			key, _, _ := strings.Cut(line, "=")
+			if strings.TrimSpace(key) == "listen" {
+				lines[i] = "listen = " + address
+			}
+		}
+		if next := strings.Join(lines, "\n"); next != string(raw) {
+			changes = append(changes, fileEdit{path, []byte(next)})
+		}
+		if control.Init != "none" && control.Control(ctx, "is-active", unit) == nil {
+			active = true
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	if !active {
+		control.Init = "none"
+	}
+	return applyConfig(ctx, control, changes, 0)
+}

@@ -231,6 +231,14 @@ esac
 	targets[companionHost] = []byte(companion)
 	targets[companionHost+".sha256"] = []byte(fmt.Sprintf("%x  nowhere-install.sh\n", sha256.Sum256([]byte(companion))))
 
+	const tcpfit = `#!/bin/sh
+VERSION="fixture-1"
+printf '%s\n' "$*"
+`
+	const tcpfitHost = "raw.githubusercontent.com/Kylin010/tcpfit/main/"
+	targets[tcpfitHost+"tcpfit.sh"] = []byte(tcpfit)
+	targets[tcpfitHost+"SHA256SUMS"] = []byte(fmt.Sprintf("%x  tcpfit.sh\n", sha256.Sum256([]byte(tcpfit))))
+
 	tlsConfig, certPEM, err := fixtureTLS()
 	if err != nil {
 		return err

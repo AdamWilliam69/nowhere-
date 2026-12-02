@@ -135,29 +135,11 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 		if blockChina {
 			ensureGeo(ctx)
 		}
-		base, err := renderBase(forwards, blockChina, hasData("geoip.dat"), hasData("geosite.dat"))
+		files, err := baseChanges(forwards, blockChina, gid)
 		if err != nil {
 			return err
 		}
-		var forwardJSON []byte
-		if len(forwards) > 0 {
-			forwardJSON, err = formatted(map[string][]inbound{"inbounds": forwards})
-			if err != nil {
-				return err
-			}
-		}
-		for _, file := range []struct {
-			name string
-			data []byte
-		}{
-			{"00-base.json", base}, {"20-forward.json", forwardJSON},
-		} {
-			change, err := stageFile(filepath.Join(fragmentDir, file.name), 0o640, gid, file.data)
-			if err != nil {
-				return err
-			}
-			changes = append(changes, change)
-		}
+		changes = append(changes, files...)
 	}
 	for _, n := range nodes {
 		if !syncReality || (n.settings["N_TYPE"] != "vision" && n.settings["N_TYPE"] != "xhttp-reality") {
@@ -257,6 +239,34 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 		return ctl.Control(ctx, "enable", unit)
 	}
 	return err
+}
+
+func baseChanges(forwards []inbound, blockChina bool, gid int) ([]fileChange, error) {
+	var changes []fileChange
+	base, err := renderBase(forwards, blockChina, hasData("geoip.dat"), hasData("geosite.dat"))
+	if err != nil {
+		return nil, err
+	}
+	var forwardJSON []byte
+	if len(forwards) > 0 {
+		forwardJSON, err = formatted(map[string][]inbound{"inbounds": forwards})
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, file := range []struct {
+		name string
+		data []byte
+	}{
+		{"00-base.json", base}, {"20-forward.json", forwardJSON},
+	} {
+		change, err := stageFile(filepath.Join(fragmentDir, file.name), 0o640, gid, file.data)
+		if err != nil {
+			return nil, err
+		}
+		changes = append(changes, change)
+	}
+	return changes, nil
 }
 
 func validateConfig(ctx context.Context, ctl service.Controller, executable, assets string) error {
