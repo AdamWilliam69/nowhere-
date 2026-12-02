@@ -141,7 +141,7 @@ func publish(out, tag, repo string) error {
 	if err := verifyAssets(out); err != nil {
 		return err
 	}
-	args := []string{"release", "upload", tag, "--repo", repo, "--clobber"}
+	args := []string{"release", "upload", tag, "--repo", repo, "--clobber"} // --clobber overwrites same-name assets when re-staging a v9+ release.
 	if _, err := capture("gh", "release", "view", tag, "--repo", repo); err != nil {
 		args = []string{"release", "create", tag, "--repo", repo, "--verify-tag", "--generate-notes"}
 	}
