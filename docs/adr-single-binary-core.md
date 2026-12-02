@@ -62,7 +62,7 @@ v8.9 fetches `nowhere-install.sh` and its checksum from fixed raw URLs on `main`
 ADAM_BUILD_RELEASE_TAG="$TAG" ./scripts/build-core.sh "$OUT"
 ```
 
-At release approval, the tagged release must serve the verified binaries before the raw endpoints serve the staged bridge and matching checksum. The bridge passes the old updater's syntax and version checks. Its version check has no side effects. The first regular `adam` command after the old updater installs the native executable, switches the shortcuts and maintenance schedule, then dispatches that command. Keep the two raw files available for users who upgrade later. The original published v8.9 files remain available from their existing tag. [v8.9 release](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
+At release approval, the tagged release must serve the verified binaries before the raw endpoints serve the staged bridge and matching checksum. The bridge passes the old updater's syntax and version checks. Its version check has no side effects. The first regular `adam` command after the old updater installs the native executable, switches the shortcuts and maintenance schedule, then dispatches that command. If v8.9's daily updater stages the bridge, scheduled jobs keep using the backed-up Bash manager until that first command. Keep the two raw files available for users who upgrade later. The original published v8.9 files remain available from their existing tag. [v8.9 release](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
 ## 6. Regression Coverage
 

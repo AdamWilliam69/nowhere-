@@ -102,6 +102,33 @@ TOOL
     test ! -e /usr/local/bin/adam-core
     test "$(sha256sum < /usr/local/bin/adam-nowhere-manager.sh.bak)" = "$(sha256sum < "$legacy")"
     test "$(sha256sum < /usr/local/bin/adam-nowhere-manager.sh)" = "$(sha256sum < "$stage/nowhere-install.sh")"
+
+    # v8.9's automatic updater immediately re-execs the installed manager.
+    # The previous maintenance implementation must keep running until activation.
+    install -m 755 "$legacy" /usr/local/bin/adam-nowhere-manager.sh
+    mkdir -p /etc/adam
+    printf 'MAINT_SCRIPT_AUTO="1"\nMAINT_DAILY_RESTART="1"\n' > /etc/adam/maintain.env
+    cat > "$tmp/bin/systemctl" <<'TOOL'
+#!/bin/sh
+case "$*" in
+    'is-active --quiet snell') exit 0 ;;
+    'restart snell') touch "$TEST_STAGE_RESTART"; exit 0 ;;
+    *) exit 1 ;;
+esac
+TOOL
+    chmod +x "$tmp/bin/systemctl"
+    export TEST_STAGE_RESTART="$tmp/legacy-restarted"
+    : > "$TEST_CALLS"
+    /usr/local/bin/adam-nowhere-manager.sh maintain
+    test -e "$TEST_STAGE_RESTART"
+    test ! -e /usr/local/bin/adam-core
+    test "$(sha256sum < /usr/local/bin/adam-nowhere-manager.sh.bak)" = "$(sha256sum < "$legacy")"
+    test "$(sha256sum < /usr/local/bin/adam-nowhere-manager.sh)" = "$(sha256sum < "$stage/nowhere-install.sh")"
+    test "$(wc -l < "$TEST_CALLS")" -eq 2
+    rm "$TEST_STAGE_RESTART"
+    /usr/local/bin/adam-nowhere-manager.sh maintain
+    test -e "$TEST_STAGE_RESTART"
+    test "$(wc -l < "$TEST_CALLS")" -eq 2
     /usr/local/bin/adam --non-interactive help | grep -Fq Usage
 else
     sh "$stage/nowhere-install.sh" --non-interactive help | grep -Fq Usage

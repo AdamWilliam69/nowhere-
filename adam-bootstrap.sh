@@ -33,6 +33,17 @@ esac
             'adam-core-native nowhereV'*) exec "$existing" "$@" ;;
         esac
     fi
+    # v8.9 timers can stage and re-exec this file during maintenance. Keep
+    # running the previous scheduler until an operator invokes another command.
+    case "$0:$ACTION" in
+        /usr/local/bin/adam-nowhere-manager.sh:maintain|/usr/local/bin/adam-nowhere-manager.sh:watchdog)
+            backup="$0.bak"
+            [ -f "$backup" ] && [ -x "$backup" ] ||
+                fail "Legacy maintenance backup is missing. Run adam to finish the migration."
+            export ADAM_REEXEC=1
+            exec "$backup" "$@"
+            ;;
+    esac
 else
     while [ "$#" -gt 0 ]; do
         case "$1" in
