@@ -1,0 +1,293 @@
+package ports
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/service"
+)
+
+type Firewall struct {
+	Runner execx.Runner
+	Output io.Writer
+}
+
+type PortRange struct {
+	First, Last int
+	Protocol    string
+}
+
+func (p PortRange) String() string {
+	base := strconv.Itoa(p.First)
+	if p.First != p.Last {
+		base += ":" + strconv.Itoa(p.Last)
+	}
+	if p.Protocol != "" {
+		base += "/" + p.Protocol
+	}
+	return base
+}
+
+func ParseFirewallPorts(input string) ([]PortRange, error) {
+	input = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, input)
+	var ranges []PortRange
+	for item := range strings.SplitSeq(input, ",") {
+		base, proto, haveProto := strings.Cut(item, "/")
+		if haveProto && proto != "tcp" && proto != "udp" {
+			return nil, fmt.Errorf("invalid firewall port specification %q", item)
+		}
+		first, last, span := strings.Cut(strings.ReplaceAll(base, "-", ":"), ":")
+		lo, hi := portNumber(first), portNumber(first)
+		if span {
+			hi = portNumber(last)
+		}
+		if lo == 0 || hi < lo || (span && hi == lo) {
+			return nil, fmt.Errorf("invalid firewall port specification %q", item)
+		}
+		if span && !haveProto {
+			ranges = append(ranges, PortRange{lo, hi, "tcp"}, PortRange{lo, hi, "udp"})
+		} else {
+			ranges = append(ranges, PortRange{lo, hi, proto})
+		}
+	}
+	return ranges, nil
+}
+
+func (f Firewall) Active(ctx context.Context) (bool, error) {
+	output, err := f.Runner.Output(ctx, "ufw", "status")
+	if err != nil {
+		return false, err
+	}
+	for line := range strings.SplitSeq(string(output), "\n") {
+		switch strings.TrimSpace(line) {
+		case "Status: active":
+			return true, nil
+		case "Status: inactive":
+			return false, nil
+		}
+	}
+	return false, fmt.Errorf("unable to determine UFW status")
+}
+
+func (f Firewall) Show(ctx context.Context, rules bool) error {
+	if !rules && service.DetectFirewall() == "firewalld" {
+		return f.Runner.Run(ctx, "firewall-cmd", "--list-all")
+	}
+	args := []string{"status", "verbose"}
+	if rules {
+		active, err := f.Active(ctx)
+		if err != nil {
+			return err
+		}
+		args = []string{"show", "added"}
+		if active {
+			args = []string{"status", "numbered"}
+		}
+	}
+	return f.Runner.Run(ctx, "ufw", args...)
+}
+
+func (f Firewall) Open(ctx context.Context, ranges []PortRange) error {
+	var result error
+	for _, p := range ranges {
+		err := f.Runner.Run(ctx, "ufw", "allow", p.String())
+		result = errors.Join(result, err)
+	}
+	return result
+}
+
+// Close removes allowed rules for the requested specifications, preserving SSH access.
+func (f Firewall) Close(ctx context.Context, ranges []PortRange, ssh []int, authorize func(string) bool) error {
+	var result error
+	for _, p := range ranges {
+		target := p.String()
+		if p.Protocol != "udp" && slices.ContainsFunc(ssh, func(n int) bool { return p.First <= n && n <= p.Last }) && !authorize(target) {
+			continue
+		}
+		variants := []string{target}
+		if p.Protocol == "" {
+			variants = append(variants, target+"/tcp", target+"/udp")
+		}
+		for _, target := range variants {
+			out, err := f.Runner.CombinedOutput(ctx, "ufw", "delete", "allow", target)
+			if err != nil && !strings.Contains(strings.ToLower(string(out)), "non-existent") {
+				result = errors.Join(result, fmt.Errorf("delete UFW rule %s: %w", target, err))
+			}
+			fmt.Fprint(f.Output, string(out))
+		}
+	}
+	return result
+}
+
+type numberedRule struct {
+	text string
+	ssh  bool
+}
+
+var numberedUFWRule = regexp.MustCompile(`^\[\s*([0-9]+)\s*\]\s*(.+?)\s+(ALLOW|LIMIT|DENY|REJECT)\s+(IN|OUT|FWD)\b.*$`)
+
+func parseNumberedRules(output string, ssh []int) map[int]numberedRule {
+	rows := make(map[int]numberedRule)
+	for line := range strings.SplitSeq(output, "\n") {
+		m := numberedUFWRule.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		target := strings.ReplaceAll(m[2], "-", ":")
+		// Normalize only numeric intervals. The application profile name is kept intact.
+		fields := strings.Fields(m[2])
+		match := func(spec string) bool {
+			base, proto, _ := strings.Cut(spec, "/")
+			return slices.ContainsFunc(ssh, func(p int) bool { return (ufwRule{base, proto}).allows(p, "tcp") })
+		}
+		protected := (m[3] == "ALLOW" || m[3] == "LIMIT") && m[4] == "IN" &&
+			(match(target) || match(m[2]) || slices.Contains(fields, "Anywhere") || slices.ContainsFunc(fields, match))
+		rows[n] = numberedRule{line, protected}
+	}
+	return rows
+}
+
+func (f Firewall) CloseNumbers(ctx context.Context, input string, ssh []int, authorize func(string) bool) error {
+	var numbers []int
+	clean := strings.Join(strings.Fields(input), "")
+	for part := range strings.SplitSeq(clean, ",") {
+		n, err := strconv.Atoi(part)
+		if strings.Trim(part, "0123456789") != "" || err != nil || n < 1 {
+			return fmt.Errorf("invalid UFW rule number %q", part)
+		}
+		numbers = append(numbers, n)
+	}
+	slices.Sort(numbers)
+	numbers = slices.Compact(numbers)
+	slices.Reverse(numbers)
+	active, err := f.Active(ctx)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return fmt.Errorf("UFW rule numbers are only available while the firewall is active")
+	}
+	getRules := func() (map[int]numberedRule, error) {
+		out, err := f.Runner.Output(ctx, "ufw", "status", "numbered")
+		return parseNumberedRules(string(out), ssh), err
+	}
+	rules, err := getRules()
+	if err != nil {
+		return err
+	}
+	for _, n := range numbers {
+		rule, exists := rules[n]
+		if !exists {
+			fmt.Fprintf(f.Output, "UFW rule %d was not found\n", n)
+			continue
+		}
+		if rule.ssh && !authorize(rule.text) {
+			continue
+		}
+		current, err := getRules()
+		if err != nil {
+			return err
+		}
+		if current[n].text != rule.text {
+			return fmt.Errorf("UFW rule %d changed before deletion", n)
+		}
+		if err := f.Runner.Run(ctx, "ufw", "--force", "delete", strconv.Itoa(n)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PrepareEnable admits SSH and managed services and reports other unfiltered listeners.
+func (f Firewall) PrepareEnable(ctx context.Context, registry Registry) (bool, error) {
+	if err := registry.SyncFirewall(ctx, "ufw"); err != nil {
+		return false, err
+	}
+	defaultYes := true
+	if f.Runner.Run(ctx, "systemctl", "is-active", "--quiet", "firewalld") == nil {
+		fmt.Fprintln(f.Output, "firewalld is active")
+		defaultYes = false
+	}
+	rules, _ := f.Runner.Output(ctx, "iptables", "-S", "INPUT")
+	if strings.Contains(string(rules), "-j FWIN") {
+		fmt.Fprintln(f.Output, "The FWIN chain is active on INPUT")
+		defaultYes = false
+	}
+	added, err := f.Runner.Output(ctx, "ufw", "show", "added")
+	if err != nil {
+		return false, err
+	}
+	allowed := parseUFWAdded(string(added))
+	listeners, err := f.Runner.Output(ctx, "ss", "-H", "-tulnp")
+	if err != nil {
+		fmt.Fprintln(f.Output, "Unable to inspect public listeners")
+		return false, nil
+	}
+	seen := make(map[Reservation]bool)
+	for line := range strings.SplitSeq(string(listeners), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 5 || (fields[0] != "tcp" && fields[0] != "udp") {
+			continue
+		}
+		endpoint := fields[4]
+		ip, _, _ := strings.Cut(endpoint, "%")
+		if ip == endpoint {
+			ip = endpoint[:strings.LastIndexByte(endpoint, ':')+1]
+			ip = strings.TrimSuffix(ip, ":")
+		}
+		address, _ := netip.ParseAddr(strings.Trim(ip, "[]"))
+		if address.Unmap().IsLoopback() || address.IsLinkLocalUnicast() {
+			continue
+		}
+		proto, port := fields[0], portNumber(endpointPort(endpoint))
+		if port == 0 || (proto == "udp" && slices.Contains([]int{68, 323, 546, 5353, 5355}, port)) {
+			continue
+		}
+		entry := Reservation{Port: port, Proto: proto}
+		if seen[entry] {
+			continue
+		}
+		seen[entry] = true
+		if !slices.ContainsFunc(allowed, func(rule ufwRule) bool { return rule.allows(port, proto) }) {
+			defaultYes = false
+			fmt.Fprintf(f.Output, "Public listener without an allow rule %s\n", entry.Spec())
+		}
+	}
+	return defaultYes, nil
+}
+
+func (f Firewall) SetActive(ctx context.Context, active bool) error {
+	args := []string{"disable"}
+	if active {
+		args = []string{"--force", "enable"}
+	}
+	if err := f.Runner.Run(ctx, "ufw", args...); err != nil {
+		return err
+	}
+	current, err := f.Active(ctx)
+	if err == nil && active != current {
+		return fmt.Errorf("UFW did not reach the requested state")
+	}
+	return err
+}
+
+func UFWInstalled() bool {
+	_, err := exec.LookPath("ufw")
+	return err == nil
+}

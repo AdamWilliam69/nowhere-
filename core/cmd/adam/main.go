@@ -220,6 +220,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		printDoctorText(stdout, rep, loc)
 		return 0
 
+	case "fw", "firewall":
+		return handleFirewall(rest, stdout, stderr, opts, loc)
+
 	case "cert-status", "certs":
 		return handleCerts(action, rest, argv, stdout, stderr, loc)
 
@@ -535,6 +538,7 @@ func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "  %-46s %s\n", "certs [list|check|sync]", loc.T("检查/同步 Nowhere 证书（仅限 Nowhere；ACME 签发续期及 Caddy/Xray 走 Bash 版）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "cert-status [--json]", loc.T("查看 Nowhere tls=1/tls=2 证书状态（ACME 续期走 Bash 版）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "ports [list|check <spec>|sync [--dry-run]]", loc.T("统一 TCP/UDP 端口注册表与防火墙同步"))
+	fmt.Fprintf(w, "  %-46s %s\n", "fw [list|status|allow|deny|on|off|sync]", loc.T("防火墙管理（ufw）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "apply <file|--env> [--dry-run]", loc.T("声明式无头部署（支持 KEY=VAL 或 KEY=\"VAL\" 配置档）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "doctor [--json]", loc.T("系统、服务与权限一键诊断"))
 	fmt.Fprintf(w, "  %-46s %s\n", "restore <file> [--validate-only] [--root <d>]", loc.T("C1/C2 加固归档安全校验与恢复"))

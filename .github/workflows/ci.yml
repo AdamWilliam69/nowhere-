@@ -88,6 +88,7 @@ jobs:
                 "$image" /bin/sh "/contract/$1.sh" /adam-core "${@:2}"
             }
             run_contract ports --container-live
+            run_contract firewall
             run_contract backup
             run_contract certs /cert-fixture
             run_contract fail2ban
