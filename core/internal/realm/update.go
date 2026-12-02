@@ -148,7 +148,8 @@ func realmVersion(ctx context.Context, path string) (netdl.Version, error) {
 		return netdl.Version{}, err
 	}
 	fields := strings.Fields(string(out))
-	if len(fields) == 2 && fields[0] == "realm" {
+	// Upstream appends a feature list after the program name and version.
+	if len(fields) >= 2 && strings.EqualFold(fields[0], "realm") {
 		return netdl.ParseVersion(fields[1])
 	}
 	if len(fields) == 1 {
