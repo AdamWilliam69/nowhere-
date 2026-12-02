@@ -248,10 +248,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return delegateOrMissing(action, argv, stdout, stderr, loc)
 
 	case "snell":
-		if len(rest) == 1 && rest[0] == "repair" {
-			return handleMaintenanceJob("snell-repair", stdout, stderr)
-		}
-		return delegateOrMissing(action, argv, stdout, stderr, loc)
+		return handleSnell(rest, stdout, stderr, opts, loc)
 
 	case "tunnel":
 		if len(rest) == 1 && rest[0] == "repair" {

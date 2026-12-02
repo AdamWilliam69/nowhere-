@@ -25,13 +25,21 @@ const (
 )
 
 func Repair(ctx context.Context, control service.Controller) error {
-	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-	lease, err := lock.Acquire(wait, "/run/adam-maintain.lock")
-	cancel()
+	lease, err := acquireLock(ctx)
 	if err != nil {
 		return err
 	}
 	defer lease.Close()
+	return repairLocked(ctx, control)
+}
+
+func acquireLock(ctx context.Context) (*os.File, error) {
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return lock.Acquire(wait, "/run/adam-maintain.lock")
+}
+
+func repairLocked(ctx context.Context, control service.Controller) error {
 	if info, err := os.Stat(Binary); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return fmt.Errorf("Snell executable is missing")
 	}
@@ -128,7 +136,7 @@ func Repair(ctx context.Context, control service.Controller) error {
 			continue
 		}
 	}
-	wait, cancel = context.WithTimeout(ctx, 8*time.Second)
+	wait, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	health := service.WaitHealthy(wait, func() error {
 		for _, node := range listeners {

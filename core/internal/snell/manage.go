@@ -1,0 +1,343 @@
+package snell
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/netdl"
+	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/service"
+)
+
+type Listener struct {
+	Port      int
+	Primary   bool
+	Mode, DNS string
+}
+
+func Listeners() ([]Listener, error) {
+	primary, extras := ports.SnellPorts(ports.Paths{SnellConf: mainConfig, SnellPortDir: extraDir})
+	if primary == 0 {
+		return nil, fmt.Errorf("Snell is missing its primary listener")
+	}
+	ordered := append([]int{primary}, extras...)
+	listeners := make([]Listener, 0, len(ordered))
+	for index, port := range ordered {
+		file := mainConfig
+		if index != 0 {
+			file = extraPath(port)
+		}
+		cfg, err := ReadConfig(file)
+		if err != nil {
+			return nil, err
+		}
+		listeners = append(listeners, Listener{Port: port, Primary: index == 0, Mode: cfg.Mode, DNS: cfg.DNS})
+	}
+	return listeners, nil
+}
+
+func Settings() (map[string]string, error) {
+	cfg, err := config.ParseSafeEnvFile(statePath, nil)
+	if os.IsNotExist(err) {
+		return map[string]string{}, nil
+	}
+	return cfg, err
+}
+
+func ChangeSettings(ctx context.Context, values map[string]string) error {
+	if err := validateSettings(values); err != nil {
+		return err
+	}
+	lease, err := acquireLock(ctx)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
+	return saveSettings(values)
+}
+
+func validateSettings(values map[string]string) error {
+	for key, value := range values {
+		switch key {
+		case "SNELL_CHANNEL":
+			if value != "beta" && value != "stable" {
+				return fmt.Errorf("Snell channel must be stable or beta")
+			}
+		case "SNELL_PUBLIC_HOST":
+			if value != "" && !config.IsSafeHost(value) {
+				return fmt.Errorf("invalid Snell public host")
+			}
+		case "SNELL_NODE_NAME":
+			if strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") != "" {
+				return fmt.Errorf("invalid Snell node name")
+			}
+		default:
+			return fmt.Errorf("invalid Snell setting %s", key)
+		}
+	}
+	return nil
+}
+
+func saveSettings(newValues map[string]string) error {
+	values, err := Settings()
+	if err != nil {
+		return err
+	}
+	for key, value := range newValues {
+		values[key] = value
+	}
+	return config.WriteSafeEnvAtomic(statePath, values, 0o750, 0o600)
+}
+
+func ClientLines(ctx context.Context) ([]string, error) {
+	listeners, err := Listeners()
+	if err != nil {
+		return nil, err
+	}
+	state, err := Settings()
+	if err != nil {
+		return nil, err
+	}
+	major := uint32(supportedMajor)
+	if tag, err := installedTag(ctx); err == nil {
+		if version, err := netdl.ParseVersion(tag); err == nil {
+			major = version.Major()
+		}
+	}
+	host := state["SNELL_PUBLIC_HOST"]
+	if host == "" {
+		host = netdl.PublicHost(ctx)
+	}
+	if host == "" {
+		return nil, fmt.Errorf("Snell requires a public host to export client settings")
+	}
+	base := defaultValue(state["SNELL_NODE_NAME"], fmt.Sprintf("Snell-v%d", major))
+	var lines []string
+	for _, listener := range listeners {
+		name, file := base, mainConfig
+		if !listener.Primary {
+			name += "-" + strconv.Itoa(listener.Port)
+			file = extraPath(listener.Port)
+		}
+		cfg, err := ReadConfig(file)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, fmt.Sprintf("%s = snell, %s, %d, psk=%s, version=%d, mode=%s, reuse=true",
+			name, host, listener.Port, cfg.PSK, major, cfg.Mode))
+	}
+	return lines, nil
+}
+
+func Configure(ctx context.Context, control service.Controller, action string, next Config, client map[string]string) error {
+	lease, err := acquireLock(ctx)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
+	if err := validateSettings(client); err != nil {
+		return err
+	}
+	previous, err := readRegular(statePath)
+	if err != nil {
+		return err
+	}
+	if len(client) != 0 {
+		if err := saveSettings(client); err != nil {
+			return err
+		}
+	}
+	if next == (Config{}) && action == "edit" {
+		return nil
+	}
+	err = configureLocked(ctx, control, action, next)
+	if err != nil && len(client) != 0 {
+		return errors.Join(err, restoreSettings(previous))
+	}
+	return err
+}
+
+func configureLocked(ctx context.Context, control service.Controller, action string, next Config) error {
+	old, err := Listeners()
+	if err != nil {
+		return err
+	}
+	primary := old[0].Port
+	used := func(port int) bool { return slices.ContainsFunc(old, func(l Listener) bool { return l.Port == port }) }
+	if next.Port == 0 && action == "add" {
+		next.Port, err = choosePort(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if action == "add" || (action == "edit" && next.Port > 0 && next.Port != primary) {
+		if used(next.Port) {
+			return fmt.Errorf("Snell already configures port %d", next.Port)
+		}
+		if err := checkPort(ctx, next.Port); err != nil {
+			return err
+		}
+	}
+	var changes []fileEdit
+	var stop int
+	switch action {
+	case "edit":
+		cfg, err := encodeConfig(mainConfig, next)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, fileEdit{mainConfig, cfg})
+	case "add":
+		file := extraPath(next.Port)
+		cfg, err := encodeConfig(file, next)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, fileEdit{file, cfg})
+	case "delete":
+		if !used(next.Port) || len(old) == 1 {
+			return fmt.Errorf("cannot delete listener %d; uninstall Snell to remove its last port", next.Port)
+		}
+		stop = next.Port
+		if next.Port == primary {
+			stop = old[1].Port
+			raw, err := readRegular(extraPath(stop))
+			if err != nil {
+				return err
+			}
+			changes = append(changes, fileEdit{mainConfig, raw})
+		}
+		changes = append(changes, fileEdit{extraPath(stop), nil})
+	default:
+		return fmt.Errorf("invalid Snell configuration action")
+	}
+	return applyConfig(ctx, control, changes, stop)
+}
+
+type fileEdit struct {
+	path string
+	next []byte
+}
+
+func applyConfig(ctx context.Context, control service.Controller, changes []fileEdit, stop int) error {
+	for _, path := range []string{configDir, extraDir} {
+		if err := os.MkdirAll(path, 0o750); err != nil {
+			return err
+		}
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+			return fmt.Errorf("invalid Snell configuration directory")
+		}
+	}
+	var before []fileEdit
+	restore := func(cause error) error {
+		for i := len(before) - 1; i >= 0; i-- {
+			cause = errors.Join(cause, before[i].save())
+		}
+		recover, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+		defer cancel()
+		return errors.Join(cause, repairLocked(recover, control))
+	}
+	if control.Init != "none" && stop != 0 {
+		unit := "snell-port@" + strconv.Itoa(stop)
+		if control.Control(ctx, "is-enabled", unit) == nil || control.Control(ctx, "is-active", unit) == nil {
+			if err := control.Control(ctx, "disable", unit); err != nil {
+				return err
+			}
+		}
+	}
+	for _, change := range changes {
+		raw, err := readRegular(change.path)
+		if err != nil {
+			return restore(err)
+		}
+		before = append(before, fileEdit{change.path, raw})
+		if err := change.save(); err != nil {
+			return restore(err)
+		}
+	}
+	if err := repairLocked(ctx, control); err != nil {
+		return restore(err)
+	}
+	return syncPorts(ctx)
+}
+
+func (e fileEdit) save() error {
+	if e.next != nil {
+		return config.WriteAtomic(e.path, e.next, 0o640)
+	}
+	if err := os.Remove(e.path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func readRegular(path string) ([]byte, error) {
+	st, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > 65536 {
+		return nil, fmt.Errorf("invalid Snell configuration file")
+	}
+	return os.ReadFile(path)
+}
+
+func extraPath(port int) string {
+	return filepath.Join(extraDir, strconv.Itoa(port)+".conf")
+}
+
+func checkPort(ctx context.Context, port int) error {
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("invalid Snell port")
+	}
+	registry := ports.Collect(ports.Discover(ctx, ""))
+	if owner, busy := registry.CheckConflict(port, "tcp", ""); busy {
+		return fmt.Errorf("port %d/tcp is owned by %s", port, owner)
+	}
+	busy, err := ports.ListeningOther(ctx, port, "tcp", "snell-server")
+	if err != nil {
+		return err
+	}
+	if busy {
+		return fmt.Errorf("port %d/tcp is already listening", port)
+	}
+	return nil
+}
+
+func choosePort(ctx context.Context) (int, error) {
+	for range 50 {
+		n, err := rand.Int(rand.Reader, big.NewInt(35001))
+		if err != nil {
+			return 0, err
+		}
+		port := 20000 + int(n.Int64())
+		if err := checkPort(ctx, port); err == nil {
+			return port, nil
+		}
+	}
+	return 0, fmt.Errorf("no available Snell port was found")
+}
+
+func syncPorts(ctx context.Context) error {
+	registry := ports.Collect(ports.Discover(ctx, ""))
+	err := registry.Reserve()
+	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
+	if status, query := runner.Output(ctx, "ufw", "status"); query == nil && strings.Contains(string(status), "Status: active") {
+		err = errors.Join(err, registry.SyncFirewall(ctx, "ufw"))
+	}
+	return err
+}

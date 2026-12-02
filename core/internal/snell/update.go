@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -40,43 +39,13 @@ func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
 	if err != nil || state["SNELL_AUTO_UPDATE"] != "1" {
 		return "", err
 	}
-	arch := map[string]string{"amd64": "amd64", "arm64": "aarch64", "386": "i386", "arm": "armv7l"}[runtime.GOARCH]
-	if arch == "" {
-		return "", fmt.Errorf("Snell release is unsupported on %s", runtime.GOARCH)
-	}
-	currentTag, err := installedTag(ctx)
-	if err != nil {
-		return "", err
-	}
-	current, err := netdl.ParseVersion(currentTag)
-	if err != nil || current.Major() != supportedMajor {
-		return "", err
-	}
-	client := netdl.New().SameOrigin()
-	tags, err := discover(ctx, client, arch, currentTag)
-	if err != nil {
-		return "", err
-	}
-	tag := latest(tags, supportedMajor, state["SNELL_CHANNEL"] == "stable")
-	if tag == "" {
-		return "", nil
-	}
-	next, err := netdl.ParseVersion(tag)
-	if err != nil || next.Compare(current) <= 0 {
-		return "", err
-	}
-	work, err := os.MkdirTemp("", "adam-snell-update-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(work)
-	candidate, err := fetch(ctx, client, tag, arch, work)
-	if err != nil {
-		return "", err
-	}
+	return updateLocked(ctx, ctl, state["SNELL_CHANNEL"], true)
+}
+
+func upgrade(ctx context.Context, ctl service.Controller, candidate, tag string) error {
 	stateDir, err := os.Lstat(configDir)
 	if err != nil || !stateDir.IsDir() {
-		return "", fmt.Errorf("Snell state directory must be a regular directory")
+		return fmt.Errorf("Snell state directory must be a regular directory")
 	}
 
 	type listener struct {
@@ -128,14 +97,14 @@ func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return err
 	}
 	if err := service.UpgradeBinaryWithCommit(Binary, candidate, Binary+".previous", restart, health, func() error {
 		return config.WriteAtomic(versionPath, []byte(tag+"\n"), 0o644)
 	}); err != nil {
-		return "", err
+		return err
 	}
-	return tag, nil
+	return nil
 }
 
 func installedTag(ctx context.Context) (string, error) {

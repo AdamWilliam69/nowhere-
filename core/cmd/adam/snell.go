@@ -1,0 +1,379 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/prompt"
+	"github.com/siyep/nowhere-/core/internal/service"
+	"github.com/siyep/nowhere-/core/internal/snell"
+)
+
+type snellCLI struct {
+	control service.Controller
+	ui      *prompt.Prompter
+	opts    cliOpts
+	loc     i18n.Localizer
+	out     io.Writer
+}
+
+func handleSnell(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
+	screen := snellCLI{
+		control: service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")),
+			Runner: execx.Runner{Out: stdout, Err: stderr}},
+		ui: prompt.New(os.Stdin, stderr), opts: opts, loc: loc, out: stdout,
+	}
+	var err error
+	if len(args) == 0 || args[0] == "menu" {
+		err = screen.menu()
+	} else {
+		err = screen.run(args[0], args[1:])
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func (s snellCLI) run(action string, args []string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	switch action {
+	case "ports":
+		return s.showPorts()
+	case "config", "info":
+		lines, err := snell.ClientLines(ctx)
+		for _, line := range lines {
+			fmt.Fprintln(s.out, line)
+		}
+		return err
+	case "status":
+		return snell.Status(ctx, s.control)
+	case "logs":
+		return snell.Logs(context.Background(), s.control, s.interactive())
+	case "health":
+		return snell.Healthy(ctx, s.control)
+	}
+	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
+		return fmt.Errorf("Snell configuration changes require root on the live host")
+	}
+	switch action {
+	case "install", "reconfig", "add-port":
+		return s.configure(ctx, action, args)
+	case "update", "check":
+		version, err := snell.Update(ctx, s.control)
+		if err == nil && version != "" {
+			fmt.Fprintln(s.out, "Snell "+version)
+		}
+		return err
+	case "del-port":
+		return s.deletePort(ctx, args)
+	case "auto":
+		return s.auto(ctx, args)
+	case "repair":
+		if handleMaintenanceJob("snell-repair", s.out, s.control.Runner.Err) != 0 {
+			return fmt.Errorf("Snell repair failed")
+		}
+		return nil
+	case "restart":
+		return snell.Repair(ctx, s.control)
+	case "uninstall":
+		return s.uninstall(ctx)
+	default:
+		return fmt.Errorf("unknown Snell command %q", action)
+	}
+}
+
+func (s snellCLI) configure(ctx context.Context, action string, args []string) error {
+	fs := flag.NewFlagSet("snell "+action, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	port := fs.Int("port", 0, "listen port")
+	mode := fs.String("mode", "", "Snell traffic mode")
+	dns := fs.String("dns", "", "DNS address preference")
+	fs.String("public-host", "", "client-facing host")
+	fs.String("name", "", "client node name")
+	fs.String("channel", "", "release channel")
+	tag := fs.String("tag", "", "official release tag")
+	auto := fs.Bool("auto", false, "enable scheduled updates")
+	pskFile := fs.String("psk-file", "", "file containing the PSK")
+	rotate := fs.Bool("generate-psk", false, "generate a new PSK")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 || *port < 0 || *port > 65535 {
+		return fmt.Errorf("invalid Snell configuration arguments")
+	}
+	changes := snell.Config{Port: *port, Mode: *mode, DNS: *dns, GeneratePSK: *rotate}
+	values := make(map[string]string)
+	fs.Visit(func(f *flag.Flag) {
+		if key := map[string]string{"public-host": "SNELL_PUBLIC_HOST", "name": "SNELL_NODE_NAME", "channel": "SNELL_CHANNEL"}[f.Name]; key != "" {
+			values[key] = f.Value.String()
+		}
+	})
+	if *pskFile != "" {
+		info, err := os.Lstat(*pskFile)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 256 {
+			return fmt.Errorf("Snell PSK file must be a regular file of at most 256 bytes")
+		}
+		file, err := os.Open(*pskFile)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		psk, err := io.ReadAll(io.LimitReader(file, 257))
+		if err != nil || len(psk) > 256 {
+			return fmt.Errorf("invalid Snell PSK file")
+		}
+		changes.PSK = strings.TrimSpace(string(psk))
+	}
+	if len(args) == 0 && s.interactive() {
+		if err := s.readConfiguration(action, &changes, values); err != nil {
+			return err
+		}
+	}
+	if changes.Mode == "unsafe-raw" && s.interactive() {
+		ok, err := s.ask("unsafe-raw 为明文传输，确认？")
+		if err != nil || !ok {
+			return err
+		}
+	}
+	if action == "install" {
+		version, err := snell.Install(ctx, s.control, *tag, changes, values)
+		if err != nil {
+			return err
+		}
+		if version != "" {
+			fmt.Fprintln(s.out, "Snell "+version)
+		}
+		if *auto {
+			return s.auto(ctx, []string{"on"})
+		}
+		return nil
+	}
+	if *tag != "" || *auto {
+		return fmt.Errorf("release settings require snell install or snell auto")
+	}
+	switch action {
+	case "reconfig":
+		return snell.Configure(ctx, s.control, "edit", changes, values)
+	case "add-port":
+		if len(values) != 0 {
+			return fmt.Errorf("client settings belong to snell reconfig")
+		}
+		return snell.Configure(ctx, s.control, "add", changes, nil)
+	}
+	return nil
+}
+
+func (s snellCLI) readConfiguration(action string, cfg *snell.Config, state map[string]string) error {
+	get := func(label string) (string, error) { return s.ui.Line(s.loc.T(label) + " ") }
+	port, err := get("本机监听端口 (1-65535): ")
+	if err != nil {
+		return err
+	}
+	if port != "" {
+		p, err := strconv.Atoi(port)
+		if err != nil || p < 1 || p > 65535 {
+			return fmt.Errorf("invalid Snell port")
+		}
+		cfg.Port = p
+	}
+	psk, err := s.ui.Secret(s.loc.T("PSK（回车自动生成 32-48 位随机串；自定义需 12-255 位，仅限字母、数字、- 和 _）:") + " ")
+	if err != nil {
+		return err
+	}
+	if action == "reconfig" && psk == "generate" {
+		cfg.GeneratePSK = true
+	} else {
+		cfg.PSK = psk
+	}
+	cfg.Mode, err = get("mode [default/unshaped/unsafe-raw]")
+	if err != nil {
+		return err
+	}
+	cfg.DNS, err = get("DNS [default/prefer-ipv4/prefer-ipv6/ipv4-only/ipv6-only]")
+	if err != nil {
+		return err
+	}
+	if action == "add-port" {
+		return nil
+	}
+	for _, field := range []struct{ key, label string }{
+		{"SNELL_PUBLIC_HOST", "公网地址"},
+		{"SNELL_NODE_NAME", "节点名称"},
+		{"SNELL_CHANNEL", "通道 [beta/stable]"},
+	} {
+		value, err := get(field.label)
+		if err != nil {
+			return err
+		}
+		if value != "" {
+			state[field.key] = value
+		}
+	}
+	return nil
+}
+
+func (s snellCLI) auto(ctx context.Context, args []string) error {
+	if len(args) > 1 {
+		return fmt.Errorf("usage: adam snell auto [on|off|stable|beta]")
+	}
+	action := "toggle"
+	if len(args) == 1 {
+		action = args[0]
+	} else if s.interactive() {
+		ans, err := s.ui.Line("Snell auto [on/off/beta/stable]: ")
+		if err != nil {
+			return err
+		}
+		if ans != "" {
+			action = ans
+		}
+	}
+	switch action {
+	case "stable", "beta":
+		return snell.ChangeSettings(ctx, map[string]string{"SNELL_CHANNEL": action})
+	case "on", "off", "toggle":
+		if handleMaintenanceSettings([]string{"setting", "snell", action}, s.out, s.control.Runner.Err, s.opts, s.loc) != 0 {
+			return fmt.Errorf("could not change scheduled Snell updates")
+		}
+		return nil
+	default:
+		return fmt.Errorf("usage: adam snell auto [on|off|stable|beta]")
+	}
+}
+
+func (s snellCLI) showPorts() error {
+	rows, err := snell.Listeners()
+	if err != nil {
+		return err
+	}
+	for i, row := range rows {
+		label := s.loc.T("附加端口")
+		if row.Primary {
+			label = s.loc.T("主端口")
+		}
+		fmt.Fprintf(s.out, "%d) %s %d  mode %s  dns %s\n", i+1, label, row.Port, row.Mode, row.DNS)
+	}
+	return nil
+}
+
+func (s snellCLI) deletePort(ctx context.Context, args []string) error {
+	rows, err := snell.Listeners()
+	if err != nil {
+		return err
+	}
+	if len(args) > 1 {
+		return fmt.Errorf("usage: adam snell del-port [port]")
+	}
+	var target int
+	if len(args) == 1 {
+		target, err = strconv.Atoi(args[0])
+		if err != nil {
+			return err
+		}
+	} else {
+		if !s.interactive() {
+			return fmt.Errorf("snell del-port requires a port")
+		}
+		if err := s.showPorts(); err != nil {
+			return err
+		}
+		ans, err := s.ui.Line(s.loc.T("输入要删除的序号（回车取消）:") + " ")
+		if err != nil || ans == "" {
+			return err
+		}
+		index, err := strconv.Atoi(ans)
+		if err != nil || index < 1 || index > len(rows) {
+			return fmt.Errorf("invalid Snell listener number")
+		}
+		target = rows[index-1].Port
+	}
+	if !s.opts.AssumeYes {
+		if !s.interactive() {
+			return fmt.Errorf("snell del-port requires confirmation")
+		}
+		ok, err := s.ask(fmt.Sprintf("Remove Snell port %d?", target))
+		if err != nil || !ok {
+			return err
+		}
+	}
+	if len(rows) == 1 && rows[0].Port == target {
+		return s.uninstall(ctx)
+	}
+	return snell.Configure(ctx, s.control, "delete", snell.Config{Port: target}, nil)
+}
+
+func (s snellCLI) uninstall(ctx context.Context) error {
+	if !s.interactive() || s.opts.AssumeYes {
+		return fmt.Errorf("Snell uninstall requires interactive confirmation")
+	}
+	ok, err := s.ask("卸载 Snell")
+	if err != nil || !ok {
+		return err
+	}
+	purge, err := s.ask("同时删除规则配置目录")
+	if err != nil {
+		return err
+	}
+	return snell.Uninstall(ctx, s.control, purge)
+}
+
+func (s snellCLI) ask(label string) (bool, error) {
+	response, err := s.ui.Line(s.loc.T(label) + " [y/N]: ")
+	return yes(response), err
+}
+
+func (s snellCLI) interactive() bool {
+	return s.ui.IsTerminal() && !s.opts.NonInteractive
+}
+
+func (s snellCLI) menu() error {
+	if !s.interactive() {
+		return fmt.Errorf("usage: adam snell [install|update|config|reconfig|ports|add-port|del-port|status|health|repair|logs|restart|auto|uninstall]")
+	}
+	items := []struct{ command, label string }{
+		{"install", "安装 Snell"},
+		{"update", "检查并更新到官方最新版"},
+		{"config", "查看配置 / Surge 节点配置行（全部端口）"},
+		{"reconfig", "修改主端口配置（端口 / PSK / mode / DNS 偏好 / 节点名）"},
+		{"add-port", "新增 Snell 端口配置"},
+		{"del-port", "删除 Snell 端口配置"},
+		{"auto", "自动更新"},
+		{"health", "健康检查（只检测）"},
+		{"repair", "一键修复（单元 / 保留端口 / 防火墙 / 保活定时器）"},
+		{"status", "服务状态"},
+		{"logs", "实时日志"},
+		{"restart", "重启服务"},
+		{"uninstall", "卸载"},
+	}
+	for {
+		fmt.Fprintln(s.out, "Snell")
+		for i, item := range items {
+			fmt.Fprintf(s.out, "  %d) %s\n", i+1, s.loc.T(item.label))
+		}
+		fmt.Fprintln(s.out, "  0) "+s.loc.T("返回主菜单"))
+		ans, err := s.ui.Line(s.loc.T("请选择") + " [0-13]: ")
+		if err == io.EOF || ans == "0" {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		i, err := strconv.Atoi(ans)
+		if err == nil && i >= 1 && i <= len(items) {
+			if err := s.run(items[i-1].command, nil); err != nil {
+				fmt.Fprintln(s.control.Runner.Err, err)
+			}
+		}
+	}
+}

@@ -95,7 +95,7 @@ func readSnell(dir string, cfg map[string]string, fallbackHost string) []snellNo
 	name := first(cfg["SNELL_NODE_NAME"], fmt.Sprintf("Snell-v%d", major))
 	var nodes []snellNode
 	add := func(file string, extra bool) {
-		kv := readINI(file)
+		kv, _ := config.ReadINI(file)
 		idx := strings.LastIndexByte(kv["listen"], ':')
 		if idx < 0 {
 			return
@@ -118,25 +118,6 @@ func readSnell(dir string, cfg map[string]string, fallbackHost string) []snellNo
 		}
 	}
 	return nodes
-}
-
-func readINI(path string) map[string]string {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 {
-		return nil
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	values := make(map[string]string)
-	for line := range strings.SplitSeq(string(data), "\n") {
-		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if ok && !strings.HasPrefix(k, "#") && !strings.HasPrefix(k, ";") {
-			values[strings.TrimSpace(k)] = strings.TrimSpace(v)
-		}
-	}
-	return values
 }
 
 func fileExists(path string) bool {
