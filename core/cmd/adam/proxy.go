@@ -289,7 +289,7 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 			if !p.interactive() {
 				return fmt.Errorf("%s", siteUsage)
 			}
-			values, err := p.siteWizard(action, id)
+			values, err := p.siteWizard(ctx, action, id)
 			if err != nil {
 				return err
 			}
@@ -342,7 +342,7 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 	return err
 }
 
-func (p proxyCLI) siteWizard(action, id string) (map[string]string, error) {
+func (p proxyCLI) siteWizard(ctx context.Context, action, id string) (map[string]string, error) {
 	g := guide{p.output, p.ui, p.loc}
 	values := make(map[string]string)
 	if action == "edit" {
@@ -375,6 +375,9 @@ func (p proxyCLI) siteWizard(action, id string) (map[string]string, error) {
 	}
 	if values["SITE_MODE"] == "http" {
 		w.field("SITE_PORT", "HTTP 监听端口", firstValue(values["SITE_PORT"], "80"), validPort, "端口不合法")
+	}
+	if action == "add" && values["SITE_MODE"] != "http" && w.err == nil {
+		g.domainPrecheck(ctx, values["SITE_DOMAIN"])
 	}
 	w.field("SITE_UPSTREAM", "上游目标地址（如 127.0.0.1:8080 或 https://example.com）",
 		values["SITE_UPSTREAM"], proxy.ValidUpstream, "目标地址格式不合法")

@@ -77,7 +77,7 @@ func (x xrayCLI) guideInstall(ctx context.Context, options *xray.InstallOptions)
 	return nil
 }
 
-func (x xrayCLI) nodeWizard(n *xray.NodeOptions) error {
+func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 	g := guide{x.out, x.ui, x.loc}
 	g.heading("添加 Xray 节点")
 	var err error
@@ -135,9 +135,26 @@ func (x xrayCLI) nodeWizard(n *xray.NodeOptions) error {
 		}
 		n.ClientPort, _ = strconv.Atoi(clientPort)
 	case "xhttp-tls":
-		n.Issuer, err = g.choose("TLS 证书方式：", "letsencrypt-http", certificateChoices...)
-		if err != nil {
-			return err
+		for {
+			n.Issuer, err = g.choose("TLS 证书方式：", "letsencrypt-http", append(append([]choice(nil), certificateChoices...), choice{"0", "取消"})...)
+			if err != nil {
+				return err
+			}
+			if n.Issuer == "0" {
+				n.Type = ""
+				return nil
+			}
+			checked := g.domainPrecheck(ctx, n.Domain)
+			if n.Issuer != "letsencrypt-http" || checked {
+				break
+			}
+			proceed, err := g.confirm("域名解析未通过，HTTP-01 很可能失败，仍要继续申请？", false)
+			if err != nil {
+				return err
+			}
+			if proceed {
+				break
+			}
 		}
 		manual = n.Issuer == "manual"
 		if !manual {

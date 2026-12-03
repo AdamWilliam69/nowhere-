@@ -40,7 +40,9 @@ func handleNowhere(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 		case "repair":
 			return handleMaintenanceJob("nowhere-repair", stdout, stderr)
 		case "cert-status":
-			return handleCerts("cert-status", args[1:], stdout, stderr, loc)
+			if len(args) > 1 {
+				return handleCerts("cert-status", args[1:], stdout, stderr, loc)
+			}
 		}
 	}
 	screen := nowhereCLI{
@@ -93,6 +95,14 @@ func (n nowhereCLI) run(action string, args []string) error {
 		return err
 	case "probe":
 		return n.probe(ctx, args)
+	case "cert-status":
+		if n.ui.IsTerminal() && !n.opts.NonInteractive && os.Getenv("ADAM_ROOT_PREFIX") == "" && os.Getenv("ADAM_NOWHERE_DIR") == "" {
+			return n.certificateStatus(ctx)
+		}
+		if handleCerts(action, args, n.out, n.control.Runner.Err, n.loc) != 0 {
+			return fmt.Errorf("certificate status failed")
+		}
+		return nil
 	}
 	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
 		return fmt.Errorf("Nowhere configuration changes require root on the live host")
@@ -339,7 +349,12 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	if options.Values["CERT_METHOD_VALUE"] != "" && options.Values["CERT_METHOD_VALUE"] != "manual" && options.Values["CERT_METHOD_VALUE"] != "self-signed" && options.Values["CRT_VALUE"] == "" {
 		options.Values["CRT_VALUE"], options.Values["KEY_PEM_VALUE"] = "", ""
 	}
-	install := func() (string, error) { return nowhere.Install(ctx, n.control, options) }
+	install := func() (string, error) {
+		if interactive && options.Values["CERT_METHOD_VALUE"] == "letsencrypt-http" {
+			g.domainPrecheck(ctx, options.Values["DOMAIN_VALUE"])
+		}
+		return nowhere.Install(ctx, n.control, options)
+	}
 	var version string
 	var err error
 	if interactive && action == "install" {
@@ -363,6 +378,9 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	}
 	if action == "install" || action == "migrate-tls2" {
 		ensureMaintenanceSchedule(adam, n.control)
+	}
+	if interactive && n.ui.IsTerminal() && !n.opts.AssumeYes {
+		n.renewalDryRun(ctx)
 	}
 	fmt.Fprintf(n.out, "Nowhere %s (portal)\n", version)
 	showReport := !n.opts.NonInteractive && (interactive || n.ui.IsTerminal())
@@ -757,9 +775,7 @@ func (n nowhereCLI) menu() error {
 			continue
 		}
 		action := actions[i-1].command
-		if action == "cert-status" {
-			handleCerts(action, nil, n.out, n.control.Runner.Err, n.loc)
-		} else if err := n.run(action, nil); err != nil {
+		if err := n.run(action, nil); err != nil {
 			fmt.Fprintln(n.control.Runner.Err, err)
 		}
 		if err := g.pause(); err != nil {

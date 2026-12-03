@@ -40,18 +40,36 @@ func RenewDomain(ctx context.Context, control service.Controller, method, domain
 	}
 	switch method {
 	case "letsencrypt-http", "cloudflare-dns":
-		action := func() error {
-			return control.Runner.Run(ctx, "certbot", "renew", "--cert-name", domain, "--non-interactive")
-		}
-		if method == "letsencrypt-http" {
-			return withHTTPPort(ctx, control, action)
-		}
-		return (DNSOptions{}).withCloudflare(ctx, action)
+		return renewCertbot(ctx, control, method, domain, false)
 	case "letsencrypt-dns", "acmesh-dns":
 		return renewDNS(ctx, control.Runner, domain, chain, key)
 	default:
 		return fmt.Errorf("the configured certificate has no managed renewal method")
 	}
+}
+
+func UsesCertbot(method string) bool {
+	return method == "letsencrypt-http" || method == "cloudflare-dns"
+}
+
+// DryRunCertbot tests renewal against Certbot's staging server.
+func DryRunCertbot(ctx context.Context, control service.Controller, method, domain string) error {
+	if !UsesCertbot(method) || !config.IsValidDomain(domain) {
+		return fmt.Errorf("Certbot staging renewal requires a managed domain")
+	}
+	return renewCertbot(ctx, control, method, domain, true)
+}
+
+func renewCertbot(ctx context.Context, control service.Controller, method, domain string, dryRun bool) error {
+	args := []string{"renew", "--cert-name", domain, "--non-interactive"}
+	if dryRun {
+		args = append(args, "--dry-run")
+	}
+	action := func() error { return control.Runner.Run(ctx, "certbot", args...) }
+	if method == "letsencrypt-http" {
+		return withHTTPPort(ctx, control, action)
+	}
+	return (DNSOptions{}).withCloudflare(ctx, action)
 }
 
 // Due reports when a managed source is missing, invalid or approaching expiry.

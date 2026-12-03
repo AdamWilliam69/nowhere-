@@ -188,7 +188,12 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	case "fw", "firewall":
 		return handleFirewall(rest, stdout, stderr, opts, loc)
 
-	case "cert-status", "certs":
+	case "cert-status":
+		if len(rest) == 0 {
+			return handleNowhere([]string{"cert-status"}, stdout, stderr, opts, loc)
+		}
+		return handleCerts(action, rest, stdout, stderr, loc)
+	case "certs":
 		return handleCerts(action, rest, stdout, stderr, loc)
 
 	case "maintain":

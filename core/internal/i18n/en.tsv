@@ -2941,3 +2941,7 @@ WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for
 要换版本或恢复跟随最新，请在「安装 / 重装」重新选择通道。	Use Install / Reinstall to change versions or resume tracking releases.
 安装防火墙（自动放行 SSH 与本脚本服务端口）	Install firewall (automatically allow SSH and managed service ports)
 放行端口（TCP / UDP）	Allow ports (TCP / UDP)
+自动续期已就绪：Adam 每日维护定时器运行中	Automatic renewal is ready: the Adam daily maintenance timer is running
+已跳过续期演练，可用 Nowhere 菜单 11 检查证书状态与续期	Renewal dry run skipped. Use Nowhere menu 11 to check certificate status and renewal.
+手动提供的证书需要自行续期	Renew manually supplied certificates yourself
+证书已更新	Certificate updated

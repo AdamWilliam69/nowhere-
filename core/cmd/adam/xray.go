@@ -366,7 +366,7 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 		return fmt.Errorf("unexpected arguments")
 	}
 	if len(args) == 0 {
-		if err := x.nodeWizard(&n); err != nil {
+		if err := x.nodeWizard(ctx, &n); err != nil {
 			return err
 		}
 		if n.Type == "" {

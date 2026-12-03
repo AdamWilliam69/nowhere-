@@ -118,6 +118,18 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.success(f.grep(run("nowhere", "config").stdout, "-Fq", "sni=portal.example.test"))
 	t.Logf("%s: installed Nowhere with TLS=1, verified both transports and migrated it to TLS=2", lang)
 
+	f.setenv("TEST_PEMS", "/fixtures/cert-fixture")
+	f.stub(filepath.Join(tmp, "bin", "certbot"), "apply-live-certbot")
+	migrated := f.terminal("1\n\nadmin@example.test\ny\ny\n", adam, "nowhere", "migrate-tls2")
+	expect(migrated, "currently resolves to no A/AAAA", "当前解析不到任何 A/AAAA")
+	expect(migrated, "Run a renewal dry run now", "是否立即做一次续期演练")
+	expect(migrated, "Renewal dry run passed", "续期演练通过")
+	f.success(f.grep("", "-Fxq", "certbot renew --cert-name portal.example.test --non-interactive --dry-run", os.Getenv("TEST_CALLS")))
+	f.checkFile("/run/nowhere-certbot-renewing", "-e", false)
+	certStatus := f.terminal("n\n", adam, "nowhere", "cert-status")
+	expect(certStatus, "Certificate status & renewal", "证书状态与续期")
+	expect(certStatus, "Trigger a manual renewal check", "是否立即手动触发一次续期检查")
+
 	xray := f.terminal("3\n26.52.2\nxray.example.test\nn\ny\n5\n19668\n\nFixture\n", adam, "xray", "install")
 	for _, prompt := range [][2]string{
 		{"Version channel:", "版本通道："}, {"X25519MLKEM768", "X25519MLKEM768"},
