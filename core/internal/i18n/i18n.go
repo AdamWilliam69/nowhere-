@@ -24,7 +24,7 @@ var enCatalog = sync.OnceValue(func() map[string]string {
 
 func parseCatalog(tsv string) (map[string]string, error) {
 	catalog := make(map[string]string)
-	unescape := strings.NewReplacer(`\t`, "\t", `\n`, "\n", `\\`, `\`)
+	unescape := strings.NewReplacer(`\t`, "\t", `\n`, "\n", `\s`, " ", `\\`, `\`)
 	lineNumber := 0
 	for line := range strings.SplitSeq(tsv, "\n") {
 		lineNumber++

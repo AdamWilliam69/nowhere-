@@ -254,7 +254,7 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 		if opts.AssumeYes || opts.NonInteractive || !ui.IsTerminal() {
 			return cancelled
 		}
-		answer, err := ui.Line(loc.T("确认从") + " " + archive + " " + loc.T("恢复？") + " [y/N]: ")
+		answer, err := ui.Line(fmt.Sprintf(loc.T("确认从 %s 恢复？"), archive) + " [y/N]: ")
 		if err != nil && err != io.EOF {
 			return err
 		}

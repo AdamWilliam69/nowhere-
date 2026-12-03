@@ -11,11 +11,12 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/selfupdate"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
-func handleCoreUpdate(action string, args []string, out, stderr io.Writer) int {
+func handleCoreUpdate(action string, args []string, out, stderr io.Writer, loc i18n.Localizer) int {
 	if action == "internal-release" {
 		fmt.Fprintln(out, selfupdate.Identity())
 		return 0
@@ -59,11 +60,11 @@ func handleCoreUpdate(action string, args []string, out, stderr io.Writer) int {
 			control := service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: out, Err: stderr}}
 			ensureMaintenanceSchedule(filepath.Join(*directory, "adam-core"), control)
 		}
-		fmt.Fprintf(out, "Installed adam-core in %s\n", *directory)
+		fmt.Fprintln(out, fmt.Sprintf(loc.T("已安装 adam-core 至 %s"), *directory))
 	} else if version == "" {
-		fmt.Fprintln(out, "Adam is up to date")
+		fmt.Fprintln(out, loc.T("Adam 已是最新版本"))
 	} else {
-		fmt.Fprintln(out, "Adam updated to "+version)
+		fmt.Fprintln(out, fmt.Sprintf(loc.T("Adam 已更新至 %s"), version))
 	}
 	return 0
 }

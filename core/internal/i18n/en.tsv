@@ -2530,5 +2530,111 @@ C1/C2 加固归档安全校验与恢复	C1/C2 hardened archive validation & rest
 打开交互式主菜单（直接输入 adam 也可打开）	Open the interactive main menu (also the default command)
 快捷命令 zt/pz/cxpz/cq 分别执行 status/config/reconfig/restart。	Shortcuts zt/pz/cxpz/cq run status/config/reconfig/restart, respectively.
 更新 Adam	Update Adam
-目标地址和端口（例如 example.com:443 或 [2001:db8::1]:443）: 	Remote host and port (e.g. example.com:443 or [2001:db8::1]:443): 
-目标地址（省略端口时沿用本机端口）: 	Remote host (omit the port to use each local port): 
+目标地址和端口（例如 example.com:443 或 [2001:db8::1]:443）:\s	Remote host and port (e.g. example.com:443 or [2001:db8::1]:443):\s
+目标地址（省略端口时沿用本机端口）:\s	Remote host (omit the port to use each local port):\s
+回滚 Nowhere? [y/N]\s	Roll back Nowhere? [y/N]\s
+卸载 Nowhere? [y/N]\s	Uninstall Nowhere? [y/N]\s
+TLS 模式 [1/2]:\s	TLS mode [1/2]:\s
+公网 IP/域名:\s	Public IP or hostname:\s
+域名:\s	Domain:\s
+证书方式 [manual/letsencrypt-http/cloudflare-dns/letsencrypt-dns]:\s	Certificate method [manual/letsencrypt-http/cloudflare-dns/letsencrypt-dns]:\s
+ACME 邮箱:\s	ACME email:\s
+证书文件路径:\s	Certificate file:\s
+监听 IP [*]:\s	Listen IP [*]:\s
+载体 [mix/tcp/udp]:\s	Transport [mix/tcp/udp]:\s
+端口模式 [same/split]:\s	Port mode [same/split]:\s
+监听端口 [443]:\s	Listen port [443]:\s
+TCP 端口:\s	TCP port:\s
+UDP 端口:\s	UDP port:\s
+TCP 地址族 [4/6/auto]:\s	TCP address family [4/6/auto]:\s
+UDP 地址族 [4/6/auto]:\s	UDP address family [4/6/auto]:\s
+Morph 等级 [full/core]:\s	Morph grade [full/core]:\s
+Morph 加密方式 [chacha/aes]:\s	Morph cipher [chacha/aes]:\s
+TCP 前导 [fade/full8/low7]:\s	TCP prelude [fade/full8/low7]:\s
+UDP 前导 [fade/full8/low7]:\s	UDP prelude [fade/full8/low7]:\s
+握手超时 [auto]:\s	Handshake timeout [auto]:\s
+Portal 出口 [direct/socks/egress]:\s	Portal outbound [direct/socks/egress]:\s
+出站设置 [single/dual]:\s	Outbound mode [single/dual]:\s
+出站源 IP [auto]:\s	Outbound source IP [auto]:\s
+出站 IPv4 [auto]:\s	Outbound IPv4 [auto]:\s
+出站 IPv6 [auto]:\s	Outbound IPv6 [auto]:\s
+上行 Mbps [0]:\s	Upload Mbps [0]:\s
+下行 Mbps [0]:\s	Download Mbps [0]:\s
+生成 Vector 链接 [1/0]:\s	Generate Vector link [1/0]:\s
+Vector 载体 [tcp/udp]:\s	Vector transport [tcp/udp]:\s
+生成 Egress 链接 [1/0]:\s	Generate Egress link [1/0]:\s
+Egress 载体 [tcp/udp]:\s	Egress transport [tcp/udp]:\s
+Egress 出站设置 [single/dual]:\s	Egress outbound mode [single/dual]:\s
+Egress 源地址 [auto]:\s	Egress source address [auto]:\s
+Egress IPv4 [auto]:\s	Egress IPv4 [auto]:\s
+Egress IPv6 [auto]:\s	Egress IPv6 [auto]:\s
+继续安装草稿? [y/N]\s	Resume the saved installation? [y/N]\s
+应用 Nowhere Portal 配置? [y/N]\s	Apply the Nowhere Portal configuration? [y/N]\s
+共享密钥 [留空保留或生成]:\s	Shared key [leave blank to keep or generate]:\s
+SOCKS5 上游地址:\s	Upstream SOCKS5 address:\s
+Vector SOCKS5 地址 [127.0.0.1:1080]:\s	Vector SOCKS5 address [127.0.0.1:1080]:\s
+Egress 连接链接（输入不回显）:\s	Egress connection link (input hidden):\s
+应用 Nowhere Egress 配置? [y/N]\s	Apply the Nowhere Egress configuration? [y/N]\s
+选择版本 [0 返回]:\s	Select a version [0 Back]:\s
+目标地址 [example.com:443]:\s	Target address [example.com:443]:\s
+Nowhere [0 返回]:\s	Nowhere [0 Back]:\s
+安装 Portal	Install Portal
+安装 Egress	Install Egress
+查看配置与分享链接	View config and share links
+检查更新	Check for updates
+回滚版本	Roll back version
+证书状态	Certificate status
+迁移至 TLS 2	Migrate to TLS 2
+连接探测	Probe connection
+修复服务	Repair service
+自动更新	Auto-update
+公网地址:\s	Public address:\s
+确认卸载 Xray? [y/N]\s	Uninstall Xray? [y/N]\s
+发布通道 [stable/prerelease/pin]:\s	Release channel [stable/prerelease/pin]:\s
+指定版本:\s	Pinned version:\s
+开启自动更新？[Y/n]\s	Enable auto-update? [Y/n]\s
+节点类型 [1 vision / 2 xhttp-reality / 3 xhttp-tls / 4 xhttp-cdn / 5 venc / 6 ss2022 / 0]:\s	Node type [1 vision / 2 xhttp-reality / 3 xhttp-tls / 4 xhttp-cdn / 5 venc / 6 ss2022 / 0]:\s
+CDN 回源 [tls/plain]:\s	CDN origin [tls/plain]:\s
+客户端端口 [443]:\s	Client port [443]:\s
+证书文件路径（可选）:\s	Certificate file (optional):\s
+证书方式 [letsencrypt-http/cloudflare-dns/letsencrypt-dns]:\s	Certificate method [letsencrypt-http/cloudflare-dns/letsencrypt-dns]:\s
+监听端口 [%d]:\s	Listen port [%d]:\s
+Shadowsocks 2022 加密方式 [2022-blake3-aes-128-gcm]:\s	Shadowsocks 2022 cipher [2022-blake3-aes-128-gcm]:\s
+节点名称（可选）:\s	Node name (optional):\s
+选择站点:\s	Select a site:\s
+节点 tag:\s	Node tag:\s
+编辑 [1 SNI / 2 shortIds / 3 uTLS fp / 4 port / 5 XHTTP / 6 ML-DSA-65 / 0]:\s	Edit [1 SNI / 2 shortIds / 3 uTLS fp / 4 port / 5 XHTTP / 6 ML-DSA-65 / 0]:\s
+监听端口:\s	Listen port:\s
+Xray [0 返回]:\s	Xray [0 Back]:\s
+中国大陆拦截 [on/off]:\s	Mainland China IP blocking [on/off]:\s
+查看节点列表	List nodes
+编辑节点	Edit node
+中国大陆 IP 拦截	Block mainland China IPs
+Xray 转发	Xray forwarding
+规则 ID:\s	Rule ID:\s
+转发协议 [both/tcp/udp]:\s	Forwarding protocol [both/tcp/udp]:\s
+本机监听 IP（可选）:\s	Local listen IP (optional):\s
+Xray 转发 [0 返回]:\s	Xray forwarding [0 Back]:\s
+本机监听 IP	Local listen IP
+公网地址	Public address
+节点名称	Node name
+通道 [beta/stable]	Release channel [beta/stable]
+传输模式 [default/unshaped/unsafe-raw]	Transport mode [default/unshaped/unsafe-raw]
+DNS 偏好 [default/prefer-ipv4/prefer-ipv6/ipv4-only/ipv6-only]	DNS preference [default/prefer-ipv4/prefer-ipv6/ipv4-only/ipv6-only]
+卸载 Snell	Uninstall Snell
+安装 Snell	Install Snell
+备份文件路径	Backup file path
+确认从 %s 恢复？	Restore from %s?
+Cloudflare API Token（输入不回显）:\s	Cloudflare API token (input hidden):\s
+已安装 adam-core 至 %s	Installed adam-core in %s
+Adam 已是最新版本	Adam is up to date
+Adam 已更新至 %s	Adam updated to %s
+移除全部定时器	Remove all timers
+转发协议 [tcp/udp/both]:	Forwarding protocol [tcp/udp/both]:
+备注（可选）:	Remark (optional):
+目标传输设置（可选）:	Remote transport settings (optional):
+监听传输设置（可选）:	Listen transport settings (optional):
+额外目标（可选）:	Extra destinations (optional):
+负载均衡策略（可选）:	Load-balancing strategy (optional):
+出站源 IP（可选）:	Outbound source IP (optional):
+出站网卡（可选）:	Outbound interface (optional):

@@ -422,9 +422,16 @@ func (r realmCLI) promptRule(action string) ([]string, error) {
 		fields[1].label = "目标地址（省略端口时沿用本机端口）: "
 		fields = append(fields, struct{ name, label string }{"listen", "本机监听 IP"})
 	}
-	for _, item := range realmRuleFlags[:8] {
-		fields = append(fields, struct{ name, label string }{item.name, item.name})
-	}
+	fields = append(fields, []struct{ name, label string }{
+		{"protocol", "转发协议 [tcp/udp/both]:"},
+		{"remark", "备注（可选）:"},
+		{"remote-transport", "目标传输设置（可选）:"},
+		{"listen-transport", "监听传输设置（可选）:"},
+		{"extra-remotes", "额外目标（可选）:"},
+		{"balance", "负载均衡策略（可选）:"},
+		{"through", "出站源 IP（可选）:"},
+		{"interface", "出站网卡（可选）:"},
+	}...)
 	var args []string
 	for _, field := range fields {
 		value, err := r.line(field.label)

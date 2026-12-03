@@ -168,7 +168,7 @@ type portalField struct {
 }
 
 var portalFields = []portalField{
-	{"tls", "TLS_MODE_VALUE", "TLS mode [1/2]: "}, {"host", "PUBLIC_HOST_VALUE", "公网 IP/域名: "},
+	{"tls", "TLS_MODE_VALUE", "TLS 模式 [1/2]: "}, {"host", "PUBLIC_HOST_VALUE", "公网 IP/域名: "},
 	{"domain", "DOMAIN_VALUE", "域名: "}, {"cert-method", "CERT_METHOD_VALUE", "证书方式 [manual/letsencrypt-http/cloudflare-dns/letsencrypt-dns]: "},
 	{"email", "CERT_EMAIL_VALUE", "ACME 邮箱: "}, {"dns-plugin", "DNS_API_VALUE", "acme.sh DNS plugin: "},
 	{"cert", "CRT_VALUE", "证书文件路径: "}, {"cert-key", "KEY_PEM_VALUE", "私钥文件路径: "},
@@ -176,10 +176,10 @@ var portalFields = []portalField{
 	{"port-mode", "PORT_MODE_VALUE", "端口模式 [same/split]: "}, {"port", "PORT_VALUE", "监听端口 [443]: "},
 	{"tcp-port", "TCP_PORT_VALUE", "TCP 端口: "}, {"udp-port", "UDP_PORT_VALUE", "UDP 端口: "},
 	{"tcp-family", "TCP_FAMILY_VALUE", "TCP 地址族 [4/6/auto]: "}, {"udp-family", "UDP_FAMILY_VALUE", "UDP 地址族 [4/6/auto]: "},
-	{"morph", "MORPH_VALUE", "Morph [1/0]: "}, {"grade", "MORPH_GRADE_VALUE", "Morph grade [full/core]: "},
-	{"cipher", "MORPH_CIPHER_VALUE", "Morph cipher [chacha/aes]: "},
-	{"tcp-prelude", "MORPH_TCP_PRELUDE_VALUE", "TCP prelude [fade/full8/low7]: "},
-	{"udp-prelude", "MORPH_UDP_PRELUDE_VALUE", "UDP prelude [fade/full8/low7]: "},
+	{"morph", "MORPH_VALUE", "Morph [1/0]: "}, {"grade", "MORPH_GRADE_VALUE", "Morph 等级 [full/core]: "},
+	{"cipher", "MORPH_CIPHER_VALUE", "Morph 加密方式 [chacha/aes]: "},
+	{"tcp-prelude", "MORPH_TCP_PRELUDE_VALUE", "TCP 前导 [fade/full8/low7]: "},
+	{"udp-prelude", "MORPH_UDP_PRELUDE_VALUE", "UDP 前导 [fade/full8/low7]: "},
 	{"handshake-timeout", "HANDSHAKE_TIMEOUT_VALUE", "握手超时 [auto]: "},
 	{"out", "OUT_TYPE_VALUE", "Portal 出口 [direct/socks/egress]: "},
 	{"dial-mode", "DIAL_MODE_VALUE", "出站设置 [single/dual]: "}, {"dial", "DIAL_VALUE", "出站源 IP [auto]: "},
@@ -588,13 +588,22 @@ func (n nowhereCLI) probe(ctx context.Context, args []string) error {
 }
 
 func (n nowhereCLI) menu() error {
-	actions := []string{"install", "install-egress", "reconfig", "config", "status", "restart", "update", "select-version", "rollback", "fingerprint", "cert-status", "migrate-tls2", "probe", "repair", "auto", "uninstall"}
+	actions := []struct{ command, label string }{
+		{"install", "安装 Portal"}, {"install-egress", "安装 Egress"},
+		{"reconfig", "重新配置"}, {"config", "查看配置与分享链接"},
+		{"status", "服务状态"}, {"restart", "重启服务"},
+		{"update", "检查更新"}, {"select-version", "选择指定版本"},
+		{"rollback", "回滚版本"}, {"fingerprint", "查看证书指纹"},
+		{"cert-status", "证书状态"}, {"migrate-tls2", "迁移至 TLS 2"},
+		{"probe", "连接探测"}, {"repair", "修复服务"},
+		{"auto", "自动更新"}, {"uninstall", "卸载"},
+	}
 	if n.opts.NonInteractive {
 		return n.run("help", nil)
 	}
 	for {
 		for i, action := range actions {
-			fmt.Fprintf(n.out, "%2d) %s\n", i+1, action)
+			fmt.Fprintf(n.out, "%2d) %s\n", i+1, n.loc.T(action.label))
 		}
 		answer, err := n.line("Nowhere [0 返回]: ")
 		if err == io.EOF || answer == "0" {
@@ -607,7 +616,7 @@ func (n nowhereCLI) menu() error {
 		if err != nil || i < 1 || i > len(actions) {
 			continue
 		}
-		action := actions[i-1]
+		action := actions[i-1].command
 		if action == "cert-status" {
 			handleCerts(action, nil, n.out, n.control.Runner.Err, n.loc)
 		} else if err := n.run(action, nil); err != nil {

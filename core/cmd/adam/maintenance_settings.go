@@ -225,7 +225,7 @@ func (m maintenanceUI) menu() error {
 	choices[9] = choice{label: "立即执行一次维护与巡检", action: command("maintain", "run-now")}
 	choices[10] = choice{label: "查看维护记录", action: command("maintain-log")}
 	choices[11] = choice{label: "重装定时器（修复）", action: command("maintain", "timers", "install")}
-	choices[12] = choice{label: "全部定时器", action: command("maintain", "timers", "remove")}
+	choices[12] = choice{label: "移除全部定时器", action: command("maintain", "timers", "remove")}
 	choices[13] = choice{label: "备份全部配置（支持 AES-256-CBC 加密）", action: command("backup")}
 	choices[14] = choice{label: "恢复配置（从 .tgz 或 .tgz.enc 备份文件）", action: command("restore")}
 	choices[15] = choice{label: "一键诊断", action: command("doctor")}

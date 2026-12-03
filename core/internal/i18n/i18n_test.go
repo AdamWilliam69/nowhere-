@@ -11,9 +11,10 @@ func TestEmbeddedCatalog(t *testing.T) {
 		t.Fatalf("catalog has %d entries", len(catalog))
 	}
 	for key, want := range map[string]string{
-		"请选择操作":    "Choose an action",
-		"当前语言:":    "Current language:",
-		"未登记的测试条目": "未登记的测试条目",
+		"请选择操作":                          "Choose an action",
+		"当前语言:":                          "Current language:",
+		"发布通道 [stable/prerelease/pin]: ": "Release channel [stable/prerelease/pin]: ",
+		"未登记的测试条目":                       "未登记的测试条目",
 	} {
 		if got := (Localizer{Lang: "en"}).T(key); got != want {
 			t.Errorf("English %q = %q, want %q", key, got, want)

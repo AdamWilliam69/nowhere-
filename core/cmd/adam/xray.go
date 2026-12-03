@@ -367,7 +367,7 @@ func (x xrayCLI) nodeWizard(n *xray.NodeOptions) error {
 			return err
 		}
 	}
-	answer, err = x.line(fmt.Sprintf("监听端口 [%d]: ", n.Port))
+	answer, err = x.line(fmt.Sprintf(x.loc.T("监听端口 [%d]: "), n.Port))
 	if err != nil {
 		return err
 	}
@@ -479,13 +479,23 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 }
 
 func (x xrayCLI) menu() error {
-	actions := []string{"install", "add", "list", "links", "delete", "update", "status", "logs", "restart", "health", "repair", "edit", "set-host", "auto", "cnblock", "uninstall", "fwd"}
+	actions := []struct{ command, label string }{
+		{"install", "安装 Xray（SS / VLESS）"}, {"add", "添加节点"},
+		{"list", "查看节点列表"}, {"links", "查看节点配置 / 分享链接"},
+		{"delete", "删除节点"}, {"update", "检查更新"},
+		{"status", "服务状态"}, {"logs", "实时日志"},
+		{"restart", "重启服务"}, {"health", "健康检查（只检测）"},
+		{"repair", "修复服务"}, {"edit", "编辑节点"},
+		{"set-host", "修改分享链接用的公网地址"}, {"auto", "自动更新"},
+		{"cnblock", "中国大陆 IP 拦截"}, {"uninstall", "卸载"},
+		{"fwd", "Xray 转发"},
+	}
 	if x.opts.NonInteractive {
 		return x.run("help", nil)
 	}
 	for {
 		for i, action := range actions {
-			fmt.Fprintf(x.out, "%2d) %s\n", i+1, action)
+			fmt.Fprintf(x.out, "%2d) %s\n", i+1, x.loc.T(action.label))
 		}
 		answer, err := x.line("Xray [0 返回]: ")
 		if err == io.EOF || answer == "0" {
@@ -498,7 +508,7 @@ func (x xrayCLI) menu() error {
 		if err != nil || index < 1 || index > len(actions) {
 			continue
 		}
-		action := actions[index-1]
+		action := actions[index-1].command
 		var args []string
 		if action == "cnblock" {
 			answer, err := x.line("中国大陆拦截 [on/off]: ")

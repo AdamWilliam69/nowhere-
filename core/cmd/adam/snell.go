@@ -186,11 +186,11 @@ func (s snellCLI) readConfiguration(action string, cfg *snell.Config, state map[
 	} else {
 		cfg.PSK = psk
 	}
-	cfg.Mode, err = get("mode [default/unshaped/unsafe-raw]")
+	cfg.Mode, err = get("传输模式 [default/unshaped/unsafe-raw]")
 	if err != nil {
 		return err
 	}
-	cfg.DNS, err = get("DNS [default/prefer-ipv4/prefer-ipv6/ipv4-only/ipv6-only]")
+	cfg.DNS, err = get("DNS 偏好 [default/prefer-ipv4/prefer-ipv6/ipv4-only/ipv6-only]")
 	if err != nil {
 		return err
 	}
