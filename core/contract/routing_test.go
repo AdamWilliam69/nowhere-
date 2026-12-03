@@ -22,7 +22,7 @@ func contractRouting(t *testing.T, args []string) {
 	for _, name = range []string{"adam", "zt", "pz", "cxpz", "cq"} {
 		equal(f, f.readLink(tmp+"/"+name), "adam-core")
 	}
-	f.success(f.grep(f.command(tmp+"/adam", "--version").stdout, "-Fx", "adam-core 8.9-core"))
+	f.success(f.grep(f.command(tmp+"/adam", "--version").stdout, "-Fx", "adam-core 9.0-core"))
 	f.success(f.save(tmp+"/menu", false, f.commandWith(nil, output("1\n0\n3\n0\n6\n0\n0\n").stdout, false, tmp+"/adam", "menu")))
 	f.success(f.grep("", "-Fq", "Adam Nowhere", tmp+"/menu"))
 	f.success(f.grep("", "-Fq", "Install Egress", tmp+"/menu"))

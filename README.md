@@ -1,11 +1,11 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS Manager (v8.9)
+# Adam VPS Manager (v9.0)
 
 [![CI — Build, Lint & Test](https://github.com/siyep/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/siyep/nowhere-/actions/workflows/ci.yml)
-[![Release v8.9](https://img.shields.io/badge/release-v8.9-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
+[![Release v9.0](https://img.shields.io/badge/release-v9.0-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
 
-An all-in-one interactive & declarative VPS management suite for Linux. From a single menu, direct CLI subcommands, headless `adam apply` profiles, or the static single-binary Go core (`adam-core`), it installs, hardens, and maintains **Nowhere v3.5.0 (NW3)**, **Snell v6**, **Xray (SS2022 / VLESS REALITY / XHTTP / dokodemo-door)**, **Realm**, and **Domain Reverse Proxy (Caddy / Cloudflare Tunnel)** — together with unified certificate/port/service registries, UFW / `firewalld`, Fail2ban, system & network tuning, encrypted backup/restore, alert notifications, multi-client config export, and two-stage self-healing maintenance.
+Adam is a static Go VPS manager for Linux with an interactive menu, CLI subcommands, and declarative `adam apply` profiles. It installs, hardens, and maintains **Nowhere v3.5.0 (NW3)**, **Snell v6**, **Xray (SS2022 / VLESS REALITY / XHTTP / dokodemo-door)**, **Realm**, and **Domain Reverse Proxy (Caddy / Cloudflare Tunnel)** — together with unified certificate/port/service registries, UFW / `firewalld`, Fail2ban, system & network tuning, encrypted backup/restore, alert notifications, multi-client config export, and two-stage self-healing maintenance.
 
 The interactive UI and CLI support both **Simplified Chinese** and **English** (`adam lang zh` / `adam lang en`, `adam --lang en ...`, or `ADAM_LANG=en adam`).
 
@@ -13,12 +13,15 @@ The interactive UI and CLI support both **Simplified Chinese** and **English** (
 
 ## Quick Start & Upgrade
 
-### Install from a published Go release
+### Install v9.0
 
-Download and run the native installer in one command. Replace `TAG` with a published Go release tag and choose the suffix for your host (`amd64`, `arm64`, `386`, or `arm` for ARMv7). This example uses amd64 and assumes a fresh working directory. [Releases](https://github.com/siyep/nowhere-/releases)
+Run this command in a fresh working directory. The example uses `amd64` (x86-64). For 64-bit ARM, 32-bit x86, or ARMv7, replace every `amd64` with `arm64`, `386`, or `arm`, respectively. [Release v9.0](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
 
 ```sh
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/TAG/adam-bootstrap-linux-amd64 && curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/TAG/adam-bootstrap-linux-amd64.sha256 && sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && sudo ./adam-bootstrap-linux-amd64 --tag TAG
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.0/adam-bootstrap-linux-amd64 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.0/adam-bootstrap-linux-amd64.sha256 && \
+sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && \
+sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.0
 ```
 
 The bootstrap verifies the core's published SHA-256, native ELF header, and embedded release tag. It installs `adam-core` and the `adam`, `zt`, `pz`, `cxpz`, and `cq` entrypoints in `/usr/local/bin`. Run `sudo adam menu` to configure services.
@@ -31,11 +34,11 @@ sudo /tmp/adam-build/adam-bootstrap-linux-amd64 --from-local /tmp/adam-build/ada
 sudo adam menu
 ```
 
-### Published v8.9 installer and transition
+### Upgrade from v8.9
 
-The published v8.9 installer and checksum remain available at the existing release. The Go migration branch prepares the next release. [Release v8.9](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
+On an existing v8.9 host, run `sudo adam update-script`, then `sudo adam menu`. The transition script installs the verified v9.0 Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. [ADR-001](docs/adr-single-binary-core.md)
 
-Once the staged transition files are published, run `adam update-script` on a v8.9 host and then invoke `adam` again. The updated entrypoint installs the verified Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. Deployment details are in the architecture decision. [ADR-001](docs/adr-single-binary-core.md)
+The original v8.9 installer and checksum are available from the previous release. [Release v8.9](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
 Use `--non-interactive` or `adam apply <profile.env|--env> [--dry-run]` for automated provisioning.
 
@@ -54,6 +57,12 @@ Use `--non-interactive` or `adam apply <profile.env|--env> [--dry-run]` for auto
 The XanMod kernel is `x86_64` only and cannot be used in container-based virtualization such as LXC or OpenVZ.
 
 ---
+
+## What's New in v9.0
+
+- The native Go manager now runs the bilingual menus, protocol installers, service maintenance, and `adam apply`.
+- The release ships static `adam-core` and bootstrap binaries for Linux amd64, arm64, 386, and ARMv7. Each download has a SHA-256 checksum, and the release includes a `SHA256SUMS` manifest.
+- v8.9 hosts can upgrade in place through the transition script. Go installations can use `adam update-script` for future updates and retain the previous binary for rollback.
 
 ## What's New in v8.9
 
@@ -118,7 +127,7 @@ The following describes the published v8.9 release.
 
 ```bash
 adam                                       # open the main menu
-adam --version                             # show script / core version (non-root OK)
+adam --version                             # show the Adam version (non-root OK)
 adam [--lang zh|en] [--yes] help           # list every subcommand
 ```
 

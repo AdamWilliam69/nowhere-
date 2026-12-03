@@ -1,11 +1,11 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS 一键管理脚本（v8.9）
+# Adam VPS 一键管理脚本（v9.0）
 
 [![CI — Build, Lint & Test](https://github.com/siyep/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/siyep/nowhere-/actions/workflows/ci.yml)
-[![Release v8.9](https://img.shields.io/badge/release-v8.9-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
+[![Release v9.0](https://img.shields.io/badge/release-v9.0-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
 
-一个面向 Linux VPS 的一体化交互式与声明式管理套件：通过统一菜单、命令行子命令、无头声明式 `adam apply` 或静态单二进制 Go 核心（`adam-core`），安装、加固并维护 **Nowhere v3.5.0（NW3）**、**Snell v6**、**Xray（SS2022 / VLESS REALITY / XHTTP / dokodemo-door）**、**Realm 端口转发**、**域名反代（Caddy / Cloudflare Tunnel）**，并集成统一证书/端口/服务注册中心、UFW / `firewalld` 防火墙、Fail2ban、系统网络调优、加密备份恢复、告警推送、多客户端导出与两段式自愈维护。
+Adam 是面向 Linux VPS 的静态 Go 管理工具，提供交互菜单、命令行子命令和声明式 `adam apply`。它可安装、加固并维护 **Nowhere v3.5.0（NW3）**、**Snell v6**、**Xray（SS2022 / VLESS REALITY / XHTTP / dokodemo-door）**、**Realm 端口转发**、**域名反代（Caddy / Cloudflare Tunnel）**，并集成统一证书/端口/服务注册中心、UFW / `firewalld` 防火墙、Fail2ban、系统网络调优、加密备份恢复、告警推送、多客户端导出与两段式自愈维护。
 
 内置中英双语界面与命令行（`adam lang zh` / `adam lang en`、`adam --lang en ...` 或 `ADAM_LANG=en adam`），自动化部署支持 `--yes` / `-y`、`--non-interactive`、`ADAM_ASSUME_YES=1` 与 `adam apply`。
 
@@ -13,12 +13,15 @@
 
 ## 快速开始与升级
 
-### 从已发布的 Go 版本安装
+### 安装 v9.0
 
-以下命令下载并运行原生安装器。请在新工作目录中执行，将 `TAG` 替换为已发布的 Go 版本标签，并按主机架构选择后缀（`amd64`、`arm64`、`386` 或 ARMv7 对应的 `arm`）。示例使用 amd64。 [发行版](https://github.com/siyep/nowhere-/releases)
+请在新工作目录中运行以下命令。示例适用于 `amd64`（x86-64）。如果主机使用 64 位 ARM、32 位 x86 或 ARMv7，请将命令中的所有 `amd64` 分别替换为 `arm64`、`386` 或 `arm`。 [v9.0 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
 
 ```sh
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/TAG/adam-bootstrap-linux-amd64 && curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/TAG/adam-bootstrap-linux-amd64.sha256 && sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && sudo ./adam-bootstrap-linux-amd64 --tag TAG
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.0/adam-bootstrap-linux-amd64 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.0/adam-bootstrap-linux-amd64.sha256 && \
+sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && \
+sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.0
 ```
 
 安装器验证核心程序的官方 SHA-256、本机 ELF 架构和编译时写入的标签，并在 `/usr/local/bin` 安装 `adam-core` 与 `adam`、`zt`、`pz`、`cxpz`、`cq` 入口。运行 `sudo adam menu` 配置服务。
@@ -31,11 +34,11 @@ sudo /tmp/adam-build/adam-bootstrap-linux-amd64 --from-local /tmp/adam-build/ada
 sudo adam menu
 ```
 
-### 已发布的 v8.9 与迁移
+### 从 v8.9 升级
 
-已发布的 v8.9 安装器及校验文件仍从原发行版提供。Go 迁移分支用于准备下一版。 [Release v8.9](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
+在已安装 v8.9 的主机上运行 `sudo adam update-script`，然后运行 `sudo adam menu`。过渡脚本会在首次使用时安装经过校验的 v9.0 Go 二进制，再将命令交给 Go 管理器。升级会沿用现有服务标识与配置路径。 [ADR-001](docs/adr-single-binary-core.md)
 
-迁移文件发布后，v8.9 用户运行 `adam update-script`，再执行一次 `adam`。更新后的入口会在首次使用时安装已校验的 Go 二进制，随后将命令交给 Go 管理器。现有服务用户及配置路径可继续使用。 [ADR-001](docs/adr-single-binary-core.md)
+原有的 v8.9 安装器及校验文件可从旧版发行页下载。 [v8.9 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
 自动部署可使用 `--non-interactive` 或 `adam apply <profile.env|--env> [--dry-run]`。
 
@@ -54,6 +57,12 @@ sudo adam menu
 XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化中使用。
 
 ---
+
+## v9.0 更新内容
+
+- 双语菜单、协议安装、服务维护与 `adam apply` 现由原生 Go 管理器运行。
+- 提供 Linux amd64、arm64、386 和 ARMv7 的静态 `adam-core` 与安装器。每个下载文件均提供对应的 SHA-256 校验值，发行版还提供 `SHA256SUMS` 汇总文件。
+- v8.9 主机可通过过渡脚本原地升级。后续可通过 `adam update-script` 更新 Go 管理器，更新时会保留上一版二进制以便回滚。
 
 ## v8.9 更新内容
 
@@ -115,7 +124,7 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
 
 ```bash
 adam                                       # 打开主菜单
-adam --version                             # 查看脚本 / 核心版本（无需 root）
+adam --version                             # 查看 Adam 版本（无需 root）
 adam [--lang zh|en] [--yes] help           # 查看全部子命令
 ```
 

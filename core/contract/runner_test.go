@@ -20,7 +20,9 @@ import (
 )
 
 const containerCaseEnv = "ADAM_CONTRACT_CASE"
-const contractTag = "nowhereV8.91"
+
+// The simulated update must be newer than the development build under test.
+const contractTag = "nowhereV9.1"
 const legacySource = "4a29e18b8fab8355dad232d9b49b0d86c408dd1d:nowhere-install.sh"
 const legacyDigest = "af4c5720cb57fe7ec3913badb509ef34ffa9e429c17b760705788c2fbdaac896"
 

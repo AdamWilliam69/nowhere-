@@ -28,7 +28,7 @@ func contractTransition(t *testing.T, args []string) {
 
 	bridge := filepath.Join(stage, "nowhere-install.sh")
 	bootstrap := filepath.Join(stage, "adam-bootstrap-linux-"+runtime.GOARCH)
-	f.success(f.grep(f.command(bridge, "--version").stdout, "-Fx", "nowhere-install.sh 8.91"))
+	f.success(f.grep(f.command(bridge, "--version").stdout, "-Fx", "nowhere-install.sh "+strings.TrimPrefix(contractTag, "nowhereV")))
 	f.require(!fileIs(calls, "-e"), "version must not download anything")
 	local := filepath.Join(tmp, "local")
 	localAdam := filepath.Join(local, "adam")
