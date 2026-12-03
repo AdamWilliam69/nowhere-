@@ -2884,3 +2884,19 @@ Portal 地址	Portal address
 正式版通道暂无 v6，测试版最新为	There is no stable v6 release. The latest preview is
 Xray 未安装	Xray is not installed
 服务未运行	Service is stopped
+自动维护（保活 / 自动更新）	Automatic maintenance (watchdog / automatic updates)
+查看 tcpfit 状态	View tcpfit status
+回滚 tcpfit 的全部改动	Roll back all tcpfit changes
+检查并更新 tcpfit	Check for tcpfit updates
+恢复为修改前	Restore previous settings
+查看当前 DNS	Show current DNS
+临时禁用（重启恢复）	Disable temporarily (until reboot)
+永久禁用	Disable persistently
+恢复启用	Re-enable
+TCP 调优（tcpfit：按本机实测推导参数，可回滚）	TCP tuning (tcpfit, with local measurements and rollback)
+添加 IP / 网段	Add IP or subnet
+移除 IP / 网段	Remove IP or subnet
+启用 Fail2ban（开机自启）	Enable Fail2ban at boot
+停用 Fail2ban	Disable Fail2ban
+此操作需要交互式终端	This action requires an interactive terminal
+同时删除防火墙里 Snell 端口的放行规则（	Also delete the firewall allow rules for the Snell ports (

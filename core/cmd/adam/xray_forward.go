@@ -144,24 +144,48 @@ func (x xrayCLI) forwardMenu(ctx context.Context) error {
 	if x.opts.NonInteractive {
 		return x.forward(ctx, []string{"help"})
 	}
-	actions := []string{"add", "list", "toggle", "delete", "test", "restart", "status", "logs"}
+	actions := []struct{ command, label string }{
+		{"add", "添加转发规则"}, {"list", "查看转发规则列表"},
+		{"toggle", "启用 / 停用单条规则"}, {"delete", "删除转发规则"},
+		{"test", "测试目标连通性与延迟"}, {"restart", "重启服务 / 查看状态与日志"},
+	}
+	g := guide{x.out, x.ui, x.loc}
 	for {
-		for i, action := range actions {
-			fmt.Fprintf(x.out, "%2d) %s\n", i+1, action)
+		g.menuHeading("Xray 端口转发（dokodemo-door）")
+		rules, _ := xray.ForwardRules()
+		active := 0
+		for _, rule := range rules {
+			if rule.Enabled {
+				active++
+			}
 		}
-		answer, err := x.line("Xray 转发 [0 返回]: ")
-		if err == io.EOF || answer == "0" {
+		fmt.Fprintf(x.out, "  %s %d/%d %s\n", x.loc.T("当前状态:"), active, len(rules), x.loc.T("条规则"))
+		g.print(menuDivider)
+		for i, action := range actions {
+			fmt.Fprintf(x.out, "  %2d) %s\n", i+1, x.loc.T(action.label))
+		}
+		fmt.Fprintln(x.out, "   0) "+x.loc.T("返回 Xray 菜单"))
+		g.print(menuDivider)
+		index, err := g.menuNumber(len(actions))
+		if err == io.EOF || index == 0 && err == nil {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		choice, err := strconv.Atoi(answer)
-		if err != nil || choice < 1 || choice > len(actions) {
+		if index < 0 {
 			continue
 		}
-		if err := x.forward(ctx, []string{actions[choice-1]}); err != nil {
+		action := actions[index-1].command
+		if err := x.forward(ctx, []string{action}); err != nil {
 			fmt.Fprintln(x.control.Runner.Err, err)
+		}
+		if action == "restart" {
+			_ = xray.Status(ctx, x.control)
+			_ = xray.Logs(ctx, x.control, false)
+		}
+		if err := g.pause(); err != nil {
+			return nil
 		}
 	}
 }

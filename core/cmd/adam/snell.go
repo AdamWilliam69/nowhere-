@@ -7,11 +7,13 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/netdl"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
@@ -410,21 +412,42 @@ func (s snellCLI) deletePort(ctx context.Context, args []string) error {
 }
 
 func (s snellCLI) uninstall(ctx context.Context) error {
-	if !s.interactive() || s.opts.AssumeYes {
-		return fmt.Errorf("Snell uninstall requires interactive confirmation")
+	g := guide{s.out, s.ui, s.loc}
+	if !componentPresent(s.control.Init, "snell", snell.Binary, "/etc/systemd/system/snell.service") {
+		g.print("未检测到 Snell 安装")
+		return nil
 	}
-	ok, err := s.ask("卸载 Snell")
-	if !ok && err == nil {
-		fmt.Fprintln(s.out, s.loc.T("已取消"))
+	before := ports.Collect(ports.Discover(ctx, ""))
+	var specs []string
+	for _, item := range before.Entries {
+		if item.Service == "snell" {
+			specs = append(specs, strconv.Itoa(item.Port))
+		}
 	}
+	label := s.loc.T("确认卸载 Snell（全部端口配置:") + " " + firstValue(strings.Join(specs, " "), s.loc.T("无")) + s.loc.T("）？")
+	ok, err := s.opts.confirmUninstall(s.ui, s.loc, s.out, label+" [y/N]: ")
 	if err != nil || !ok {
 		return err
 	}
-	purge, err := s.ask("同时删除规则配置目录")
+	if err := snell.Uninstall(ctx, s.control, false); err != nil {
+		return err
+	}
+	if err := g.removeFirewall(ctx, s.control, before, "snell", "同时删除防火墙里 Snell 端口的放行规则（"); err != nil {
+		return err
+	}
+	purge, err := g.confirmRemoval(s.loc.T("同时删除配置目录")+" /etc/snell"+s.loc.T("（含 PSK）？"), false)
 	if err != nil {
 		return err
 	}
-	return snell.Uninstall(ctx, s.control, purge)
+	if purge {
+		if err := snell.Uninstall(ctx, s.control, true); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintln(s.out, s.loc.T("已保留"), "/etc/snell"+s.loc.T("，重装时可直接沿用端口和 PSK（附加端口也会一并恢复）"))
+	}
+	g.print("Snell 已卸载")
+	return nil
 }
 
 func (s snellCLI) ask(label string) (bool, error) {
@@ -457,9 +480,26 @@ func (s snellCLI) menu() error {
 	}
 	for {
 		g := guide{s.out, s.ui, s.loc}
-		g.heading("Snell v6 管理")
+		g.menuHeading("Snell v6 管理")
+		rows, _ := snell.Listeners()
+		status := "not-installed"
+		if exists(snell.Binary) {
+			status = "inactive"
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			if s.control.Control(ctx, "is-active", "snell") == nil {
+				status = "active"
+			}
+			cancel()
+		}
+		fmt.Fprintf(s.out, "  %s %s · %s · %d %s\n", s.loc.T("当前状态:"), menuState(s.loc, status),
+			firstValue(menuVersion("/etc/snell/version.txt"), s.loc.T("版本未知")), len(rows), s.loc.T("个端口"))
+		g.print(menuDivider)
 		for i, item := range items {
-			fmt.Fprintf(s.out, "  %d) %s\n", i+1, s.loc.T(item.label))
+			label := s.loc.T(item.label)
+			if item.command == "auto" {
+				label += preferenceStatus(s.loc, "snell")
+			}
+			fmt.Fprintf(s.out, "  %2d) %s\n", i+1, label)
 		}
 		fmt.Fprintln(s.out, "  0) "+s.loc.T("返回主菜单"))
 		ans, err := s.ui.Line(s.loc.T("请选择") + " [0-13]: ")
@@ -474,6 +514,11 @@ func (s snellCLI) menu() error {
 			if err := s.run(items[i-1].command, nil); err != nil {
 				fmt.Fprintln(s.control.Runner.Err, err)
 			}
+			if err := g.pause(); err != nil {
+				return nil
+			}
+		} else {
+			g.print("无效选择")
 		}
 	}
 }

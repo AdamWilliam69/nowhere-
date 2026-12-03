@@ -16,7 +16,6 @@ import (
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
-	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -68,7 +67,7 @@ func handleLogCleanup(stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer
 	_ = runner.Run(ctx, "journalctl", "--disk-usage")
 	agree := opts.AssumeYes
 	if !agree && !opts.NonInteractive {
-		answer, err := prompt.New(os.Stdin, stderr).Line(loc.T("清理 journal 日志，只保留最近 200M？") + " [y/N]: ")
+		answer, err := opts.prompter(stderr).Line(loc.T("清理 journal 日志，只保留最近 200M？") + " [y/N]: ")
 		if err != nil && err != io.EOF {
 			fmt.Fprintln(stderr, err)
 			return 1

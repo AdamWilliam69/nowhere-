@@ -67,7 +67,7 @@ func (t tuningCLI) run(action string, args []string) error {
 	case "prefer":
 		if len(args) == 0 {
 			var err error
-			args, err = t.selection("Address preference", []string{"ipv4", "ipv6", "restore"})
+			args, err = t.selection("IPv4 / IPv6 优先级", []choice{{"ipv4", "IPv4 优先"}, {"ipv6", "IPv6 优先"}, {"restore", "恢复为修改前"}})
 			if err != nil || len(args) == 0 {
 				return err
 			}
@@ -79,7 +79,7 @@ func (t tuningCLI) run(action string, args []string) error {
 	case "ipv6":
 		if len(args) == 0 {
 			var err error
-			args, err = t.selection("IPv6", []string{"off-temp", "off", "on"})
+			args, err = t.selection("禁用 / 恢复 IPv6", []choice{{"off-temp", "临时禁用（重启恢复）"}, {"off", "永久禁用"}, {"on", "恢复启用"}})
 			if err != nil || len(args) == 0 {
 				return err
 			}
@@ -132,7 +132,7 @@ func (t tuningCLI) tcpfit(ctx context.Context, update bool, args []string) error
 func (t tuningCLI) dns(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		var err error
-		args, err = t.selection("DNS", []string{"show", "set", "restore"})
+		args, err = t.selection("DNS 设置（查看 / 修改 / 恢复）", []choice{{"show", "查看当前 DNS"}, {"set", "设置 DNS"}, {"restore", "恢复为修改前"}})
 		if err != nil || len(args) == 0 {
 			return err
 		}
@@ -164,20 +164,20 @@ func (t tuningCLI) dns(ctx context.Context, args []string) error {
 }
 
 func (t tuningCLI) dnsPrompt() ([]string, bool, error) {
-	choices := []string{
-		"Cloudflare + Google（1.1.1.1 / 8.8.8.8，含 IPv6）",
-		"Google + Cloudflare（8.8.8.8 / 1.1.1.1，含 IPv6）",
-		"Quad9 + Cloudflare（9.9.9.9 / 1.1.1.1，含 IPv6）",
-		"自定义",
+	choices := []choice{
+		{"cloudflare", "Cloudflare + Google（1.1.1.1 / 8.8.8.8，含 IPv6）"},
+		{"google", "Google + Cloudflare（8.8.8.8 / 1.1.1.1，含 IPv6）"},
+		{"quad9", "Quad9 + Cloudflare（9.9.9.9 / 1.1.1.1，含 IPv6）"},
+		{"custom", "自定义"},
 	}
 	selection, err := t.selection("DNS", choices)
 	if err != nil || len(selection) == 0 {
 		return nil, false, err
 	}
 	presets := map[string][]string{
-		choices[0]: {"1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "2001:4860:4860::8888"},
-		choices[1]: {"8.8.8.8", "1.1.1.1", "2001:4860:4860::8888", "2606:4700:4700::1111"},
-		choices[2]: {"9.9.9.9", "1.1.1.1", "2620:fe::fe", "2606:4700:4700::1111"},
+		choices[0].value: {"1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "2001:4860:4860::8888"},
+		choices[1].value: {"8.8.8.8", "1.1.1.1", "2001:4860:4860::8888", "2606:4700:4700::1111"},
+		choices[2].value: {"9.9.9.9", "1.1.1.1", "2620:fe::fe", "2606:4700:4700::1111"},
 	}
 	if selected, ok := presets[selection[0]]; ok {
 		dot, err := t.confirm("启用 DNS over TLS（opportunistic：上游支持就加密，不支持自动回退）？", false, false)
@@ -266,13 +266,13 @@ func (t tuningCLI) interactive() bool {
 	return t.ui.IsTerminal() && !t.opts.NonInteractive
 }
 
-func (t tuningCLI) selection(title string, choices []string) ([]string, error) {
+func (t tuningCLI) selection(title string, choices []choice) ([]string, error) {
 	if !t.interactive() {
 		return nil, fmt.Errorf("%s needs a subcommand when input is non-interactive", title)
 	}
 	fmt.Fprintln(t.out, t.loc.T(title))
 	for i, choice := range choices {
-		fmt.Fprintf(t.out, "  %d) %s\n", i+1, t.loc.T(choice))
+		fmt.Fprintf(t.out, "  %d) %s\n", i+1, t.loc.T(choice.label))
 	}
 	fmt.Fprintln(t.out, "  0) "+t.loc.T("返回主菜单"))
 	input, err := t.ui.Line(t.loc.T("请选择") + " ")
@@ -286,18 +286,50 @@ func (t tuningCLI) selection(title string, choices []string) ([]string, error) {
 	if err != nil || n < 1 || n > len(choices) {
 		return nil, fmt.Errorf("invalid tuning selection")
 	}
-	return []string{choices[n-1]}, nil
+	return []string{choices[n-1].value}, nil
 }
 
 func (t tuningCLI) menu() error {
-	actions := []string{"tcpfit", "tcpfit-update", "xanmod", "xanmod-remove", "dns", "prefer", "ipv6", "status"}
+	actions := []choice{
+		{"tcpfit", "TCP 调优（tcpfit：按本机实测推导参数，可回滚）"},
+		{"tcpfit-menu", "tcpfit 状态 / 回滚 / 更新"},
+		{"xanmod", "安装 / 更新 XanMod 内核（BBR v3，仅 x86_64）"},
+		{"xanmod-remove", "卸载 XanMod 内核"},
+		{"dns", "DNS 设置（查看 / 修改 / 恢复）"},
+		{"prefer", "IPv4 / IPv6 优先级"},
+		{"ipv6", "禁用 / 恢复 IPv6"},
+		{"status", "查看当前状态"},
+	}
+	g := guide{t.out, t.ui, t.loc}
 	for {
-		choice, err := t.selection("系统与网络调优", actions)
-		if err != nil || len(choice) == 0 {
+		next, err := t.selection("系统与网络调优", actions)
+		if err != nil || len(next) == 0 {
 			return err
 		}
-		if err := t.run(choice[0], nil); err != nil {
+		if next[0] == "tcpfit-menu" {
+			next, err = t.selection("tcpfit 状态 / 回滚 / 更新", []choice{
+				{"status", "查看 tcpfit 状态"},
+				{"rollback", "回滚 tcpfit 的全部改动"},
+				{"update", "检查并更新 tcpfit"},
+			})
+			if err != nil {
+				return err
+			}
+			if len(next) != 0 {
+				if next[0] == "update" {
+					err = t.run("tcpfit-update", nil)
+				} else {
+					err = t.run("tcpfit", next)
+				}
+			}
+		} else {
+			err = t.run(next[0], nil)
+		}
+		if err != nil {
 			fmt.Fprintln(t.err, err)
+		}
+		if err := g.pause(); err != nil {
+			return nil
 		}
 	}
 }

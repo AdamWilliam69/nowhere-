@@ -177,6 +177,9 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 			}
 		}
 	}
+	if err := os.Remove("/etc/letsencrypt/renewal-hooks/deploy/sync-adam-xray.sh"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.RemoveAll(binaryDir); err != nil {
 		return err
 	}

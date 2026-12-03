@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -86,6 +87,54 @@ func (m Manager) SetBanTime(ctx context.Context, input string) error {
 	}
 	settings.BanTime = value
 	return m.reconfigure(ctx, settings)
+}
+
+func Policy() (banTime, window, retries, whitelist string, err error) {
+	if !hasManagedJail() {
+		return "", "", "", "", fmt.Errorf("managed Fail2ban jail is missing; run adam f2b install")
+	}
+	cfg, err := readSettings()
+	return cfg.BanTime, cfg.FindTime, cfg.MaxRetry, cfg.IgnoreIP, err
+}
+
+func (m Manager) SetTrigger(ctx context.Context, retries, window string) error {
+	cfg, err := readSettings()
+	if err != nil {
+		return err
+	}
+	window, err = NormalizeBanTime(window)
+	if err != nil || window == "-1" {
+		return fmt.Errorf("invalid Fail2ban findtime")
+	}
+	cfg.MaxRetry, cfg.FindTime = retries, window
+	return m.reconfigure(ctx, cfg)
+}
+
+func (m Manager) EditWhitelist(ctx context.Context, input string, add bool) (string, bool, error) {
+	addr, addrErr := netip.ParseAddr(input)
+	_, networkErr := netip.ParsePrefix(input)
+	if networkErr != nil && (addrErr != nil || addr.Zone() != "") {
+		return "", false, fmt.Errorf("invalid IP address or CIDR")
+	}
+	cfg, err := readSettings()
+	if err != nil {
+		return "", false, err
+	}
+	list := strings.Fields(cfg.IgnoreIP)
+	exists := slices.Contains(list, input)
+	if exists == add {
+		return cfg.IgnoreIP, false, nil
+	}
+	if add {
+		list = append(list, input)
+	} else {
+		list = slices.DeleteFunc(list, func(item string) bool { return item == input })
+		if len(list) == 0 {
+			list = []string{"127.0.0.1/8", "::1"}
+		}
+	}
+	cfg.IgnoreIP = strings.Join(list, " ")
+	return cfg.IgnoreIP, true, m.reconfigure(ctx, cfg)
 }
 
 func (m Manager) Restart(ctx context.Context) error {

@@ -352,7 +352,7 @@ func Uninstall(ctx context.Context, control service.Controller, purge bool) erro
 	if err := removeUnits(ctx, control, names); err != nil {
 		return err
 	}
-	for _, path := range []string{Binary, Binary + ".previous"} {
+	for _, path := range []string{Binary, Binary + ".previous", versionPath} {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}

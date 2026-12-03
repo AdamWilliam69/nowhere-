@@ -52,7 +52,7 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 		return fmt.Errorf("%s", usage)
 	}
 
-	ui := prompt.New(os.Stdin, stderr)
+	ui := opts.prompter(stderr)
 	passphrase := os.Getenv("ADAM_BACKUP_PASSPHRASE")
 	if !customPaths && !encrypt {
 		switch {
@@ -161,7 +161,7 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 		}
 	}
 	live := !validateOnly && root == "" && !customRoot
-	ui := prompt.New(os.Stdin, stderr)
+	ui := opts.prompter(stderr)
 	if live && archive == "" && ui.IsTerminal() && !opts.NonInteractive {
 		var err error
 		archive, err = ui.Line(loc.T("备份文件路径") + " ")

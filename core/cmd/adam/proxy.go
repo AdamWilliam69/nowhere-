@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/prompt"
@@ -345,39 +346,95 @@ func (p proxyCLI) menu() error {
 	if !p.interactive() {
 		return fmt.Errorf("proxy menu requires a terminal")
 	}
-	title := "Caddy"
-	actions := []string{"install", "add", "list", "edit", "toggle", "delete", "config", "auto", "repair", "restart", "status", "logs", "uninstall", "tunnel"}
-	if p.tunnel {
-		title = "Cloudflare Tunnel"
-		actions = []string{"install", "token", "quick", "auto", "repair", "restart", "status", "logs", "uninstall"}
+	title := "一键域名反代管理"
+	actions := []struct{ command, label string }{
+		{"install", "安装 / 更新 Caddy（官方仓库）"},
+		{"add", "添加域名反代站点（自动 HTTPS）"},
+		{"list", "查看反代站点列表"},
+		{"edit", "编辑反代站点"},
+		{"toggle", "启用 / 停用站点"},
+		{"delete", "删除反代站点"},
+		{"config", "查看当前 Caddyfile 配置"},
+		{"auto", "Caddy 自动更新 开 / 关"},
+		{"restart", "重启 Caddy / 查看状态与日志"},
+		{"repair", "修复 Caddy（重建配置 / 权限收敛 / 同步防火墙并重启）"},
+		{"uninstall", "卸载 Caddy"},
+		{"tunnel", "Cloudflare Tunnel 管理（Zero Trust / 临时隧道）"},
 	}
-	for {
-		fmt.Fprintln(p.output, title)
-		for i, action := range actions {
-			fmt.Fprintf(p.output, "  %d) %s\n", i+1, action)
+	if p.tunnel {
+		title = "Cloudflare Tunnel 管理（Zero Trust / 临时隧道）"
+		actions = []struct{ command, label string }{
+			{"install", "安装 / 更新 cloudflared（官方仓库）"},
+			{"token", "配置持久化隧道（粘贴 Zero Trust Token）"},
+			{"quick", "启动临时快速隧道（trycloudflare.com，免配置）"},
+			{"status", "查看隧道状态与日志"},
+			{"restart", "重启持久化隧道"},
+			{"repair", "修复 Cloudflare Tunnel（权限收敛 / 重写服务单元并重启）"},
+			{"auto", "cloudflared 自动更新 开 / 关"},
+			{"uninstall", "停用 / 卸载 cloudflared"},
 		}
-		fmt.Fprintln(p.output, "  0) "+p.loc.T("返回主菜单"))
-		answer, err := p.ui.Line(p.loc.T("请选择") + " ")
-		if err == io.EOF || answer == "0" {
+	}
+	g := guide{p.output, p.ui, p.loc}
+	for {
+		g.menuHeading(title)
+		state := doctor.Collect(doctor.Options{RootPrefix: os.Getenv("ADAM_ROOT_PREFIX")}).Services
+		fmt.Fprint(p.output, "  "+p.loc.T("当前状态:")+" ")
+		exit := "返回主菜单"
+		setting := "caddy"
+		if p.tunnel {
+			setting, exit = "tunnel", "返回"
+			fmt.Fprintln(p.output, menuState(p.loc, state.Cloudflared.State))
+		} else {
+			fmt.Fprintf(p.output, "Caddy %s / Cloudflare Tunnel %s\n",
+				caddyState(p.loc, os.Getenv("ADAM_ROOT_PREFIX"), state.Caddy), menuState(p.loc, state.Cloudflared.State))
+		}
+		g.print(menuDivider)
+		if !p.tunnel {
+			fmt.Fprintln(p.output, "  ── Caddy "+p.loc.T("域名反代")+" ──")
+		}
+		for i, action := range actions {
+			label := p.loc.T(action.label)
+			if action.command == "auto" {
+				label += preferenceStatus(p.loc, setting)
+			}
+			if action.command == "tunnel" {
+				fmt.Fprintln(p.output, "  ── Cloudflare Tunnel ──")
+			}
+			fmt.Fprintf(p.output, "  %2d) %s\n", i+1, label)
+		}
+		fmt.Fprintln(p.output, "   0) "+p.loc.T(exit))
+		g.print(menuDivider)
+		index, err := g.menuNumber(len(actions))
+		if err == io.EOF || index == 0 && err == nil {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		index, err := strconv.Atoi(answer)
-		if err != nil || index < 1 || index > len(actions) {
+		if index < 0 {
 			continue
 		}
-		action := actions[index-1]
+		action := actions[index-1].command
 		if action == "tunnel" {
 			child := p
 			child.tunnel = true
 			err = child.menu()
 		} else {
 			err = p.run(action, nil)
+			if action == "restart" && !p.tunnel || action == "status" && p.tunnel {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				if !p.tunnel {
+					_ = proxy.ServiceStatus(ctx, p.control, false)
+				}
+				_ = proxy.ServiceLogs(ctx, p.control, p.tunnel, false)
+				cancel()
+			}
 		}
 		if err != nil {
 			fmt.Fprintln(p.control.Runner.Err, err)
+		}
+		if err := g.pause(); err != nil {
+			return nil
 		}
 	}
 }

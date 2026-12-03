@@ -495,13 +495,27 @@ func (r realmCLI) menu() error {
 		{"export", "导出规则（迁移备份）"},
 		{"import", "导入规则（从备份恢复）"},
 		{"repair", "修复 Realm（重建配置 / 权限收敛 / 同步防火墙并重启）"},
-		{"uninstall", "卸载"},
+		{"uninstall", "卸载 Realm"},
 	}
 	for {
 		g := guide{r.output, r.ui, r.loc}
-		g.heading("Realm 端口转发管理")
+		g.menuHeading("Realm 端口转发管理")
+		rules, _ := realm.Rules()
+		active := 0
+		for _, rule := range rules {
+			if rule.Values["RULE_ENABLED"] == "1" {
+				active++
+			}
+		}
+		fmt.Fprintf(r.output, "  %s %s · %d/%d %s\n", r.loc.T("当前状态:"),
+			firstValue(menuVersion("/etc/adam-realm/version.txt"), r.loc.T("未安装")), active, len(rules), r.loc.T("条规则"))
+		g.print(menuDivider)
 		for i, item := range items {
-			fmt.Fprintf(r.output, "  %d) %s\n", i+1, r.loc.T(item.label))
+			label := r.loc.T(item.label)
+			if item.command == "auto" {
+				label += preferenceStatus(r.loc, "realm")
+			}
+			fmt.Fprintf(r.output, "  %2d) %s\n", i+1, label)
 		}
 		fmt.Fprintln(r.output, "  0) "+r.loc.T("返回主菜单"))
 		answer, err := r.line("请选择 [0-16]: ")
@@ -513,6 +527,7 @@ func (r realmCLI) menu() error {
 		}
 		n, err := strconv.Atoi(answer)
 		if err != nil || n < 1 || n > len(items) {
+			g.print("无效选择")
 			continue
 		}
 		action := items[n-1].command
@@ -522,6 +537,9 @@ func (r realmCLI) menu() error {
 		if action == "restart" {
 			_ = r.run("status", nil)
 			_ = realm.ServiceLogs(context.Background(), r.control, false)
+		}
+		if err := g.pause(); err != nil {
+			return nil
 		}
 	}
 }

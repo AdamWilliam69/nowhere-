@@ -146,8 +146,9 @@ func contractNowhereCli(t *testing.T, args []string) {
 	f.checkFile(nw+"/egress.env", "-e", true)
 	f.checkFile("/usr/local/bin/nowhere", "-x", true)
 	f.checkFile(os.Getenv("TEST_ACTIVE"), "-e", true)
-	f.success(f.terminal("yes\n", adam, "nowhere", "uninstall", "--purge"))
+	f.success(f.terminal("yes\ny\nn\n", adam, "nowhere", "uninstall", "--purge"))
 	f.checkFile(nw, "-e", false)
+	f.checkFile("/etc/cloudflare/credentials.ini", "-e", false)
 	f.checkFile("/usr/local/bin/nowhere", "-e", false)
 	f.checkFile(os.Getenv("TEST_ACTIVE"), "-e", false)
 }

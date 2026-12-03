@@ -179,14 +179,14 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.success(run("maintain-log"))
 	t.Log("ran daily maintenance and opened its activity log")
 
-	expect(f.terminal("n\n", adam, "backup"), "Backup complete", "备份完成")
+	expect(f.terminal("13\nn\n\n0\n", adam, "maintain", "menu"), "Backup complete", "备份完成")
 	archives := glob(filepath.Join(tmp, "backups", "*.tgz"))
 	equal(f, len(archives), 1)
 	f.success(run("restore", archives[0], "--validate-only"))
 	const config = "/etc/snell/snell-server.conf"
 	original := f.read(config)
 	f.write(config, strings.Replace(original, "19669", "19599", 1))
-	f.success(f.terminal("yes\n", adam, "restore", archives[0]))
+	f.success(f.terminal("14\n"+archives[0]+"\nyes\n\n0\n", adam, "maintain", "menu"))
 	equal(f, f.read(config), original)
 	f.success(f.grep("", "-Fxq", "systemctl stop -- snell", os.Getenv("TEST_CALLS")))
 	f.success(f.grep("", "-Fxq", "systemctl restart -- snell", os.Getenv("TEST_CALLS")))
@@ -235,7 +235,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.write(legacyHook, "#!/bin/sh\n")
 	f.write(filepath.Join(filepath.Dir(legacyHook), "unrelated.sh"), "#!/bin/sh\n")
 
-	cancelled := f.terminal("16\nn\n0\n", adam, "nowhere")
+	cancelled := f.terminal("16\nn\n\n0\n", adam, "nowhere")
 	expect(cancelled, "16) Uninstall Nowhere", "16) 卸载 Nowhere")
 	expect(cancelled, "Cancelled", "已取消")
 	f.checkFile("/usr/local/bin/nowhere", "-x", true)
@@ -266,6 +266,17 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		f.checkFile(path, "-e", true)
 	}
 	t.Log("cancelled uninstall, then verified selective purge of Nowhere, Realm, both proxies and shortcuts")
+	core := "/usr/local/bin/adam-core"
+	expect(f.terminal("y\ny\ny\n", core, "snell", "uninstall"), "Snell uninstalled", "Snell 已卸载")
+	expect(f.terminal("y\ny\ny\n", core, "xray", "uninstall"), "Xray uninstalled", "Xray 已卸载")
+	for _, path := range []string{
+		"/usr/local/bin/snell-server", "/etc/snell", "/etc/systemd/system/snell.service",
+		"/opt/adam-xray", "/etc/adam-xray", "/etc/systemd/system/adam-xray.service",
+		"/etc/sysctl.d/99-adam-reserved-ports.conf",
+	} {
+		f.checkFile(path, "-e", false)
+	}
+	t.Log("removed the remaining modules and verified managed binaries, config, units and reservations were gone")
 }
 
 func init() {

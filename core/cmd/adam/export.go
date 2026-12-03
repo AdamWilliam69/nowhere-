@@ -10,7 +10,6 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/clientexport"
 	"github.com/siyep/nowhere-/core/internal/i18n"
-	"github.com/siyep/nowhere-/core/internal/prompt"
 )
 
 func handleClientExport(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
@@ -24,7 +23,7 @@ func handleClientExport(args []string, stdout, stderr io.Writer, opts cliOpts, l
 			return 1
 		}
 		fmt.Fprintln(stderr, "1) Mihomo / Clash Meta\n2) sing-box\n3) Surge\n0)", loc.T("取消"))
-		answer, err := prompt.New(os.Stdin, stderr).Line(loc.T("选择导出格式") + " [0-3]: ")
+		answer, err := opts.prompter(stderr).Line(loc.T("选择导出格式") + " [0-3]: ")
 		if err != nil && err != io.EOF {
 			fmt.Fprintln(stderr, err)
 			return 1

@@ -9,10 +9,12 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/netdl"
@@ -604,12 +606,23 @@ func (n nowhereCLI) menu() error {
 	}
 	for {
 		g := guide{n.out, n.ui, n.loc}
-		g.heading("Nowhere 管理")
+		g.menuHeading("Nowhere 管理")
+		fmt.Fprintln(n.out, "  "+n.loc.T("当前状态:"), nowhereState(n.loc))
+		g.print(menuDivider)
 		for i, action := range actions {
 			if action.group != "" {
 				fmt.Fprintf(n.out, "  ── %s ──\n", n.loc.T(action.group))
 			}
-			fmt.Fprintf(n.out, "  %2d) %s\n", i+1, n.loc.T(action.label))
+			label := n.loc.T(action.label)
+			switch action.command {
+			case "migrate-tls2":
+				if values, err := nowhere.Settings("portal"); err == nil && values["TLS_MODE_VALUE"] == "2" {
+					label += n.loc.T("（当前已是 tls=2）")
+				}
+			case "auto":
+				label += preferenceStatus(n.loc, "nowhere")
+			}
+			fmt.Fprintf(n.out, "  %2d) %s\n", i+1, label)
 		}
 		fmt.Fprintln(n.out, "   0) "+n.loc.T("返回主菜单"))
 		g.print(menuDivider)
@@ -622,6 +635,7 @@ func (n nowhereCLI) menu() error {
 		}
 		i, err := strconv.Atoi(answer)
 		if err != nil || i < 1 || i > len(actions) {
+			g.print("无效选择")
 			continue
 		}
 		action := actions[i-1].command
@@ -630,5 +644,18 @@ func (n nowhereCLI) menu() error {
 		} else if err := n.run(action, nil); err != nil {
 			fmt.Fprintln(n.control.Runner.Err, err)
 		}
+		if err := g.pause(); err != nil {
+			return nil
+		}
 	}
+}
+
+func nowhereState(loc i18n.Localizer) string {
+	root := os.Getenv("ADAM_ROOT_PREFIX")
+	report := doctor.Collect(doctor.Options{RootPrefix: root}).Services.Nowhere
+	if !report.Installed {
+		return loc.T("未安装")
+	}
+	version := firstValue(menuVersion(filepath.Join(root, "/etc/nowhere/version.txt")), loc.T("版本未知"))
+	return strings.Join([]string{version, firstValue(map[string]string{"portal": "Portal", "egress": "Egress"}[report.Role], loc.T("未知")), menuState(loc, report.State)}, " · ")
 }

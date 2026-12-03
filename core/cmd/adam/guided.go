@@ -42,6 +42,34 @@ func (g guide) heading(message string) {
 	g.print(menuDivider)
 }
 
+func (g guide) menuHeading(title string) {
+	if g.ui.IsTerminal() && os.Getenv("TERM") != "dumb" {
+		fmt.Fprint(g.out, "\033[2J\033[H")
+	}
+	g.heading(title)
+}
+
+func (g guide) menuNumber(max int) (int, error) {
+	answer, err := g.ui.Line(fmt.Sprintf("%s [0-%d]: ", g.loc.T("请选择"), max))
+	if err != nil {
+		return 0, err
+	}
+	index, err := strconv.Atoi(strings.TrimSpace(answer))
+	if err != nil || index < 0 || index > max {
+		g.print("无效选择")
+		return -1, nil
+	}
+	return index, nil
+}
+
+func (g guide) pause() error {
+	if !g.ui.IsTerminal() {
+		return nil
+	}
+	_, err := g.ui.Line(g.loc.T("按回车返回菜单...") + " ")
+	return err
+}
+
 func (g guide) preflight(component, binary, dir string, assumeYes bool) error {
 	fmt.Fprintf(g.out, "%s %s | %s %s | %s %s | %s %s\n", g.loc.T("安装预检："), component,
 		g.loc.T("架构:"), runtime.GOARCH, g.loc.T("二进制:"), binary, g.loc.T("配置目录:"), dir)

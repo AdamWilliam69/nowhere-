@@ -13,6 +13,7 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/xray"
@@ -150,10 +151,33 @@ func (x xrayCLI) run(action string, args []string) error {
 		if fs.NArg() > 0 {
 			return fmt.Errorf("usage: adam xray uninstall [--purge]")
 		}
-		if ok, err := x.opts.confirmUninstall(x.ui, x.loc, x.out, x.loc.T("确认卸载 Xray? [y/N] ")); err != nil || !ok {
+		g := guide{x.out, x.ui, x.loc}
+		ok, err := x.opts.confirmUninstall(x.ui, x.loc, x.out, x.loc.T("确认卸载 Xray（本模块安装的 adam-xray）？")+" [y/N]: ")
+		if err != nil || !ok {
 			return err
 		}
-		return xray.Uninstall(ctx, x.control, *purge)
+		before := ports.Collect(ports.Discover(ctx, ""))
+		if err := xray.Uninstall(ctx, x.control, false); err != nil {
+			return err
+		}
+		if err := g.removeFirewall(ctx, x.control, before, "xray", "同时删除防火墙里这些节点端口的放行规则（"); err != nil {
+			return err
+		}
+		if !*purge {
+			*purge, err = g.confirmRemoval(x.loc.T("同时删除全部节点配置")+" /etc/adam-xray"+x.loc.T("（含密钥）？"), false)
+			if err != nil {
+				return err
+			}
+		}
+		if *purge {
+			if err := xray.Uninstall(ctx, x.control, true); err != nil {
+				return err
+			}
+		} else {
+			fmt.Fprintln(x.out, x.loc.T("已保留"), "/etc/adam-xray"+x.loc.T("，重装后节点可直接恢复"))
+		}
+		g.print("Xray 已卸载")
+		return nil
 	}
 	return fmt.Errorf("unknown Xray command %q", action)
 }
@@ -438,9 +462,19 @@ func (x xrayCLI) menu() error {
 	}
 	for {
 		g := guide{x.out, x.ui, x.loc}
-		g.heading("Xray 管理（SS / VLESS）")
+		g.menuHeading("Xray 管理（SS / VLESS）")
+		display, state := xrayMenuStatus(x.loc)
+		fmt.Fprintln(x.out, "  "+x.loc.T("当前状态:"), display)
+		g.print(menuDivider)
 		for i, action := range actions {
-			fmt.Fprintf(x.out, "  %2d) %s\n", i+1, x.loc.T(action.label))
+			label := x.loc.T(action.label)
+			switch action.command {
+			case "auto":
+				label += preferenceStatus(x.loc, "xray")
+			case "cnblock":
+				label += " [" + x.loc.T(onOff(state["XRAY_CN_BLOCK"] != "0")) + "]"
+			}
+			fmt.Fprintf(x.out, "  %2d) %s\n", i+1, label)
 		}
 		fmt.Fprintln(x.out, "   0) "+x.loc.T("返回主菜单"))
 		g.print(menuDivider)
@@ -453,6 +487,7 @@ func (x xrayCLI) menu() error {
 		}
 		index, err := strconv.Atoi(answer)
 		if err != nil || index < 1 || index > len(actions) {
+			g.print("无效选择")
 			continue
 		}
 		action := actions[index-1].command
@@ -467,5 +502,21 @@ func (x xrayCLI) menu() error {
 		if err := x.run(action, args); err != nil {
 			fmt.Fprintln(x.control.Runner.Err, err)
 		}
+		if err := g.pause(); err != nil {
+			return nil
+		}
 	}
+}
+
+func xrayMenuStatus(loc i18n.Localizer) (string, map[string]string) {
+	if !xray.Installed() {
+		return loc.T("未安装"), nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	version, _ := xray.Version(ctx)
+	nodes, _ := xray.Nodes()
+	state, _ := xray.Settings()
+	return fmt.Sprintf("%s · %d %s · %s", firstValue(version, loc.T("版本未知")), len(nodes), loc.T("个节点"),
+		firstValue(state["XRAY_CHANNEL"], "stable")), state
 }

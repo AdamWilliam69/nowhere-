@@ -190,6 +190,16 @@ func caddyState(loc i18n.Localizer, root string, state doctor.BasicServiceReport
 	return menuState(loc, state.State)
 }
 
+func preferenceStatus(loc i18n.Localizer, name string) string {
+	for _, preference := range maintenance.Preferences {
+		if preference.Name == name {
+			enabled, _ := preference.Enabled()
+			return " [" + loc.T(onOff(enabled)) + "]"
+		}
+	}
+	return ""
+}
+
 func menuVersion(path string) string {
 	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() <= 128 {
 		if raw, err := os.ReadFile(path); err == nil {
@@ -324,16 +334,6 @@ func installShortcuts(args []string, out, stderr io.Writer) int {
 }
 
 func notificationMenu(opts cliOpts, out, stderr io.Writer, loc i18n.Localizer, args []string) int {
-	if len(args) == 0 && !opts.NonInteractive {
-		choice, err := opts.prompter(stderr).Line("telegram / bark / webhook / test / toggle / status [status]: ")
-		if err != nil && err != io.EOF {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		if strings.TrimSpace(choice) != "" {
-			args = []string{strings.TrimSpace(choice)}
-		}
-	}
 	return handleMaintenanceSettings(append([]string{"notify"}, args...), out, stderr, opts, loc)
 }
 
