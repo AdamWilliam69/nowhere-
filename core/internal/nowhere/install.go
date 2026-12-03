@@ -38,8 +38,10 @@ type InstallOptions struct {
 	Values          map[string]string
 	Reconfigure     bool
 	PeersUpgraded   bool
+	RefreshBinary   bool
 	SyncPorts       bool
 	DNS             acme.DNSOptions
+	Progress        func(string)
 }
 
 func Role() string {
@@ -82,6 +84,10 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	if options.Role != "portal" && options.Role != "egress" {
 		return "", fmt.Errorf("choose the Nowhere portal or egress role")
 	}
+	progress := options.Progress
+	if progress == nil {
+		progress = func(string) {}
+	}
 	oldRole := Role()
 	values := make(map[string]string)
 	if options.Reconfigure || oldRole == options.Role {
@@ -116,8 +122,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 			return "", err
 		}
 		values[uriKey], expected = uri, listeners
+		progress("安装前端口占用检测")
 		if err := checkPortalPorts(ctx, expected); err != nil {
-			return "", err
+			return "", &InstallFieldError{Step: "listeners", Err: err}
 		}
 	} else {
 		file, uriKey = egressFile, "NOWHERE_EGRESS"
@@ -164,7 +171,8 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		installedVersion.Major() == 3 && installedVersion.Compare(minimum) < 0
 	var candidate string
 	version = current
-	if current == "" || options.Tag != "" || upgradeEgress {
+	if current == "" || options.Tag != "" || upgradeEgress || options.RefreshBinary {
+		progress("下载 Nowhere 二进制")
 		work, err := os.MkdirTemp("", "adam-nowhere-install-")
 		if err != nil {
 			return "", err
@@ -185,7 +193,7 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		version = release.Tag
 		candidate, err = verifiedCandidate(ctx, client, release, work)
 		if err != nil {
-			return "", err
+			return "", &netdl.DownloadError{Err: err}
 		}
 	}
 	next, err := netdl.ParseVersion(version)
@@ -246,8 +254,13 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	}
 	changed = true
 	if options.Role == "portal" && values["TLS_MODE_VALUE"] == "2" {
+		if method := values["CERT_METHOD_VALUE"]; method != "" && method != "manual" && values["CRT_VALUE"] == "" {
+			progress("安装系统依赖 / 申请 TLS 证书")
+		} else {
+			progress("配置 TLS 证书")
+		}
 		if err := configureCertificate(ctx, ctl, values, name, options.DNS); err != nil {
-			return "", err
+			return "", &InstallFieldError{Step: "certificate", Err: err}
 		}
 	}
 	if candidate != "" {
@@ -265,6 +278,7 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	if timeout != "" && timeout != "auto" {
 		projected["NOW_HANDSHAKE_TIMEOUT"] = timeout
 	}
+	progress("保存配置")
 	for path, settings := range map[string]map[string]string{file: values, runtimeFile: projected} {
 		if err := config.WriteSafeEnvAtomic(path, settings, 0o750, 0o600); err != nil {
 			return "", err
@@ -276,10 +290,12 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	if err := protectFiles(gid); err != nil {
 		return "", err
 	}
+	progress("创建系统服务")
 	if err := writeUnit(ctl.Init, options.Adam, name, gid, uriKey); err != nil {
 		return "", err
 	}
 	if ctl.Init != "none" {
+		progress("启动系统服务并检查监听端口")
 		started = true
 		if err := activate(ctx, ctl, expected); err != nil {
 			return "", err
@@ -294,12 +310,22 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		}
 	}
 	if options.SyncPorts {
+		progress("同步防火墙与保留端口")
 		if err := syncPorts(ctx, ctl); err != nil && ctl.Runner.Err != nil {
 			fmt.Fprintln(ctl.Runner.Err, err)
 		}
 	}
 	return version, nil
 }
+
+// InstallFieldError tells the wizard which input step can recover from a failed install.
+type InstallFieldError struct {
+	Step string
+	Err  error
+}
+
+func (e *InstallFieldError) Error() string { return e.Err.Error() }
+func (e *InstallFieldError) Unwrap() error { return e.Err }
 
 func checkPortalPorts(ctx context.Context, listeners []portal.Listener) error {
 	registry := ports.CollectListeners(ports.Discover(ctx, ""))

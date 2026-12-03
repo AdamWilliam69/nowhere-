@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestSandboxInstall(t *testing.T) {
@@ -14,10 +15,16 @@ func TestSandboxInstall(t *testing.T) {
 	if image == "" {
 		t.Skip("set ADAM_SANDBOX_IMAGE to run the complete install flow")
 	}
-	runInContainer(t, prepareAssets(t), image, "sandbox-install")
+	assets := prepareAssets(t)
+	for _, lang := range []string{"en", "zh"} {
+		t.Run(lang, func(t *testing.T) {
+			t.Parallel()
+			runInContainer(t, assets, image, "sandbox-install-"+lang)
+		})
+	}
 }
 
-func contractSandboxInstall(t *testing.T) {
+func contractSandboxInstall(t *testing.T, lang string) {
 	const adam = "/usr/local/bin/adam"
 	f := newFixture(t)
 	f.require(!available("go"), "install sandbox must start without a Go toolchain")
@@ -25,7 +32,8 @@ func contractSandboxInstall(t *testing.T) {
 	f.mkdir(filepath.Join(tmp, "bin"))
 	f.mkdirAll("/etc/systemd/system")
 	f.setenv("PATH", filepath.Join(tmp, "bin")+":"+os.Getenv("PATH"))
-	f.setenv("ADAM_LANG", "en")
+	f.setenv("ADAM_LANG", lang)
+	f.setenv("LC_ALL", "C.UTF-8")
 	f.setenv("SVC_INIT_OVERRIDE", "systemd")
 	f.setenv("TEST_CALLS", filepath.Join(tmp, "calls"))
 	f.setenv("TEST_STATUS", tmp)
@@ -36,9 +44,28 @@ func contractSandboxInstall(t *testing.T) {
 	f.stub(filepath.Join(tmp, "bin", "systemctl"), "sandbox-systemctl")
 	f.stub(filepath.Join(tmp, "bin", "ss"), "sandbox-ss")
 	f.stub(filepath.Join(tmp, "bin", "journalctl"), "nowhere-cli-journalctl")
+	if os.Getenv("ADAM_SANDBOX_OFFLINE_QR_APT") == "" {
+		f.stub(filepath.Join(tmp, "bin", "apt-get"), "sandbox-apt")
+	} else {
+		f.require(!available("qrencode"), "the offline package install test must start without qrencode")
+	}
+	expect := func(r result, english, chinese string) {
+		t.Helper()
+		f.success(r)
+		f.require(utf8.ValidString(r.stdout) && !strings.ContainsRune(r.stdout, '\uFFFD'), "output must contain valid UTF-8 text")
+		want := english
+		if lang == "zh" {
+			want = chinese
+		}
+		f.require(strings.Contains(r.stdout, want), fmt.Sprintf("missing %q in %s\n%s", want, r.description, r.stdout))
+	}
 
 	bootstrap := filepath.Join(stage, "adam-bootstrap-linux-"+runtime.GOARCH)
-	f.success(f.grep(f.terminal("0\n", bootstrap, "--from-local", "/fixtures/adam-core", "--", "menu").stdout, "-Fq", "Adam Nowhere"))
+	main := f.terminal("0\n", bootstrap, "--from-local", "/fixtures/adam-core", "--", "menu")
+	expect(main, "Adam Nowhere Portal Manager", "Adam Nowhere Portal 一键管理脚本")
+	expect(main, "Protocols", "协议安装")
+	expect(main, "System", "系统管理")
+	expect(main, "[0-10]:", "[0-10]:")
 	equal(f, f.readLink(adam), "adam-core")
 	f.checkFile("/etc/systemd/system/adam-maintain.timer", "-f", true)
 	t.Log("installed Adam and opened its menu in the clean container")
@@ -46,25 +73,87 @@ func contractSandboxInstall(t *testing.T) {
 	run := func(args ...string) result {
 		return f.command(append([]string{adam, "--yes", "--non-interactive"}, args...)...)
 	}
-	f.success(run("nowhere", "install", "--host", "public.example.test", "--net", "tcp", "--port", "19666"))
+	nowhere := f.terminal(strings.Join([]string{
+		"1", "public.example.test", "2", "19666", "19667", "", "", "", "", "", "", "", "",
+		"3", "", "", "", "", "", "", "", "", "", "y", "",
+	}, "\n"), adam, "nowhere", "install")
+	for _, prompt := range [][2]string{
+		{"Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式"},
+		{"Step 2:", "第 2 步：基础网络信息"}, {"Step 3:", "第 3 步：监听参数"},
+		{"TLS/TCP port", "TLS/TCP 端口"}, {"QUIC/UDP port", "QUIC/UDP 端口"},
+		{"Step 4:", "第 4 步：协议与安全参数"}, {"32-character hexadecimal key", "32 位十六进制密钥"},
+		{"Morph traffic obfuscation", "Morph 流量乱形"}, {"Core Morph", "Core Morph"},
+		{"gradually shifts", "全 8 位渐变"}, {"Handshake timeout", "握手超时"},
+		{"Remote Egress", "远程 Egress"}, {"Upload Mbps", "上行限速 Mbps"}, {"Vector carrier", "Vector 载体"},
+		{"Config summary", "配置确认"}, {"Confirm and start installation", "确认并开始安装"},
+		{"Operation complete!", "操作完成！"}, {"Fastest import method (QUIC/UDP)", "最快导入方式（QUIC/UDP）"},
+		{"Common commands", "常用命令"}, {"cat /etc/nowhere/config.txt", "cat /etc/nowhere/config.txt"},
+	} {
+		expect(nowhere, prompt[0], prompt[1])
+	}
 	f.success(f.grep("", "-Fq", "tls=1", "/etc/nowhere/.service.env"))
-	f.success(f.grep(run("nowhere", "fingerprint").stdout, "-Fq", strings.Repeat("a", 64)))
+	pin := strings.Repeat("a", 64)
+	f.success(f.grep(run("nowhere", "fingerprint").stdout, "-Fq", pin))
+	f.require(strings.Contains(nowhere.stdout, pin), "Nowhere install should print the TLS fingerprint")
+	report := f.read("/etc/nowhere/config.txt")
+	f.require(strings.Contains(nowhere.stdout, report), "install should print config.txt")
+	f.require(strings.Contains(report, "vector://") && strings.Contains(report, "egress://"), "missing client URLs")
+	nowhereLinks := verifyAnywhereLinks(f, report)
+	checked := verifyTerminalQR(t, f, nowhere.stdout, nowhereLinks)
+	if os.Getenv("ADAM_SANDBOX_OFFLINE_QR_APT") != "" {
+		f.require(available("qrencode"), "the installer should install qrencode from the local package source")
+		t.Logf("%s: installed the missing qrencode package with apt", lang)
+	}
+	if !available("qrencode") {
+		expect(nowhere, "QR tool unavailable", "二维码工具不可用")
+		f.success(f.grep("", "-Fq", "apt-get install -y -qq qrencode", os.Getenv("TEST_CALLS")))
+	}
 	f.success(run("nowhere", "migrate-tls2", "--domain", "portal.example.test", "--cert-method", "manual",
 		"--cert", "/fixtures/cert-fixture/fullchain.pem", "--cert-key", "/fixtures/cert-fixture/privkey.pem"))
 	f.success(f.grep("", "-Fq", "tls=2&crt=/etc/nowhere/certs/active/fullchain.pem", "/etc/nowhere/.service.env"))
 	f.success(f.grep(run("nowhere", "config").stdout, "-Fq", "sni=portal.example.test"))
-	t.Log("installed Nowhere with TLS=1 and migrated it to TLS=2")
+	t.Logf("%s: installed Nowhere with TLS=1, verified both transports and migrated it to TLS=2", lang)
 
-	f.success(run("xray", "install", "--tag", "26.52.2", "--host", "xray.example.test"))
-	f.success(run("xray", "add", "--tag", "vision", "--type", "vision", "--sni", "example.com", "--port", "19668"))
-	f.success(f.grep(run("xray", "links", "vision").stdout, "-Fq", "@xray.example.test:19668"))
-	snellInstaller := f.terminal("19669\n\n\n\nsnell.example.test\n测试节点\nbeta\n", adam, "snell", "install")
-	f.success(snellInstaller)
-	f.success(f.grep(snellInstaller.stdout, "-Fq", "the default was used"))
+	xray := f.terminal("3\n26.52.2\nxray.example.test\nn\ny\n5\n19668\n\nFixture\n", adam, "xray", "install")
+	for _, prompt := range [][2]string{
+		{"Version channel:", "版本通道："}, {"X25519MLKEM768", "X25519MLKEM768"},
+		{"pin - Install a specific release", "pin - 指定一个版本"},
+		{"Public address for generating share links", "生成分享链接用的公网地址"},
+		{"Add the first node now?", "现在添加第一个节点？"},
+		{"Shadowsocks 2022 (TCP + UDP)", "Shadowsocks 2022（TCP + UDP）"},
+		{"Shadowsocks 2022 cipher", "Shadowsocks 2022 加密方式"},
+		{"Share link:", "分享链接:"},
+	} {
+		expect(xray, prompt[0], prompt[1])
+	}
+	link := findLink(xray.stdout, "ss://")
+	f.require(strings.Contains(link, "@xray.example.test:19668"), "Xray link must use configured host and port")
+	checked += verifyTerminalQR(t, f, xray.stdout, []string{link}, "-m", "1")
+	if checked > 0 {
+		t.Logf("%s: decoded %d terminal QR codes and matched all printed links byte for byte", lang, checked)
+	}
+
+	snellInstaller := f.terminal("1\n19669\n\n\n\nsnell.example.test\n测试节点\nn\n", adam, "snell", "install")
+	for _, prompt := range [][2]string{
+		{"Version channel:", "版本通道："}, {"Follow official beta", "跟随官方最新测试版"},
+		{"PSK", "PSK"}, {"AES encryption", "AES 加密"}, {"dns-ip-preference", "dns-ip-preference"},
+		{"the default was used", "已使用默认值"}, {"Enable automatic updates?", "开启自动更新？"},
+		{"Surge node configuration", "Surge 节点配置"}, {"UDP over TCP", "UDP over TCP"},
+		{"Snell-v6 = snell, snell.example.test, 19669", "Snell-v6 = snell, snell.example.test, 19669"},
+	} {
+		expect(snellInstaller, prompt[0], prompt[1])
+	}
 	f.success(f.grep("", "-Fq", "19669", "/etc/snell/snell-server.conf"))
-	f.success(run("realm", "install"))
+
+	realm := f.terminal("", adam, "realm", "install")
+	expect(realm, "Install / update Realm", "安装 / 更新 Realm")
+	expect(realm, "Latest version:", "最新版本:")
+	expect(realm, "Installation complete", "安装完成")
+	reinstall := f.terminal("n\n", adam, "realm", "install")
+	expect(reinstall, "Reinstall anyway?", "仍要重新安装？")
 	f.success(run("realm", "add", "--listen", "0.0.0.0:19670", "--remote", "target.example.test:8443", "--protocol", "tcp"))
 	f.success(f.grep("", "-Fq", "19670", "/etc/adam-realm/config.toml"))
+
 	for _, unit := range []string{"nowhere", "adam-xray", "snell", "adam-realm"} {
 		f.require(fileIs(filepath.Join(tmp, unit+".active"), "-f"), unit+" did not activate")
 	}
@@ -89,23 +178,49 @@ func contractSandboxInstall(t *testing.T) {
 	f.success(f.grep("", "-Fxq", "systemctl restart -- snell", os.Getenv("TEST_CALLS")))
 	t.Log("created and validated a backup, then restored the running installation")
 
-	updater := f.terminal("4\n1\n1\n0\n0\n", adam, "menu")
+	updater := f.terminal("4\n1\n\n1\n\n0\n0\n", adam, "--lang", "en", "menu")
 	f.success(updater)
 	f.success(f.grep(updater.stdout, "-Fq", "Adam updated to "+contractTag))
 	f.success(f.grep(updater.stdout, "-Fq", "Adam is up to date"))
 	equal(f, run("internal-release").text(), "adam-core-native "+contractTag)
 	equal(f, f.command("/usr/local/bin/adam-core.previous", "internal-release").text(), "adam-core-native development")
-	f.success(f.grep(run("update-script").stdout, "-Fx", "Adam is up to date"))
+	f.success(f.grep(run("--lang", "en", "update-script").stdout, "-Fx", "Adam is up to date"))
 	f.success(f.grep(f.terminal("0\n", adam, "menu").stdout, "-Fq", "Adam Nowhere"))
 	t.Log("updated Adam to the sandbox release and opened the menu again")
+
+	egressLink := findLink(report, "egress://")
+	egress := f.terminal("y\n"+egressLink+"\n\n\ny\n\n", adam, "nowhere", "install-egress")
+	expect(egress, "Operation complete!", "操作完成！")
+	expect(egress, "Paste the egress://", "粘贴 egress://")
+	expect(egress, "Handshake timeout", "握手超时")
+	expect(egress, "Morph Prelude", "Morph Prelude")
+	expect(egress, "ACCEPTED", "ACCEPTED")
+	expect(egress, "Egress URL, for systemd ExecStart", "出口机启动参数")
+	f.require(strings.Contains(egress.stdout, f.read("/etc/nowhere/egress-config.txt")), "install should print egress-config.txt")
+	f.success(f.grep("", "-Fq", "NOWHERE_EGRESS=", "/etc/nowhere/.service.env"))
+	t.Logf("%s: installed Nowhere Egress using the Portal's printed connection string", lang)
 }
 
 func init() {
+	stubHandlers["sandbox-apt"] = func(f *fixture, _ string, args []string) int {
+		f.append(os.Getenv("TEST_CALLS"), "apt-get "+strings.Join(args, " ")+"\n")
+		return 1
+	}
 	stubHandlers["sandbox-systemctl"] = func(f *fixture, _ string, args []string) int {
 		return stubApplyLiveSystemctl(f, "systemctl", args)
 	}
 	stubHandlers["sandbox-ss"] = func(f *fixture, _ string, args []string) int {
-		if !strings.Contains(strings.Join(args, " "), "-tln") {
+		flags := strings.Join(args, " ")
+		if strings.Contains(flags, "-uln") {
+			if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "nowhere.active"), "-f") {
+				fmt.Println("UNCONN 0 50 0.0.0.0:19667 0.0.0.0:* users:((\"nowhere\",pid=421,fd=4))")
+			}
+			if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "adam-xray.active"), "-f") {
+				fmt.Println("UNCONN 0 50 0.0.0.0:19668 0.0.0.0:* users:((\"xray\",pid=421,fd=5))")
+			}
+			return 0
+		}
+		if !strings.Contains(flags, "-tln") {
 			return 0
 		}
 		for _, item := range []struct{ unit, bin, port string }{

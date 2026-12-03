@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
@@ -18,16 +19,22 @@ import (
 
 const baseline = "v6.0.0"
 
-func Install(ctx context.Context, control service.Controller, tag string, next Config, state map[string]string) (string, error) {
+type InstallUI struct {
+	ConfirmPreview func(string) (bool, error)
+	ManualTag      func() (string, error)
+	Resolved       func(string)
+}
+
+func Install(ctx context.Context, control service.Controller, tag string, next Config, state map[string]string, ui InstallUI) (string, error) {
 	lease, err := acquireLock(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer lease.Close()
-	return installLocked(ctx, control, tag, next, state)
+	return installLocked(ctx, control, tag, next, state, ui)
 }
 
-func installLocked(ctx context.Context, control service.Controller, tag string, next Config, state map[string]string) (string, error) {
+func installLocked(ctx context.Context, control service.Controller, tag string, next Config, state map[string]string, ui InstallUI) (string, error) {
 	if err := validateSettings(state); err != nil {
 		return "", err
 	}
@@ -69,10 +76,26 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 	}
 	if tag == "" {
 		options, err := discover(ctx, client, arch, priorTag)
-		if err != nil {
+		if err != nil && ui.ManualTag == nil {
 			return "", err
 		}
 		tag = latest(options, supportedMajor, channel == "stable")
+		if tag == "" && channel == "stable" && ui.ConfirmPreview != nil {
+			if preview := latest(options, supportedMajor, false); preview != "" {
+				use, err := ui.ConfirmPreview(preview)
+				if err != nil || !use {
+					return "", err
+				}
+				state["SNELL_CHANNEL"], tag = "beta", preview
+			}
+		}
+		if tag == "" && ui.ManualTag != nil {
+			tag, err = ui.ManualTag()
+			if err != nil || tag == "" {
+				return "", err
+			}
+			tag = "v" + strings.TrimPrefix(tag, "v")
+		}
 		if tag == "" {
 			if installed {
 				return "", nil
@@ -84,6 +107,9 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 	}
 	if _, err := supportedTag(tag); err != nil {
 		return "", err
+	}
+	if ui.Resolved != nil {
+		ui.Resolved(tag)
 	}
 	if installed && priorTag != baseline && next == (Config{}) && len(state) == 0 {
 		current, _ := netdl.ParseVersion(priorTag)
@@ -115,7 +141,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 	defer os.RemoveAll(work)
 	candidate, err := fetch(ctx, client, tag, arch, work)
 	if err != nil {
-		return "", err
+		return "", &netdl.DownloadError{Err: err}
 	}
 	for _, dir := range []string{configDir, extraDir} {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -356,7 +382,7 @@ func removeUnits(ctx context.Context, control service.Controller, units []string
 func ApplyLocked(ctx context.Context, control service.Controller, next Config) error {
 	info, err := os.Lstat(Binary)
 	if os.IsNotExist(err) {
-		_, err = installLocked(ctx, control, "", next, nil)
+		_, err = installLocked(ctx, control, "", next, nil, InstallUI{})
 		return err
 	}
 	if err != nil {

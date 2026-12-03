@@ -190,12 +190,18 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	var err error
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
 	}
 	interactive := len(args) == 0 && !x.opts.NonInteractive && x.ui.IsTerminal()
-	if interactive {
+	if interactive && action == "install" {
+		if err := x.guideInstall(ctx, &options); err != nil {
+			if err == errWizardCanceled {
+				return nil
+			}
+			return err
+		}
+	} else if interactive {
 		values, err := xray.Settings()
 		if err != nil {
 			return err
@@ -228,6 +234,7 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 			}
 		}
 	}
+
 	if *auto != "" {
 		if *auto != "on" && *auto != "off" {
 			return fmt.Errorf("--auto must be on or off")
@@ -235,15 +242,46 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 		enabled := *auto == "on"
 		options.Auto = &enabled
 	}
-	version, err := xray.Install(ctx, x.control, options)
-	if err != nil {
-		return err
+	install := func() (string, error) {
+		return xray.Install(ctx, x.control, options)
+	}
+	var version string
+	var installErr error
+	if interactive && action == "install" {
+		version, installErr = (guide{x.out, x.ui, x.loc}).retryDownloads(ctx, install)
+	} else {
+		version, installErr = install()
+	}
+	if installErr != nil {
+		return installErr
 	}
 	if version != "" {
 		if executable, err := os.Executable(); err == nil && action == "install" {
 			ensureMaintenanceSchedule(executable, x.control)
 		}
 		fmt.Fprintln(x.out, "Xray "+version)
+	}
+	if interactive && action == "install" && version != "" {
+		g := guide{x.out, x.ui, x.loc}
+		g.print("安装完成")
+		maybeEnableScriptUpdates(ctx, g, x.control.Runner.Err, x.opts.AssumeYes)
+		nodes, err := xray.Nodes()
+		if err != nil || len(nodes) != 0 {
+			return err
+		}
+		forwards, err := xray.ForwardRules()
+		if err != nil {
+			return err
+		}
+		for _, rule := range forwards {
+			if rule.Enabled {
+				return nil
+			}
+		}
+		if ok, err := g.confirm("现在添加第一个节点？", true); err != nil || !ok {
+			return err
+		}
+		return x.add(ctx, nil)
 	}
 	return nil
 }
@@ -295,118 +333,20 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(args) == 0 && n.Type == "xhttp-tls" && n.Certificate == "" {
-		if err := promptDNS(x.ui, x.loc, n.Issuer, &n.DNS); err != nil {
+		if err := promptDNS(guide{x.out, x.ui, x.loc}, n.Issuer, &n.DNS); err != nil {
 			return err
 		}
 	}
 	tag, err := xray.AddNode(ctx, x.control, n)
 	if err == nil {
 		fmt.Fprintln(x.out, tag)
+		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			g := guide{x.out, x.ui, x.loc}
+			g.print("节点已添加并生效")
+			x.printNode(ctx, tag, n)
+		}
 	}
 	return err
-}
-
-func (x xrayCLI) nodeWizard(n *xray.NodeOptions) error {
-	options := []string{"vision", "xhttp-reality", "xhttp-tls", "xhttp-cdn", "venc", "ss2022"}
-	answer, err := x.line("节点类型 [1 vision / 2 xhttp-reality / 3 xhttp-tls / 4 xhttp-cdn / 5 venc / 6 ss2022 / 0]: ")
-	if err != nil || answer == "" || answer == "0" {
-		return err
-	}
-	index, err := strconv.Atoi(answer)
-	if err != nil || index < 1 || index > len(options) {
-		return fmt.Errorf("invalid Xray node type")
-	}
-	n.Type = options[index-1]
-	n.Port = []int{443, 8443, 443, 2053, 8880, 8388}[index-1]
-	switch n.Type {
-	case "vision", "xhttp-reality":
-		n.SNI, err = x.realitySNI()
-	case "xhttp-tls", "xhttp-cdn":
-		n.Domain, err = x.line("域名: ")
-	}
-	if err != nil {
-		return err
-	}
-	if n.Type == "xhttp-cdn" {
-		n.Origin, err = x.line("CDN 回源 [tls/plain]: ")
-		if err != nil {
-			return err
-		}
-		if n.Origin == "plain" {
-			n.Port = 8080
-		}
-		answer, err = x.line("客户端端口 [443]: ")
-		if err != nil {
-			return err
-		}
-		if answer != "" {
-			n.ClientPort, err = strconv.Atoi(answer)
-			if err != nil {
-				return err
-			}
-		}
-	}
-	if n.Type == "xhttp-tls" || n.Type == "xhttp-cdn" && n.Origin != "plain" {
-		n.Certificate, err = x.line("证书文件路径（可选）: ")
-		if err != nil {
-			return err
-		}
-		if n.Certificate != "" {
-			n.Key, err = x.line("私钥文件路径: ")
-		} else if n.Type == "xhttp-tls" {
-			n.Issuer, err = x.line("证书方式 [letsencrypt-http/cloudflare-dns/letsencrypt-dns]: ")
-			if err != nil {
-				return err
-			}
-			n.Email, err = x.line("ACME 邮箱: ")
-			if err == nil && n.Issuer == "letsencrypt-dns" {
-				n.DNS.Plugin, err = x.line("acme.sh DNS plugin: ")
-			}
-		}
-		if err != nil {
-			return err
-		}
-	}
-	answer, err = x.line(fmt.Sprintf(x.loc.T("监听端口 [%d]: "), n.Port))
-	if err != nil {
-		return err
-	}
-	if answer != "" {
-		n.Port, err = strconv.Atoi(answer)
-		if err != nil {
-			return err
-		}
-	}
-	if n.Type == "ss2022" {
-		n.Method, err = x.line("Shadowsocks 2022 加密方式 [2022-blake3-aes-128-gcm]: ")
-	} else if n.Type != "vision" {
-		n.Encryption, err = x.line("VLESS Encryption [none/pq/x25519]: ")
-	}
-	if err != nil {
-		return err
-	}
-	n.Name, err = x.line("节点名称（可选）: ")
-	return err
-}
-
-func (x xrayCLI) realitySNI() (string, error) {
-	answer, err := x.line("REALITY SNI [auto / list / domain]: ")
-	if err != nil || answer != "list" {
-		return answer, err
-	}
-	sites := xray.RealitySites()
-	for i, host := range sites {
-		fmt.Fprintf(x.out, "%2d) %s\n", i+1, host)
-	}
-	answer, err = x.line("选择站点: ")
-	if err != nil {
-		return "", err
-	}
-	i, err := strconv.Atoi(answer)
-	if err != nil || i < 1 || i > len(sites) {
-		return "", fmt.Errorf("invalid REALITY site selection")
-	}
-	return sites[i-1], nil
 }
 
 func (x xrayCLI) selectNode(args []string) (string, error) {
@@ -480,24 +420,28 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 
 func (x xrayCLI) menu() error {
 	actions := []struct{ command, label string }{
-		{"install", "安装 Xray（SS / VLESS）"}, {"add", "添加节点"},
-		{"list", "查看节点列表"}, {"links", "查看节点配置 / 分享链接"},
-		{"delete", "删除节点"}, {"update", "检查更新"},
-		{"status", "服务状态"}, {"logs", "实时日志"},
-		{"restart", "重启服务"}, {"health", "健康检查（只检测）"},
-		{"repair", "修复服务"}, {"edit", "编辑节点"},
-		{"set-host", "修改分享链接用的公网地址"}, {"auto", "自动更新"},
-		{"cnblock", "中国大陆 IP 拦截"}, {"uninstall", "卸载"},
-		{"fwd", "Xray 转发"},
+		{"install", "安装 / 重装 Xray 内核（选择通道：最新预发布 / 正式版 / 指定版本）"},
+		{"add", "添加节点（REALITY Vision / XHTTP REALITY / XHTTP CDN / XHTTP TLS / VLESS Encryption / SS2022）"},
+		{"list", "节点列表"}, {"links", "查看节点配置 / 分享链接"},
+		{"delete", "删除节点"}, {"update", "检查并更新内核"},
+		{"auto", "自动更新 开 / 关"}, {"health", "健康检查（只检测）"},
+		{"repair", "一键修复"}, {"status", "服务状态"}, {"logs", "实时日志"}, {"restart", "重启服务"},
+		{"set-host", "修改分享链接用的公网地址"}, {"uninstall", "卸载 Xray"},
+		{"cnblock", "大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关"},
+		{"fwd", "端口转发（dokodemo-door）"}, {"edit", "编辑 / 热轮换节点（换 SNI / 轮换 shortId / 换指纹 / 换端口）"},
 	}
 	if x.opts.NonInteractive {
 		return x.run("help", nil)
 	}
 	for {
+		g := guide{x.out, x.ui, x.loc}
+		g.heading("Xray 管理（SS / VLESS）")
 		for i, action := range actions {
-			fmt.Fprintf(x.out, "%2d) %s\n", i+1, x.loc.T(action.label))
+			fmt.Fprintf(x.out, "  %2d) %s\n", i+1, x.loc.T(action.label))
 		}
-		answer, err := x.line("Xray [0 返回]: ")
+		fmt.Fprintln(x.out, "   0) "+x.loc.T("返回主菜单"))
+		g.print(menuDivider)
+		answer, err := x.line("请选择 [0-17]: ")
 		if err == io.EOF || answer == "0" {
 			return nil
 		}

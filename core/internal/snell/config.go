@@ -67,7 +67,7 @@ func encodeConfig(path string, next Config) ([]byte, error) {
 		}
 	}
 	if psk != "" {
-		if !pskPattern.MatchString(psk) {
+		if !ValidPSK(psk) {
 			return nil, fmt.Errorf("Snell PSK must use 12–255 letters, digits, underscores or hyphens")
 		}
 		fields["psk"] = psk
@@ -102,6 +102,8 @@ func encodeConfig(path string, next Config) ([]byte, error) {
 	}
 	return []byte(buf.String()), nil
 }
+
+func ValidPSK(psk string) bool { return pskPattern.MatchString(psk) }
 
 func NewPSK() (string, error) {
 	const base = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"

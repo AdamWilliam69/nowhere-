@@ -4,7 +4,6 @@ import (
 	"flag"
 	"os"
 
-	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 )
@@ -36,14 +35,15 @@ func (d dnsFiles) options(plugin string) (acme.DNSOptions, error) {
 	return result, nil
 }
 
-func promptDNS(ui *prompt.Prompter, loc i18n.Localizer, method string, result *acme.DNSOptions) error {
+func promptDNS(g guide, method string, result *acme.DNSOptions) error {
 	if method == "cloudflare-dns" {
 		if info, err := os.Lstat(acme.CloudflareCredentialsPath); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-			return nil
+			use, err := g.confirm("检测到已有 Cloudflare 凭证文件（/etc/cloudflare/credentials.ini），是否直接复用？", true)
+			if err != nil || use {
+				return err
+			}
 		}
-		var err error
-		result.CFToken, err = ui.Secret(loc.T("Cloudflare API Token（输入不回显）: "))
-		return err
+		return promptCloudflare(g, result)
 	}
 	if method != "letsencrypt-dns" && method != "acmesh-dns" {
 		return nil
@@ -53,32 +53,56 @@ func promptDNS(ui *prompt.Prompter, loc i18n.Localizer, method string, result *a
 		if os.Getenv("CF_Token") != "" || os.Getenv("CF_Key") != "" || len(result.Environment) > 0 {
 			return nil
 		}
-		token, err := ui.Secret(loc.T("Cloudflare API Token（输入不回显）: "))
-		if err != nil {
+		if err := promptCloudflare(g, result); err != nil {
 			return err
 		}
-		if token != "" {
-			result.Environment = append(result.Environment, "CF_Token="+token)
-		}
+		result.CloudflarePlugin()
 	case "dns_dp", "dns_ali":
-		idName, keyName := "DP_Id", "DP_Key"
+		idName, keyName, idLabel, keyLabel := "DP_Id", "DP_Key", "DNSPod ID", "DNSPod Token（输入不回显）:"
 		if result.Plugin == "dns_ali" {
 			idName, keyName = "Ali_Key", "Ali_Secret"
+			idLabel, keyLabel = "阿里云 AccessKey ID", "阿里云 AccessKey Secret（输入不回显）:"
 		}
 		if os.Getenv(idName) != "" && os.Getenv(keyName) != "" {
 			return nil
 		}
-		id, err := ui.Line(idName + ": ")
+		id, err := g.field(idLabel, "", nonempty, "DNS 凭证不能为空")
 		if err != nil {
 			return err
 		}
-		key, err := ui.Secret(keyName + ": ")
+		key, err := requiredSecret(g, keyLabel)
 		if err != nil {
 			return err
 		}
-		if id != "" && key != "" {
-			result.Environment = append(result.Environment, idName+"="+id, keyName+"="+key)
-		}
+		result.Environment = append(result.Environment, idName+"="+id, keyName+"="+key)
 	}
 	return nil
+}
+
+func promptCloudflare(g guide, result *acme.DNSOptions) error {
+	auth, err := g.choose("Cloudflare 认证方式", "token",
+		choice{"key", "Global API Key（需邮箱）"},
+		choice{"token", "API Token（建议，只需 Token，需 Zone:DNS:Edit 权限）"})
+	if err != nil {
+		return err
+	}
+	if auth == "key" {
+		result.CFEmail, err = g.field("Cloudflare 邮箱", "", nonempty, "Cloudflare 邮箱不能为空")
+		if err == nil {
+			result.CFGlobalKey, err = requiredSecret(g, "Cloudflare Global API Key（输入不回显）:")
+		}
+	} else {
+		result.CFToken, err = requiredSecret(g, "Cloudflare API Token（输入不回显）:")
+	}
+	return err
+}
+
+func requiredSecret(g guide, label string) (string, error) {
+	for {
+		secret, err := g.ui.Secret(g.loc.T(label) + " ")
+		if err != nil || secret != "" {
+			return secret, err
+		}
+		g.print("DNS 凭证不能为空")
+	}
 }

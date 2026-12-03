@@ -69,8 +69,8 @@ func TestContainerCase(t *testing.T) {
 	if os.Geteuid() != 0 || !fileIs("/.dockerenv", "-e") {
 		t.Fatal("contract fixtures require root in a disposable Docker container")
 	}
-	if name == "sandbox-install" {
-		contractSandboxInstall(t)
+	if lang, ok := strings.CutPrefix(name, "sandbox-install-"); ok {
+		contractSandboxInstall(t, lang)
 		return
 	}
 	for _, suite := range suites {

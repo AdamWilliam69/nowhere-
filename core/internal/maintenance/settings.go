@@ -164,3 +164,30 @@ func SaveGitHubToken(ctx context.Context, token string) error {
 	}
 	return writeSettingsFile(StatePath, values)
 }
+
+// AskScriptUpdates records the answer to the one-time installer prompt.
+func (m Manager) AskScriptUpdates(ctx context.Context, confirm func() (bool, error)) error {
+	values, err := readSettingsFile(StatePath)
+	if err != nil || values["MAINT_SCRIPT_ASKED"] == "1" || values["MAINT_SCRIPT_AUTO"] != "" {
+		return err
+	}
+	enabled, err := confirm()
+	if err != nil {
+		return err
+	}
+	var lease maintenanceLease
+	if err := lease.take(ctx, 30*time.Second); err != nil {
+		return err
+	}
+	defer lease.close()
+	values, err = readSettingsFile(StatePath)
+	if err != nil || values["MAINT_SCRIPT_ASKED"] == "1" || values["MAINT_SCRIPT_AUTO"] != "" {
+		return err
+	}
+	values["MAINT_SCRIPT_ASKED"] = "1"
+	values["MAINT_SCRIPT_AUTO"] = "0"
+	if enabled {
+		values["MAINT_SCRIPT_AUTO"] = "1"
+	}
+	return writeSettingsFile(StatePath, values)
+}

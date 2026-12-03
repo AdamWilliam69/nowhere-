@@ -15,10 +15,10 @@ case "$0:$ACTION" in
         if [ -x "$0.bak" ]; then export ADAM_REEXEC=1; exec "$0.bak" "$@"; fi;;
 esac
 case "$(uname -m)" in
-    x86_64|amd64) asset=adam-bootstrap-linux-amd64; digest=ad7f9c565bf308ea2e0a418e5975afeae36addcef72cb3e2d8272897b4b19b67 ;;
-    aarch64|arm64) asset=adam-bootstrap-linux-arm64; digest=8287dc7da0f20da7c5afe1f37f0e0dea64520f5179474e0c9ec976ef0ca21b5e ;;
-    i386|i486|i586|i686) asset=adam-bootstrap-linux-386; digest=82a195d282221aa543c04981b6ee846d0592dadf7cad995c63c8a3b6e8422009 ;;
-    armv7l|armv7|armv8l) asset=adam-bootstrap-linux-arm; digest=b6661157e43c59f442c6aa95dbe2cbc3f541a41ff1220562b864cd6d563616a8 ;;
+    x86_64|amd64) asset=adam-bootstrap-linux-amd64; digest=3b8724bca195d0102e161f924f898f5aac1855477895c96a79270e0725eab4eb ;;
+    aarch64|arm64) asset=adam-bootstrap-linux-arm64; digest=05d650fdc62463b761b60b8da614bede72ef57bf53297ae44b796cadf885f053 ;;
+    i386|i486|i586|i686) asset=adam-bootstrap-linux-386; digest=67d7fb1b73f18d117d1610d5d66150928cb90481e22e8f8a33b4c59f4964d557 ;;
+    armv7l|armv7|armv8l) asset=adam-bootstrap-linux-arm; digest=cb98aa23dedbb2aff6af817c7c1f9b9bc5f44e37ca7fed920f0c29cd57cda415 ;;
     *) echo 'Unsupported architecture.' >&2; exit 1 ;;
 esac
 work=$(mktemp -d)

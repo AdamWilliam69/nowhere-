@@ -89,12 +89,41 @@ func (r realmCLI) run(action string, args []string) error {
 		if fs.NArg() != 0 {
 			return fmt.Errorf("usage: adam realm %s [--tag VERSION] [--reinstall]", action)
 		}
-		version, err := realm.Install(ctx, r.control, *tag, *reinstall)
-		if err != nil {
-			return err
+		g := guide{r.output, r.ui, r.loc}
+		var confirm func(string, string, bool) (bool, error)
+		if action == "install" && len(args) == 0 && !r.opts.NonInteractive && r.ui.IsTerminal() {
+			g.heading("安装 / 更新 Realm")
+			g.preflight("Realm", "/usr/local/bin/realm", "/etc/adam-realm")
+			g.print("正在查询 Realm 官方最新版本...")
+			confirm = func(current, latest string, same bool) (bool, error) {
+				fmt.Fprintf(r.output, "%s %s\n", r.loc.T("最新版本:"), latest)
+				if current != "" {
+					fmt.Fprintf(r.output, "%s %s\n", r.loc.T("当前版本:"), current)
+				}
+				if same && !r.opts.AssumeYes {
+					return g.confirm("已是最新版本，仍要重新安装？", false)
+				}
+				return same && r.opts.AssumeYes, nil
+			}
+		}
+		install := func() (string, error) {
+			return realm.Install(ctx, r.control, *tag, *reinstall, confirm)
+		}
+		var version string
+		var installErr error
+		if confirm != nil {
+			version, installErr = g.retryDownloads(ctx, install)
+		} else {
+			version, installErr = install()
+		}
+		if installErr != nil {
+			return installErr
 		}
 		if version != "" {
 			fmt.Fprintln(r.output, "Realm "+version)
+			if confirm != nil {
+				g.print("安装完成")
+			}
 		}
 		return nil
 	case "add", "batch", "edit":
@@ -472,12 +501,13 @@ func (r realmCLI) menu() error {
 		{"uninstall", "卸载"},
 	}
 	for {
-		fmt.Fprintln(r.output, "Realm")
+		g := guide{r.output, r.ui, r.loc}
+		g.heading("Realm 端口转发管理")
 		for i, item := range items {
 			fmt.Fprintf(r.output, "  %d) %s\n", i+1, r.loc.T(item.label))
 		}
 		fmt.Fprintln(r.output, "  0) "+r.loc.T("返回主菜单"))
-		answer, err := r.line("请选择")
+		answer, err := r.line("请选择 [0-16]: ")
 		if err == io.EOF || answer == "0" {
 			return nil
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
@@ -125,7 +126,12 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 		}
 		changes.PSK = psk
 	}
-	if len(args) == 0 && s.interactive() {
+	guided := action == "install" && len(args) == 0 && s.interactive()
+	if guided {
+		if err := s.guidedSnell(ctx, &changes, values); err != nil {
+			return err
+		}
+	} else if len(args) == 0 && s.interactive() {
 		if err := s.readConfiguration(action, &changes, values); err != nil {
 			return err
 		}
@@ -137,15 +143,64 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 		}
 	}
 	if action == "install" {
-		version, err := snell.Install(ctx, s.control, *tag, changes, values)
-		if err != nil {
-			return err
+		var installUI snell.InstallUI
+		g := guide{s.out, s.ui, s.loc}
+		if guided {
+			g.print("正在查询官方最新版本（发布页 + 下载站探测，约几秒）...")
+			installUI.ConfirmPreview = func(tag string) (bool, error) {
+				fmt.Fprintf(s.out, s.loc.T("当前没有正式版，官方测试版为 %s。")+"\n", tag)
+				return g.confirm("安装测试版并跟随测试通道？", true)
+			}
+			installUI.ManualTag = func() (string, error) {
+				g.print("未能从官方发布页取得版本信息")
+				return g.field("可手动输入版本号继续（如 v6.0.0，回车取消）", "", func(tag string) bool {
+					if tag == "" {
+						return true
+					}
+					v, err := netdl.ParseVersion(tag)
+					return err == nil && v.Major() == 6
+				}, "版本号格式不合法")
+			}
+			installUI.Resolved = func(tag string) {
+				fmt.Fprintf(s.out, "%s %s\n", s.loc.T("将安装:"), tag)
+			}
+		}
+		install := func() (string, error) {
+			return snell.Install(ctx, s.control, *tag, changes, values, installUI)
+		}
+		var version string
+		var installErr error
+		if guided {
+			version, installErr = g.retryDownloads(ctx, install)
+		} else {
+			version, installErr = install()
+		}
+		if installErr != nil {
+			return installErr
 		}
 		if version != "" {
 			fmt.Fprintln(s.out, "Snell "+version)
 		}
+		if guided && version != "" {
+			settings, err := snell.Settings()
+			if err != nil {
+				return err
+			}
+			if settings["SNELL_AUTO_UPDATE"] != "1" {
+				*auto, err = g.confirm("开启自动更新？（每日检查本通道的 Snell v6 发布，启动失败自动回滚）", true)
+				if err != nil {
+					return err
+				}
+			}
+		}
 		if *auto {
-			return s.auto(ctx, []string{"on"})
+			if err := s.auto(ctx, []string{"on"}); err != nil {
+				return err
+			}
+		}
+		if guided && version != "" {
+			maybeEnableScriptUpdates(ctx, g, s.control.Runner.Err, s.opts.AssumeYes)
+			return s.printInstall(ctx, version)
 		}
 		return nil
 	}
@@ -354,7 +409,8 @@ func (s snellCLI) menu() error {
 		{"uninstall", "卸载"},
 	}
 	for {
-		fmt.Fprintln(s.out, "Snell")
+		g := guide{s.out, s.ui, s.loc}
+		g.heading("Snell v6 管理")
 		for i, item := range items {
 			fmt.Fprintf(s.out, "  %d) %s\n", i+1, s.loc.T(item.label))
 		}

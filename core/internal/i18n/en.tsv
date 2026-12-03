@@ -903,7 +903,7 @@ xray vlessenc 生成失败（当前内核版本可能不支持 VLESS Encryption�
 握手超时      :	Handshake timeout      :
 握手超时    :	Handshake timeout    :
 握手超时 NOW_HANDSHAKE_TIMEOUT（v3.3.0 起未设置时从 Shared Key 派生 3s–30s；持续时间格式如 10s/500ms/1m/1h，回车默认 10s）:	Handshake timeout NOW_HANDSHAKE_TIMEOUT (since v3.3.0, when unset it is derived from the Shared Key, 3s–30s; duration format e.g. 10s/500ms/1m/1h; Enter = 10s):
-操作完成！	Done!
+操作完成！	Operation complete!
 支持 TLS 1.3 + HTTP/2（也可能只是本机到它的网络不通），如连不上请换一个站点	Supports TLS 1.3 + HTTP/2 (or it may just be that the network from this machine to it is down); if you cannot connect, pick another site
 支持 TLS 1.3 + HTTP/2，可用	Supports TLS 1.3 + HTTP/2; usable
 改为跟随最新预发布版	Switch to following the latest pre-release
@@ -1554,7 +1554,7 @@ v3.3.0）	v3.3.0)
 ，morph=	, morph=
 ？	?
 时间	Time
-大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关	Block mainland traffic (geoip:cn / geosite:cn) on / off
+大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关	Block mainland China IPs (geoip:cn / geosite:cn) on / off
 大陆流量拦截（geoip:cn / geosite:cn → 拦截）：	Mainland traffic block (geoip:cn / geosite:cn): 
 大陆拦截:	Mainland block:
 快捷命令已就绪：输入 adam 打开菜单	Shortcuts ready: type adam to open the menu
@@ -2639,3 +2639,245 @@ Adam 已更新至 %s	Adam updated to %s
 出站源 IP（可选）:	Outbound source IP (optional):
 出站网卡（可选）:	Outbound interface (optional):
 临时禁用 IPv6（保留现有的持久设置）？	Disable IPv6 temporarily (keep existing boot settings)?
+
+# 8.9 install and terminal output
+阿里云 AccessKey ID	Alibaba Cloud AccessKey ID
+DNS 凭证不能为空	DNS credentials are required
+Cloudflare 认证方式	Cloudflare authentication method
+Cloudflare 邮箱	Cloudflare email
+Cloudflare Global API Key（输入不回显）:	Cloudflare Global API Key (hidden input):
+Cloudflare API Token（输入不回显）:	Cloudflare API Token (hidden input):
+让本管理脚本每天自动从仓库拉取更新？（下载后校验完整性，仅替换为同版本或更新版本）	Check the repository daily for Adam updates? (Verify downloads and apply only the same or a newer version)
+Nowhere（Portal / Egress：安装、配置、连接信息、证书、版本）	Nowhere (Portal / Egress: install, configure, connection info, certificates, versions)
+Snell v6（安装、跟随测试版更新、健康检查、配置）	Snell v6 (install, follow beta releases, check health, configure)
+脚本更新（更新本管理脚本 / 重装快捷命令）	Script updates (update Adam or reinstall shortcuts)
+防火墙（ufw：安装、放行与删除端口、启停）	Firewall (UFW: install, allow or remove ports, enable or disable)
+Fail2ban（封禁时长、被封 IP、启停）	Fail2ban (ban duration, banned IPs, enable or disable)
+系统调优（TCP 调优 tcpfit / XanMod 内核 / DNS / IPv4·IPv6 优先级 / 禁用 IPv6）	System tuning (tcpfit, XanMod kernel, DNS, IPv4/IPv6 preference, disable IPv6)
+自动维护（保活巡检 / 脚本与内核自动更新）	Automatic maintenance (watchdog, Adam and kernel updates)
+Realm 端口转发（TCP / UDP 转发、负载均衡、WS / TLS 隧道）	Realm port forwarding (TCP / UDP forwarding, load balancing, WS / TLS tunnels)
+Adam Nowhere Portal 一键管理脚本	Adam Nowhere Portal Manager
+尚未配置	Unconfigured
+firewalld 运行中	firewalld running
+firewalld 未运行	firewalld stopped
+立即更新本管理脚本（从仓库拉取）	Update Adam now (from the repository)
+每日自动从仓库更新 开 / 关	Toggle daily updates from the repository
+重装快捷命令（adam / zt / pz / cxpz / cq）	Reinstall shortcuts (adam / zt / pz / cxpz / cq)
+提示：输入 adam 打开菜单，zt / pz / cxpz / cq 快捷执行，adam help 查看全部子命令。	Tip: Run adam to open this menu, zt / pz / cxpz / cq for shortcuts, or adam help for all commands.
+选择语言 (Language)	Select language (Language)
+中文 (zh)	中文 (zh)
+安装草稿	Installation draft
+安装 Nowhere 二进制、写入配置并启动服务	Install the Nowhere binary, write the configuration, and start the service
+查看状态：adam nowhere status	Status: adam nowhere status
+查看日志：adam nowhere logs	Logs: adam nowhere logs
+安装 Nowhere Portal（向导）	Install Nowhere Portal (wizard)
+本机安装为 Egress 服务（出口机用，QUIC 或 TLS 载体）	Install Egress on this machine (QUIC or TLS carrier)
+重新配置（修改参数）	Reconfigure (change settings)
+生成 v3 共享密钥（32 位十六进制）	Generate a v3 shared key (32 hexadecimal characters)
+查看服务状态（含 nowhere status）	View service status (includes nowhere status)
+连通性探测 probe（真实 TCP Flow 测试）	Connectivity probe (real TCP Flow test)
+查看证书指纹（tls=1 自签 / tls=2 文件证书）	View certificate fingerprint (tls=1 self-signed / tls=2 certificate file)
+选择指定版本（版本切换 / 回退到历史版本）	Select version (switch or roll back to a previous release)
+Nowhere 管理	Nowhere management
+请选择 [0-19]:\s	Select [0-19]:
+使用已保存的 Egress 连接串？	Use the saved Egress connection URL?
+连接串格式不合法，请逐项填写	Invalid connection URL. Enter the settings individually.
+格式不合法（须为 auto 或正数加单位，如 10s）	Enter auto or a positive duration with a unit, such as 10s.
+Morph Prelude 策略（Egress 是发起端，本机设置生效，Portal 接收三种策略）：	Morph Prelude (Egress initiates the connection and uses this setting. Portal accepts all three):
+共享密钥	Shared key
+Portal 公网地址（域名或 IP，Egress 回连用）	Portal public address (domain or IP for Egress to connect to)
+回连载体（须与 Portal 已开放的监听对应）：	Egress carrier (choose one that the Portal listens on):
+tcp / TLS - 每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）	tcp / TLS - One TLS connection per Flow, with a connection pool on Egress (requires v3.3.0 or later)
+Portal 载体监听端口	Portal port for the selected carrier
+地址族（auto=不限；4=仅 IPv4；6=仅 IPv6）	Address family (auto = any, 4 = IPv4 only, 6 = IPv6 only)
+共享密钥必须是 32 位小写十六进制字符	Enter a shared key of exactly 32 lowercase hexadecimal characters.
+Portal 自签证书指纹 pin（64 位十六进制，可从 Portal 机 Nowhere 菜单 10 查看，输入不回显）:	Portal self-signed certificate pin (64 hex characters, see Portal menu 10, hidden input):
+pin 必须是 64 位十六进制字符	The pin must contain 64 hexadecimal characters.
+SNI（证书域名与回连地址不一致时填，回车=用回连地址）	SNI (certificate domain if it differs from the Portal address; Enter uses the Portal address)
+Egress 到目标的出站源 IP dial（只影响目标连接，不影响回连 Portal）	Egress outbound source IP (affects target connections only)
+生成失败：未能获取到有效的连接参数，可稍后用 pz 重试	Could not generate connection links. Run pz to retry.
+✅ 最快导入方式（QUIC/UDP）：	✅ Fastest import method (QUIC/UDP):
+✅ 最快导入方式（TLS/TCP）：	✅ Fastest import method (TLS/TCP):
+📱 扫码导入 Anywhere（QUIC/UDP）：	📱 Scan to import into Anywhere (QUIC/UDP):
+📱 扫码导入 Anywhere（TLS/TCP）：	📱 Scan to import into Anywhere (TLS/TCP):
+暂未获取到指纹，可稍后运行: journalctl -u nowhere -n 100 | grep fingerprint	Fingerprint temporarily unavailable. Try: journalctl -u nowhere -n 100 | grep fingerprint
+自签证书 SHA-256 指纹：	Self-signed certificate SHA-256 fingerprint:
+📋 常用命令：	📋 Common commands:
+状态	Status
+日志	Logs
+配置	Config
+重启	Restart
+探测	Probe
+Nowhere Portal 连接信息	Nowhere Portal connection information
+更新时间	Updated
+※ NW3 已移除或改名 alpn/net/log/pool/up/down/socks 等旧参数，未知参数会被静默忽略。	※ NW3 removed or renamed old options such as alpn/net/log/pool/up/down/socks. Unknown options are silently ignored.
+域名/公网地址	Domain / public address
+传输模式	Transport mode
+Morph 乱形	Morph traffic obfuscation
+Morph 档位/算法	Morph grade / cipher
+Prelude 策略	Prelude strategy
+\s\sPrelude 只在发起端 Vector / Egress 生效，Portal 接收三种策略。	  Prelude applies to the initiator (Vector / Egress). Portal accepts all three strategies.
+Portal 出口	Portal outbound
+出口机启动命令（也可在出口机上用 Nowhere 菜单 2 粘贴连接串）：	Egress launch command (you can also paste the URL into Nowhere menu 2 on the Egress host):
+※ pin= 指纹随 Portal 重启变化，请用 Nowhere 菜单 4 或 pz 重新生成连接串。	※ Portal restarts change the pin. Use Nowhere menu 4 or pz to regenerate the URL.
+※ out=egress：没有可用的出口机时，新 Flow 等待注册（默认 20s），超时失败。v3.3.0 起支持多台 TLS / QUIC 出口机轮转。	※ With out=egress, new Flows wait for a registered Egress (20s by default) and fail on timeout. Since v3.3.0, Portal can rotate among TLS and QUIC Egress hosts.
+服务器	Server
+密钥	Key
+\s\sTLS    : 开启	  TLS    : Enabled
+\s\sALPN   : nw3（v3 固定，不可改，App 内无需/无法填写 alpn 时忽略此项）	  ALPN   : nw3 (fixed in v3; skip this field if the app does not expose it)
+需放行	Allow
+本配置为 NW3 协议，Portal、Vector、Egress 和 Anywhere 需要同步升级到支持 NW3 的版本。	This setup uses NW3. Portal, Vector, Egress and Anywhere all need NW3-compatible versions.
+v3.2.0 起，启用 morph=1 的 TLS/TCP 对端需要 v3.1.0 或更高版本。	Starting with v3.2.0, TLS/TCP peers using morph=1 require v3.1.0 or later.
+cipher=aes 需要两端 ≥ v3.4.0，grade=core 需要两端 ≥ v3.5.0，Morph、grade、cipher 必须一致。	Both peers need v3.4.0 or later for cipher=aes, and v3.5.0 or later for grade=core. Morph, grade and cipher must match.
+分享链接和 anywhere:// 深链需要手机上的 Anywhere 支持 NW3。	Share links and anywhere:// deep links require an NW3-compatible version of Anywhere.
+Let's Encrypt HTTP-01 — 需要开放 80 端口（自动续期）	Let's Encrypt HTTP-01 — requires inbound port 80 (automatic renewal)
+Let's Encrypt DNS-01 通用 — 支持多种 DNS 服务商（自动续期）	Let's Encrypt DNS-01 — supports multiple DNS providers (automatic renewal)
+Cloudflare DNS-01 — 需要 Cloudflare API 凭证（自动续期，推荐）	Cloudflare DNS-01 — requires Cloudflare API credentials (automatic renewal, recommended)
+使用已有的证书和私钥文件	Use existing certificate and private-key files
+公网 IP/域名（用于 Anywhere/Vector/Egress 连接）	Public IP or domain (used by Anywhere / Vector / Egress)
+请输入域名（如 nhk.example.com）	Domain name (e.g. nhk.example.com)
+证书文件路径（fullchain.pem）	Certificate path (fullchain.pem)
+请输入证书文件路径	Enter the certificate path.
+私钥文件路径（privkey.pem）	Private-key path (privkey.pem)
+请输入私钥文件路径	Enter the private-key path.
+请输入邮箱（用于证书申请/找回）	Email address (for certificate signup and recovery)
+阿里云	Alibaba Cloud
+其他 DNS 服务商（输入 acme.sh 插件名，凭证通过环境变量提供）	Other DNS provider (enter an acme.sh plugin name and supply credentials in environment variables)
+请输入 DNS 插件名	Enter the DNS plugin name.
+TLS 与 QUIC 共用同一端口，如 *:443（推荐）	Share one port for TLS and QUIC, e.g. *:443 (recommended)
+TLS 与 QUIC 分开端口，如 */tcp:2000/udp:2001	Separate TLS and QUIC ports, e.g. */tcp:2000/udp:2001
+TLS/TCP 端口	TLS/TCP port
+QUIC/UDP 端口	QUIC/UDP port
+分端口模式下请输入 1–65535 内且不同于 TCP 的 UDP 端口	In split mode, use a UDP port from 1–65535 that differs from the TCP port.
+监听端口	Listen port
+TCP 地址族（4=仅 IPv4 / 6=仅 IPv6 / auto=不限）	TCP address family (4 = IPv4 only, 6 = IPv6 only, auto = any)
+UDP 地址族（4=仅 IPv4 / 6=仅 IPv6 / auto=不限）	UDP address family (4 = IPv4 only, 6 = IPv6 only, auto = any)
+监听地址（*=通配，全监听；也可填具体 IP）	Listen address (* = all interfaces, or enter a specific IP)
+地址格式不合法，请输入有效的 IP	Enter a valid IP address.
+Morph Prelude 策略（只在发起端 Vector / Egress 生效，写入启动命令。Portal 接收三种策略，两端可分别设置，此值不写入分享链接）：	Morph Prelude (the launch commands set the initiator's strategy for Vector / Egress. Portal accepts all three strategies. Share links omit this setting):
+握手超时（NOW_HANDSHAKE_TIMEOUT；auto 按 Shared Key 派生 3s–30s。也可填 10s / 500ms / 1m / 1h）	Handshake timeout (NOW_HANDSHAKE_TIMEOUT; auto derives 3s–30s from the Shared Key. Examples: 10s / 500ms / 1m / 1h)
+fade - ASCII → 低 7 位 → 全 8 位渐变（默认，推荐）	fade - gradually shifts from ASCII to low 7 bits, then all 8 bits (default, recommended)
+low7 - 全程低 7 位随机	low7 - random low 7 bits throughout
+共享密钥 Shared Key（输入不回显，回车自动生成或保留 32 位十六进制密钥）:	Shared Key (hidden input; Enter keeps or generates a 32-character hexadecimal key):
+该密钥不符合 v3 规范：必须是恰好 32 位小写十六进制字符（0-9a-f）。旧版任意字符串或 Base64 密钥会被拒绝。	NW3 requires exactly 32 lowercase hex characters (0-9a-f). It rejects old arbitrary strings and Base64 keys.
+Morph 流量乱形（v3 默认开启，只改变流量形态。两端必须一致，无协商或回退，也不增加加密）：	Morph traffic obfuscation (enabled by default in v3; changes traffic shape only, adds no encryption, and must match on both sides without negotiation or fallback):
+是否开启 Morph？	Enable Morph?
+Morph 档位 grade=（两端必须一致，无协商或回退）：	Morph grade (both ends must match, with no negotiation or fallback):
+core - Core Morph 核心乱形（降低高负载开销，两端均须 ≥ v3.5.0）	core - Core Morph reduces overhead under load (both ends need v3.5.0 or later)
+Morph 掩码算法 cipher=（两端必须一致，无协商或回退）：	Morph masking cipher (both ends must match, with no negotiation or fallback):
+aes - AES-128-CTR（支持 AES-NI / ARMv8 硬件加速，两端均须 ≥ v3.4.0）	aes - AES-128-CTR (supports AES-NI / ARMv8, requires v3.4.0 or later on both ends)
+egress - 目标解析/拨号在主动回连的远程出口机上，出口机无需开放入站端口，可接多台	egress - Remote Egress hosts dial targets and connect back to Portal, require no inbound ports, and can operate alongside one another
+SOCKS5 地址，格式 user:pass@host:port（输入不回显）:	SOCKS5 address (user:pass@host:port, hidden input):
+SOCKS5 格式不合法	Invalid SOCKS5 address.
+出站源 IP dial（auto 由系统选址；指定 IP 会限定地址族，绑定失败不回退）	Outbound source IP dial (auto lets the system choose; an explicit IP fixes the address family and binding failures have no fallback)
+dial4（IPv4 源地址）	dial4 (IPv4 source address)
+请输入 auto 或有效的 IPv4 地址	Enter auto or a valid IPv4 address.
+dial6（IPv6 源地址）	dial6 (IPv6 source address)
+请输入 auto 或有效的 IPv6 地址	Enter auto or a valid IPv6 address.
+请输入 auto 或有效的 IP 地址	Enter auto or a valid IP address.
+上行限速 Mbps，Vector → 目标（0=不限速）	Upload Mbps, Vector → target (0 = unlimited)
+请输入 0 到 2147483647 的整数	Enter an integer from 0 through 2147483647.
+下行限速 Mbps，目标 → Vector（0=不限速）	Download Mbps, target → Vector (0 = unlimited)
+本地 Vector 客户端连接信息（可选，在电脑/路由器上跑本地 SOCKS5 入口用 in=）：	Local Vector connection info (optional, for a local SOCKS5 listener on a computer or router via in=):
+Vector 载体（二选一，v3 一条连接只用一种载体）	Vector carrier (NW3 uses one carrier per connection)
+本地 SOCKS5 监听 in=（回车默认 127.0.0.1:1080，可带 user:pass@，输入不回显）:	Local SOCKS5 in= listener (Enter uses 127.0.0.1:1080; optional user:pass@, hidden input):
+远程 Egress 出口机连接信息（在出口机上运行 egress:// 主动回连本 Portal）：	Remote Egress connection info (run egress:// on the Egress host to connect back to this Portal):
+Egress 回连载体（一个连接串选一种，多台出口机可混用）	Egress carrier (one per URL; multiple Egress hosts may use different carriers)
+Egress 端出站源 IP dial（绑定出口机到目标的连接源地址）	Egress outbound source IP dial (binds connections from the Egress host to targets)
+Portal 仅开启 %s，已自动选用该载体	Portal listens on %s only. Selected that carrier automatically.
+ACME 邮箱	ACME email
+证书方式	Certificate method
+端口模式	Port mode
+Portal 端点	Portal endpoint
+出站源 IP	Outbound source IP
+上/下行限速	Upload / download limit
+Vector 客户端	Vector client
+Egress 出口机	Egress host
+\s\sy) 确认并开始安装	  y) Confirm and start installation
+\s\s1) 修改 证书方式 / 域名 / 邮箱 / DNS 凭证	  1) Edit certificate method / domain / email / DNS credentials
+\s\s2) 修改 端口模式 / 监听端口 / 传输模式 / 监听地址	  2) Edit port mode / listen ports / transport / listen address
+\s\s3) 修改 共享密钥 / Morph / Prelude / 握手超时	  3) Edit shared key / Morph / Prelude / handshake timeout
+\s\s4) 修改 Portal 出口 / 出站源 IP / 限速	  4) Edit Portal outbound / source IP / rate limits
+\s\s5) 修改 Vector / Egress 客户端连接信息选项	  5) Edit Vector / Egress client connection options
+\s\sn) 取消退出（可选择保留草稿以便下次继续）	  n) Cancel (you can save the draft and resume later)
+请选择 [y/1-5/n]:	Select [y/1-5/n]:
+二维码工具不可用，请复制上方链接导入	QR tool unavailable. Copy the link above to import it.
+二维码生成失败，请复制上方链接导入	Could not generate the QR code. Copy the link above to import it.
+请选择 [0-16]:\s	Select [0-16]:
+当前没有正式版，官方测试版为 %s。	No stable release is available. The official preview is %s.
+安装测试版并跟随测试通道？	Install the preview and follow the beta channel?
+未能从官方发布页取得版本信息	Could not get a version from the official release page.
+可手动输入版本号继续（如 v6.0.0，回车取消）	Enter a version to continue (e.g. v6.0.0; Enter cancels)
+开启自动更新？（每日检查本通道的 Snell v6 发布，启动失败自动回滚）	Enable automatic updates? (Check daily for Snell v6 releases on this channel and roll back on startup failure)
+Snell v6 管理	Snell v6 management
+安装 Snell Server（Surge 官方，v6）	Install Snell Server (official Surge v6)
+beta - 跟随官方最新测试版（b / rc），正式版发布后自动转到正式版（默认）	beta - Follow official beta and RC releases, then switch to the final release when available (default)
+检测到已有 Snell 配置（端口 %d）	Found existing Snell configuration on port %d.
+本机监听端口（1–65535；首次安装留空会自动选取可用端口）	Local listen port (1–65535; leave blank to pick an available port for a fresh install)
+default - 流量整形混淆 + AES 加密（推荐）	default - Traffic shaping and obfuscation with AES encryption (recommended)
+unshaped - 仅 AES 加密、不做混淆，吞吐约高 10%（类似 Snell v3）	unshaped - AES encryption without traffic shaping, about 10% more throughput (similar to Snell v3)
+客户端连接用的公网地址（域名或 IP）	Public address clients connect to (domain or IP)
+节点名称（用于 Surge 配置）	Node name (used in the Surge configuration)
+当前安装的是测试版，客户端需使用支持该版本的 Surge 测试渠道，正式发布前协议可能变动。	This is a preview release. Use a compatible Surge beta client, since the wire protocol can change before the stable release.
+配置文件	Config file
+监听	Listen
+DNS 偏好	DNS preference
+Surge 节点配置（粘贴到 [Proxy] 段）：	Surge node configuration (paste under [Proxy]):
+· v6 使用 UDP over TCP，防火墙只需放行 TCP；客户端可屏蔽 QUIC，让应用回落到 HTTP/2。	· Snell v6 uses UDP over TCP. Allow the TCP port in the firewall. Clients can block QUIC so apps fall back to HTTP/2.
+· 需要支持 Snell v6 的 Surge 版本；第三方客户端是否支持请以其文档为准。	· A Surge release with Snell v6 support is required. Consult third-party client documentation for compatibility.
+节点已添加并生效	Node added and active
+安装 / 重装 Xray 内核（选择通道：最新预发布 / 正式版 / 指定版本）	Install / reinstall Xray core (latest prerelease, stable, or pinned version)
+添加节点（REALITY Vision / XHTTP REALITY / XHTTP CDN / XHTTP TLS / VLESS Encryption / SS2022）	Add node (REALITY Vision / XHTTP REALITY / XHTTP CDN / XHTTP TLS / VLESS Encryption / SS2022)
+卸载 Xray	Uninstall Xray
+请选择 [0-17]:\s	Select [0-17]:
+已安装 Xray，将按所选通道重装或切换版本，节点配置保留。	Xray is installed. Reinstalling or changing channels keeps the node configuration.
+如果主机还运行 xray.service 或 3x-ui，Adam 的 Xray 实例独立管理，请为节点选择不同的端口。	Adam's Xray instance runs independently of xray.service or 3x-ui. If you run both, choose different ports.
+· 官方最新版本通常标记为预发布。	· The newest official release is usually marked prerelease.
+· 较新的 REALITY 服务端要求客户端握手支持 X25519MLKEM768。请更新 Xray 或 Mihomo 客户端内核并重新导入链接。	· Newer REALITY servers require X25519MLKEM768 in the client handshake. Update Xray or Mihomo and reimport the link.
+· 自动更新先校验现有配置，校验失败时保留当前内核，启动失败时回滚。	· Automatic updates validate the configuration first, keep the installed core when validation fails, and roll back on startup failure.
+· 客户端暂无法升级时，可固定到兼容版本，例如 v26.3.27。	· If your client cannot update yet, pin a compatible version such as v26.3.27.
+stable - 只跟随官方正式版	stable - Follow only official stable releases
+pin - 指定一个版本并固定，不自动更新	pin - Install a specific release and keep it pinned
+输入版本号（如 v26.3.27；q 取消）	Enter a release version (e.g. v26.3.27; q cancels)
+生成分享链接用的公网地址（域名或 IP）	Public address for generating share links (domain or IP)
+开启自动更新？（每日检查官方发布；先校验配置，启动失败自动回滚）	Enable automatic updates? (Check official releases daily, validate first, and roll back on startup failure)
+没有找到正式版，是否改为跟随最新预发布版 %s？	No stable release was found. Follow the latest prerelease %s?
+节点类型	Node type
+域名（须已解析到本机，证书将签发给它）	Domain (point DNS at this host; the certificate will be issued for this name)
+已接入 CDN 的域名（如 cdn.example.com）	CDN-enabled domain (e.g. cdn.example.com)
+VLESS Encryption + XHTTP 由 VLESS 自身加密，适合直连或 CDN 明文回源。	VLESS Encryption with XHTTP uses VLESS application encryption for direct connections or plain HTTP CDN origins.
+TLS 回源 + 自签证书（Cloudflare SSL/TLS 模式选 Full）	TLS origin with a self-signed certificate (choose Full in Cloudflare SSL/TLS settings)
+TLS 回源 + 已有证书（Cloudflare Full (strict) 可用，续期后自动同步）	TLS origin with an existing certificate (supports Cloudflare Full (strict), syncs on renewal)
+明文 HTTP 回源（Cloudflare 选 Flexible，支持 80/8080/8880/2052/2082/2086/2095）	Plain HTTP origin (choose Flexible in Cloudflare; ports 80/8080/8880/2052/2082/2086/2095)
+Cloudflare HTTPS 回源支持 443/2053/2083/2087/2096/8443。	Cloudflare HTTPS origins support ports 443/2053/2083/2087/2096/8443.
+客户端连接 CDN 的端口	Port clients use to connect to the CDN
+ACME 邮箱（证书账户用）	ACME account email
+本机监听端口（1–65535）	Local listen port (1–65535)
+按主流浏览器占比随机（默认）	Pick a browser fingerprint by weighted random selection (default)
+较新的 REALITY 服务端要求 X25519MLKEM768。使用 Mihomo / Clash Meta 时请选择 chrome。	Newer REALITY servers require X25519MLKEM768. Choose chrome for Mihomo / Clash Meta.
+叠加 VLESS Encryption（抗量子密钥交换，客户端需较新的 Xray 内核）？	Add VLESS Encryption (post-quantum key exchange, requires a newer Xray client)?
+认证方式：	Authentication method:
+ML-KEM-768（抗量子，默认）	ML-KEM-768 (post-quantum, default)
+节点名称（可选，用于分享链接）	Node name (optional, used in the link)
+REALITY 伪装站点（须支持 TLS 1.3 + HTTP/2，握手转发到站点的 443 端口）：	REALITY target (requires TLS 1.3 + HTTP/2; handshake goes to the target's port 443):
+输入域名（不带 https:// 和端口）	Enter a domain without https:// or a port
+选择站点	Select a site
+在 CDN 侧配置域名的回源端口，并开启 gRPC / HTTP/2 回源。	Configure the origin port on the CDN and enable gRPC / HTTP/2 to the origin.
+分享链接较长，已跳过二维码展示，请直接复制上方文本链接导入	The share link is too long for the terminal QR. Copy the link above to import it.
+扫码导入 Xray 节点	Scan to import the Xray node
+安装前端口占用检测	Check for busy listen ports
+下载 Nowhere 二进制	Download the Nowhere binary
+安装系统依赖 / 申请 TLS 证书	Install dependencies and request the TLS certificate
+配置 TLS 证书	Configure the TLS certificate
+保存配置	Write configuration
+创建系统服务	Create the system service
+启动系统服务并检查监听端口	Start the service and check its listeners
+同步防火墙与保留端口	Sync firewall rules and reserved ports
+个端口	ports
+监听地址	Listen address
+载体	Carrier
+· 较新的 REALITY 服务端要求客户端握手支持 X25519MLKEM768。请更新 Xray 或 Mihomo 并重新导入链接，部分旧客户端（如旧版 sing-box）无法连接。	· Newer REALITY servers require X25519MLKEM768 in the handshake. Update Xray or Mihomo and reimport links. Some older clients, including older sing-box releases, cannot connect.
+已检测到 Nowhere 二进制 %s	Detected Nowhere binary %s
+如果现有二进制兼容，是否跳过下载直接使用？	Reuse the installed binary if it supports the selected options?
+Nowhere Egress 连接信息	Nowhere Egress connection information
+Portal 地址	Portal address
