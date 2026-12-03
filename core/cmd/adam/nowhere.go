@@ -144,7 +144,11 @@ func (n nowhereCLI) run(action string, args []string) error {
 		}
 		version, err := nowhere.Rollback(ctx, n.control)
 		if err == nil {
-			fmt.Fprintln(n.out, n.loc.T("已回退到:"), version)
+			if n.ui.IsTerminal() && !n.opts.NonInteractive {
+				fmt.Fprintln(n.out, n.loc.T("已回退到:"), version)
+			} else {
+				fmt.Fprintln(n.out, version)
+			}
 		}
 		return err
 	case "restart":
