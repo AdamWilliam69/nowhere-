@@ -60,9 +60,12 @@ func (m Manager) SetIPv6(ctx context.Context, mode string, adapters []AdaptIPv6)
 		}
 		values = append(values, value)
 	}
-	previous, err := readOptional(ipv6Config)
-	if err != nil {
-		return err
+	var previous []byte
+	if mode != "off-temp" {
+		previous, err = readOptional(ipv6Config)
+		if err != nil {
+			return err
+		}
 	}
 	var applied []AdaptIPv6
 	rollback := func(cause error) error {
@@ -71,7 +74,9 @@ func (m Manager) SetIPv6(ctx context.Context, mode string, adapters []AdaptIPv6)
 		for i, key := range ipv6Keys {
 			cause = errors.Join(cause, m.Runner.Run(recover, "sysctl", "-w", key+"="+values[i]))
 		}
-		cause = errors.Join(cause, replaceFile(ipv6Config, previous))
+		if mode != "off-temp" {
+			cause = errors.Join(cause, replaceFile(ipv6Config, previous))
+		}
 		for i := len(applied) - 1; i >= 0; i-- {
 			cause = errors.Join(cause, applied[i](recover, values[0] == "0"))
 		}

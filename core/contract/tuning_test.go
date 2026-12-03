@@ -69,6 +69,28 @@ func contractTuning(t *testing.T, args []string) {
 	f.success(f.command(adam, "tune", "prefer", "restore"))
 	equal(f, f.readText("/etc/gai.conf"), output("label ::1/128 0\nprecedence ::/0 40").text())
 	f.reject(f.command(adam, "--yes", "tune", "ipv6", "off"), "unexpected result for \"$ADAM\" --yes tune ipv6 off;")
+	const ipv6Config = "/etc/sysctl.d/99-adam-disable-ipv6.conf"
+	for _, iface := range []string{"all", "default", "lo"} {
+		f.write(os.Getenv("TEST_KERNEL")+"/net.ipv6.conf."+iface+".disable_ipv6", "0\n")
+	}
+	f.success(f.terminal("y\n", adam, "tune", "ipv6", "off-temp"))
+	f.checkFile(ipv6Config, "-e", false)
+	f.write(tmp+"/ipv6.conf", "# existing persistent setting\n")
+	f.mkdirAll("/etc/sysctl.d")
+	f.symlink(tmp+"/ipv6.conf", ipv6Config)
+	for _, iface := range []string{"all", "default", "lo"} {
+		f.write(os.Getenv("TEST_KERNEL")+"/net.ipv6.conf."+iface+".disable_ipv6", "0\n")
+	}
+	f.setenv("FAIL_SYSCTL", "disable")
+	f.reject(f.terminal("y\n", adam, "tune", "ipv6", "off-temp"), "temporary disable succeeded despite the failed sysctl")
+	f.unsetenv("FAIL_SYSCTL")
+	equal(f, f.readLink(ipv6Config), tmp+"/ipv6.conf")
+	for _, iface := range []string{"all", "default", "lo"} {
+		path := os.Getenv("TEST_KERNEL") + "/net.ipv6.conf." + iface + ".disable_ipv6"
+		equal(f, f.readText(path), "0")
+		f.write(path, "1\n")
+	}
+	f.remove(ipv6Config)
 	f.reject(f.commandWith([]string{"FAIL_SYSCTL=1"}, "", false, adam, "tune", "ipv6", "on"), "unexpected result for FAIL_SYSCTL=1 \"$ADAM\" tune ipv6 on;")
 	equal(f, f.readText(os.Getenv("TEST_KERNEL")+"/net.ipv6.conf.all.disable_ipv6"), "1")
 
@@ -110,7 +132,8 @@ func stubTuningSysctl(f *fixture, program string, args []string) int {
 	case subject == "-w":
 		key = beforeEquals(argument(args, 1))
 		value = afterEquals(argument(args, 1))
-		if defaultValue(os.Getenv("FAIL_SYSCTL"), "0")+":"+key+":"+value == "1:net.ipv6.conf.default.disable_ipv6:0" {
+		if key == "net.ipv6.conf.default.disable_ipv6" &&
+			(os.Getenv("FAIL_SYSCTL") == "1" && value == "0" || os.Getenv("FAIL_SYSCTL") == "disable" && value == "1") {
 			return 1
 		}
 		f.write(os.Getenv("TEST_KERNEL")+"/"+key, newlineLines(value))
