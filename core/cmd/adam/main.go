@@ -109,7 +109,7 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	case "menu":
 		return topMenu(opts, langFile, loc, stdout, stderr)
 	case "script":
-		return scriptMenu(opts, langFile, loc, stdout, stderr)
+		return scriptMenu(opts, langFile, &loc, stdout, stderr)
 	case "update-script", "install-core", "internal-release":
 		return handleCoreUpdate(action, rest, stdout, stderr)
 	case "shortcuts":

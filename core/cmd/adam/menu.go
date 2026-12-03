@@ -47,7 +47,7 @@ func topMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.W
 		printUsage(out, loc)
 		return 0
 	}
-	return selectMenu(opts, langFile, loc, out, stderr, "Adam Nowhere", []menuEntry{
+	return selectMenu(opts, langFile, &loc, out, stderr, "Adam Nowhere", []menuEntry{
 		{"Nowhere", []string{"nowhere"}}, {"Snell", []string{"snell"}},
 		{"Xray", []string{"xray"}}, {"脚本更新", []string{"script"}},
 		{"防火墙", []string{"fw"}}, {"Fail2ban", []string{"f2b"}},
@@ -56,14 +56,14 @@ func topMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.W
 	})
 }
 
-func scriptMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.Writer) int {
+func scriptMenu(opts cliOpts, langFile string, loc *i18n.Localizer, out, stderr io.Writer) int {
 	return selectMenu(opts, langFile, loc, out, stderr, "脚本更新", []menuEntry{
 		{"更新 Adam", []string{"update-script"}}, {"每日自动从仓库更新", []string{"maintain", "setting", "script", "toggle"}},
 		{"重装快捷命令", []string{"shortcuts"}}, {"语言（中文 / English）", []string{"lang"}},
 	})
 }
 
-func selectMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.Writer, title string, entries []menuEntry) int {
+func selectMenu(opts cliOpts, langFile string, loc *i18n.Localizer, out, stderr io.Writer, title string, entries []menuEntry) int {
 	ui := opts.prompter(stderr)
 	for {
 		fmt.Fprintln(out, loc.T(title))
@@ -87,6 +87,10 @@ func selectMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr i
 			continue
 		}
 		opts.Args = entries[i-1].args
+		if opts.Args[0] == "script" {
+			scriptMenu(opts, langFile, loc, out, stderr)
+			continue
+		}
 		if opts.Args[0] == "lang" {
 			lang, err := ui.Line("zh / en: ")
 			if err != nil {
@@ -95,7 +99,7 @@ func selectMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr i
 			}
 			opts.Args = append([]string{"lang"}, lang)
 		}
-		if dispatch(opts, langFile, loc, out, stderr) == 0 && opts.Args[0] == "lang" {
+		if dispatch(opts, langFile, *loc, out, stderr) == 0 && opts.Args[0] == "lang" {
 			loc.Lang = i18n.ResolveLang("", "", langFile)
 		}
 	}
