@@ -266,7 +266,8 @@ func validateListeners(ctx context.Context, before, after map[string]map[string]
 			if previous[s] {
 				continue
 			}
-			if owner, busy := registered.CheckConflict(s.port, s.protocol, "realm"); busy {
+			owner, conflict := registered.CheckConflict(s.port, s.protocol, "realm")
+			if conflict && confirm == nil {
 				return fmt.Errorf("port %d/%s is owned by %s", s.port, s.protocol, owner)
 			}
 			busy, err := ports.ListeningOther(ctx, s.port, s.protocol, "realm")
@@ -277,6 +278,8 @@ func validateListeners(ctx context.Context, before, after map[string]map[string]
 				if err := confirm.Check(s.port, s.protocol); err != nil {
 					return err
 				}
+			} else if conflict {
+				return fmt.Errorf("port %d/%s is owned by %s", s.port, s.protocol, owner)
 			}
 		}
 	}

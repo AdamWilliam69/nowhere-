@@ -147,7 +147,7 @@ func (r Registry) CheckConflict(port int, proto, excludeService string) (string,
 }
 
 // ConfirmOccupied grants an interactive, per-listener exception to the live socket check.
-// Managed reservations and daemon activation still use their normal validation.
+// Duplicate rules, inactive reservations and daemon activation retain their own validation.
 type ConfirmOccupied func(port int, protocol string) error
 
 func (confirm ConfirmOccupied) Check(port int, protocol string) error {

@@ -184,7 +184,8 @@ func checkListeners(ctx context.Context, proposed, previous []ports.Reservation,
 				}
 			}
 		}
-		if owner, conflict := registry.CheckConflict(listener.Port, listener.Proto, "xray"); conflict {
+		owner, conflict := registry.CheckConflict(listener.Port, listener.Proto, "xray")
+		if conflict && confirm == nil {
 			return fmt.Errorf("port %s is reserved by %s", listener.Spec(), owner)
 		}
 		unchanged := false
@@ -193,7 +194,7 @@ func checkListeners(ctx context.Context, proposed, previous []ports.Reservation,
 				unchanged = true
 			}
 		}
-		if unchanged {
+		if unchanged && !conflict {
 			continue
 		}
 		busy, err := ports.Listening(ctx, "", listener.Port, listener.Proto)
@@ -201,9 +202,14 @@ func checkListeners(ctx context.Context, proposed, previous []ports.Reservation,
 			return err
 		}
 		if busy {
+			if confirm == nil {
+				return fmt.Errorf("port %s is already in use", listener.Spec())
+			}
 			if err := confirm.Check(listener.Port, listener.Proto); err != nil {
 				return err
 			}
+		} else if conflict {
+			return fmt.Errorf("port %s is reserved by %s", listener.Spec(), owner)
 		}
 	}
 	return nil

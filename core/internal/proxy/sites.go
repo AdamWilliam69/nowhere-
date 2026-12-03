@@ -198,7 +198,8 @@ func checkSite(ctx context.Context, id string, sites []Site, values map[string]s
 		if slices.ContainsFunc(registry.Entries, func(e ports.Reservation) bool { return e.Service == "caddy" && e.Port == number && e.Proto == "tcp" }) {
 			continue
 		}
-		if owner, busy := registry.CheckConflict(number, "tcp", "caddy"); busy {
+		owner, conflict := registry.CheckConflict(number, "tcp", "caddy")
+		if conflict && confirm == nil {
 			return fmt.Errorf("TCP port %d is owned by %s", number, owner)
 		}
 		busy, err := ports.ListeningOther(ctx, number, "tcp", "caddy")
@@ -206,9 +207,14 @@ func checkSite(ctx context.Context, id string, sites []Site, values map[string]s
 			return err
 		}
 		if busy {
+			if confirm == nil {
+				return fmt.Errorf("TCP port %d is already listening", number)
+			}
 			if err := confirm.Check(number, "tcp"); err != nil {
 				return err
 			}
+		} else if conflict {
+			return fmt.Errorf("TCP port %d is owned by %s", number, owner)
 		}
 	}
 	return nil
