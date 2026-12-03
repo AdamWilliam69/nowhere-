@@ -422,9 +422,8 @@ func (r realmCLI) toggleOrDelete(ctx context.Context, action string, args []stri
 	g := guide{r.output, r.ui, r.loc}
 	values := rules[index].Values
 	if action == "delete" && !r.opts.AssumeYes {
-		label := r.loc.T("确认删除规则 [") + id + "] " +
-			net.JoinHostPort(values["RULE_LIP"], values["RULE_LPORT"]) + " -> " +
-			net.JoinHostPort(values["RULE_RHOST"], values["RULE_RPORT"]) + r.loc.T("]？")
+		label := ruleDeletionLabel(g, id, net.JoinHostPort(values["RULE_LIP"], values["RULE_LPORT"]),
+			net.JoinHostPort(values["RULE_RHOST"], values["RULE_RPORT"]))
 		ok, err := g.confirm(label, false)
 		if err != nil || !ok {
 			g.print("已取消")

@@ -112,6 +112,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		expect(nowhere, "QR tool unavailable", "二维码工具不可用")
 		f.success(f.grep("", "-Fq", "apt-get install -y -qq qrencode", os.Getenv("TEST_CALLS")))
 	}
+	probed := f.terminal("\n", adam, "nowhere", "probe")
+	expect(probed, "retrying via local loopback", "自动改用本机回环地址复测")
+	expect(probed, "Local loopback probe succeeded", "本机回环探测通过")
+	expect(probed, "Target: example.com:443", "Target: example.com:443")
+	key, _, _ := strings.Cut(strings.TrimPrefix(nowhereLinks[0], "nowhere://"), "@")
+	f.require(key != "" && !strings.Contains(probed.stdout, key), "probe exposed the Portal key")
 	f.success(run("nowhere", "migrate-tls2", "--domain", "portal.example.test", "--cert-method", "manual",
 		"--cert", "/fixtures/cert-fixture/fullchain.pem", "--cert-key", "/fixtures/cert-fixture/privkey.pem"))
 	f.success(f.grep("", "-Fq", "tls=2&crt=/etc/nowhere/certs/active/fullchain.pem", "/etc/nowhere/.service.env"))
@@ -176,6 +182,18 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	tlsFragments := glob("/etc/adam-xray/conf.d/10-in-xhttp-tls-*.json")
 	equal(f, len(tlsFragments), 1)
 	f.success(f.grep("", "-Fq", "19718", tlsFragments[0]))
+	beforeRotation := f.read(tlsFragments[0])
+	rotated := f.terminal("2\n5\n", adam, "xray", "edit")
+	expect(rotated, "Hot-rotate / edit Xray node", "热更新 / 编辑 Xray 节点")
+	expect(rotated, "Node hot-updated", "节点已热更新")
+	f.require(beforeRotation != f.read(tlsFragments[0]), "XHTTP rotation did not update the fragment")
+	forward := f.terminal("Fixture\n2\n0.0.0.0\n19719\ntarget.example.test\n8443\nn\n", adam, "xray", "fwd", "add")
+	expect(forward, "Add Xray port forwarding", "添加 Xray 端口转发")
+	expect(f.terminal("1\n", adam, "xray", "fwd", "toggle"), "Rule status changed", "规则状态已切换")
+	expect(f.terminal("1\nn\n", adam, "xray", "fwd", "delete"), "Confirm deleting rule", "确认删除规则")
+	f.checkFile("/etc/adam-xray/forward/f01.env", "-f", true)
+	expect(f.terminal("1\ny\n", adam, "xray", "fwd", "delete"), "Deleted rule", "已删除规则")
+	f.checkFile("/etc/adam-xray/forward/f01.env", "-e", false)
 
 	snellInstaller := f.terminal("1\n19669\n\n\n\nsnell.example.test\n测试节点\nn\n", adam, "snell", "install")
 	for _, prompt := range [][2]string{
@@ -433,6 +451,12 @@ func init() {
 			for _, path := range glob("/etc/adam-xray/conf.d/10-in-*.json") {
 				if strings.Contains(f.read(path), "\"port\": 19718") {
 					fmt.Println("LISTEN 0 50 0.0.0.0:19718 0.0.0.0:* users:((\"xray\",pid=421,fd=4))")
+				}
+			}
+			for _, path := range glob("/etc/adam-xray/forward/*.env") {
+				cfg := f.read(path)
+				if strings.Contains(cfg, "FWD_ENABLED=\"1\"") && strings.Contains(cfg, "FWD_LPORT=\"19719\"") {
+					fmt.Println("LISTEN 0 50 0.0.0.0:19719 0.0.0.0:* users:((\"xray\",pid=421,fd=4))")
 				}
 			}
 		}

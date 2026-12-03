@@ -247,3 +247,7 @@ func (g guide) retryDownloads(ctx context.Context, install func() (string, error
 		}
 	}
 }
+
+func ruleDeletionLabel(g guide, id, listen, target string) string {
+	return g.loc.T("确认删除规则 [") + id + "] " + listen + " -> " + target + g.loc.T("]？")
+}

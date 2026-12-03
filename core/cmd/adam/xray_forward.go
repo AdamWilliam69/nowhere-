@@ -34,6 +34,10 @@ func (x xrayCLI) forward(ctx context.Context, args []string) error {
 		if len(args) != 0 {
 			return fmt.Errorf("usage: adam xray fwd list [--json]")
 		}
+		if x.ui.IsTerminal() && !x.opts.NonInteractive {
+			x.printForwardRules(rules)
+			return nil
+		}
 		for _, rule := range rules {
 			fmt.Fprintf(x.out, "%s\t%t\t%s\t%s\t%s\t%s\n", rule.ID, rule.Enabled, rule.Network,
 				net.JoinHostPort(rule.Listen, strconv.Itoa(rule.Port)), net.JoinHostPort(rule.Target, strconv.Itoa(rule.Remote)), rule.Remark)
@@ -58,6 +62,9 @@ func (x xrayCLI) forward(ctx context.Context, args []string) error {
 	case "add":
 		return x.addForward(ctx, args)
 	case "toggle", "delete":
+		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			return x.changeForward(ctx, action)
+		}
 		if len(args) == 0 {
 			if err := x.forward(ctx, []string{"list"}); err != nil {
 				return err
@@ -70,7 +77,11 @@ func (x xrayCLI) forward(ctx context.Context, args []string) error {
 		_, err = xray.ManageForward(ctx, x.control, action, xray.ForwardRule{ID: id})
 		return err
 	case "restart":
-		return xray.Restart(ctx, x.control)
+		err := xray.Restart(ctx, x.control)
+		if err == nil && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			guide{x.out, x.ui, x.loc}.print("Xray 转发已重启")
+		}
+		return err
 	default:
 		return fmt.Errorf("unknown Xray forwarding command %q", action)
 	}
@@ -111,7 +122,7 @@ func (x xrayCLI) addForward(ctx context.Context, args []string) error {
 
 func (x xrayCLI) forwardWizard(rule *xray.ForwardRule) error {
 	g := guide{x.out, x.ui, x.loc}
-	g.heading("添加转发规则")
+	g.heading("添加 Xray 端口转发")
 	w := portalWizard{guide: g, v: make(map[string]string)}
 	w.field("remark", "规则备注（可选）", "", nil, "")
 	w.choose("network", "转发协议：", "both",
@@ -127,6 +138,83 @@ func (x xrayCLI) forwardWizard(rule *xray.ForwardRule) error {
 	rule.Port, _ = strconv.Atoi(w.v["port"])
 	rule.Remote, _ = strconv.Atoi(w.v["remote"])
 	return w.err
+}
+
+func (x xrayCLI) printForwardRules(rules []xray.ForwardRule) {
+	g := guide{x.out, x.ui, x.loc}
+	g.heading("Xray 转发规则列表")
+	if len(rules) == 0 {
+		g.print("暂无转发规则")
+	}
+	for i, rule := range rules {
+		label := "停用"
+		if rule.Enabled {
+			label = "启用"
+		}
+		tags := "[" + rule.Network + "]"
+		if rule.Follow {
+			tags += "[followRedirect]"
+		}
+		fmt.Fprintf(x.out, "  %d) [%s] %s  %s -> %s %s %s\n", i+1, rule.ID, x.loc.T(label),
+			net.JoinHostPort(rule.Listen, strconv.Itoa(rule.Port)), net.JoinHostPort(rule.Target, strconv.Itoa(rule.Remote)),
+			tags, rule.Remark)
+	}
+}
+
+func (x xrayCLI) changeForward(ctx context.Context, action string) error {
+	g := guide{x.out, x.ui, x.loc}
+	rules, err := xray.ForwardRules()
+	if err != nil {
+		return err
+	}
+	x.printForwardRules(rules)
+	if len(rules) == 0 {
+		return nil
+	}
+	answer, err := g.line("输入规则序号（回车取消）:")
+	if err != nil || answer == "" {
+		return err
+	}
+	var selected xray.ForwardRule
+	index, _ := strconv.Atoi(answer)
+	if index > 0 && index <= len(rules) {
+		selected = rules[index-1]
+	} else {
+		for _, rule := range rules {
+			if rule.ID == answer {
+				selected = rule
+				break
+			}
+		}
+	}
+	if selected.ID == "" {
+		g.print("序号无效")
+		return nil
+	}
+	if action == "delete" && !x.opts.AssumeYes {
+		ok, err := g.confirm(ruleDeletionLabel(g, selected.ID,
+			net.JoinHostPort(selected.Listen, strconv.Itoa(selected.Port)), net.JoinHostPort(selected.Target, strconv.Itoa(selected.Remote))), false)
+		if err != nil || !ok {
+			g.print("已取消")
+			return err
+		}
+	}
+	if _, err := xray.ManageForward(ctx, x.control, action, xray.ForwardRule{ID: selected.ID}); err != nil {
+		if action == "toggle" {
+			return fmt.Errorf("%s: %w", x.loc.T("规则状态切换失败"), err)
+		}
+		return err
+	}
+	if action == "delete" {
+		fmt.Fprint(x.out, x.loc.T("已删除规则 "), selected.ID, "\n")
+	} else {
+		state := "启用"
+		if selected.Enabled {
+			state = "停用"
+		}
+		fmt.Fprintln(x.out, x.loc.T("规则状态已切换为："), x.loc.T(state))
+	}
+	return nil
 }
 
 func (x xrayCLI) forwardMenu(ctx context.Context) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -129,5 +130,75 @@ func (x xrayCLI) changePublicHost(ctx context.Context) error {
 		return err
 	}
 	g.print("已更新")
+	return nil
+}
+
+func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
+	if !x.ui.IsTerminal() || x.opts.NonInteractive {
+		return fmt.Errorf("supply the required Xray arguments for non-interactive use")
+	}
+	g := guide{x.out, x.ui, x.loc}
+	values, err := xray.NodeSettings(tag)
+	if err != nil {
+		return fmt.Errorf("%s %s: %w", x.loc.T("找不到节点"), tag, err)
+	}
+	kind := values["N_TYPE"]
+	g.heading(x.loc.T("热更新 / 编辑 Xray 节点") + " [" + tag + "]")
+	fmt.Fprintln(x.out, x.loc.T("类型:"), x.nodeType(kind), x.loc.T("端口:"), values["N_PORT"])
+	x.nodeFields(values)
+	selection, err := g.choose("请选择修改项", "0",
+		choice{"sni", "更换 REALITY 伪装站点 (SNI)"}, choice{"short", "一键轮换 REALITY shortIds + spiderX"},
+		choice{"fp", "更换客户端 uTLS 指纹 (fp)"}, choice{"port", "修改监听端口"},
+		choice{"xhttp", "一键轮换 XHTTP 路径 + xPaddingBytes"}, choice{"pq", "生成 / 轮换 REALITY ML-DSA-65 后量子签名"},
+		choice{"0", "取消"})
+	if err != nil {
+		return err
+	}
+	var edit xray.NodeEdit
+	reality := kind == "vision" || kind == "xhttp-reality"
+	switch selection {
+	case "0":
+		g.print("已取消")
+		return nil
+	case "sni":
+		if !reality {
+			return fmt.Errorf("%s", x.loc.T("仅 REALITY 节点支持更换 SNI"))
+		}
+		edit.SNI, err = x.realitySNI()
+	case "short":
+		if !reality {
+			return fmt.Errorf("%s", x.loc.T("仅 REALITY 节点支持轮换 shortIds"))
+		}
+		edit.RotateShortIDs = true
+	case "fp":
+		if kind == "ss2022" || kind == "venc" {
+			return fmt.Errorf("%s", x.loc.T("该节点类型不使用 uTLS 指纹"))
+		}
+		edit.Fingerprint, err = g.choose("更换客户端 uTLS 指纹 (fp)", firstValue(values["N_FP"], "chrome"),
+			choice{"chrome", "chrome"}, choice{"firefox", "firefox"}, choice{"safari", "safari"},
+			choice{"edge", "edge"}, choice{"ios", "ios"}, choice{"randomized", "randomized"})
+	case "port":
+		var port string
+		port, err = g.port("本机监听端口（1–65535）", values["N_PORT"])
+		edit.Port, _ = strconv.Atoi(port)
+	case "xhttp":
+		if kind != "venc" && !strings.HasPrefix(kind, "xhttp-") {
+			return fmt.Errorf("%s", x.loc.T("仅 XHTTP 节点支持轮换路径与填充"))
+		}
+		edit.RotateXHTTP = true
+	case "pq":
+		if !reality {
+			return fmt.Errorf("%s", x.loc.T("仅 REALITY 节点支持 ML-DSA-65 后量子签名"))
+		}
+		edit.RotatePQ = true
+	}
+	if err != nil {
+		return err
+	}
+	if err := xray.EditNode(ctx, x.control, tag, edit); err != nil {
+		return err
+	}
+	g.print("节点已热更新，请重新导入下方最新分享链接：")
+	x.printNode(ctx, tag, xray.NodeOptions{Type: kind, Domain: values["N_DOMAIN"]})
 	return nil
 }

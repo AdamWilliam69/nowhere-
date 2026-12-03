@@ -504,33 +504,7 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 		}
 	}
 	if edit == (xray.NodeEdit{}) {
-		choice, err := x.line("编辑 [1 SNI / 2 shortIds / 3 uTLS fp / 4 port / 5 XHTTP / 6 ML-DSA-65 / 0]: ")
-		if err != nil || choice == "0" || choice == "" {
-			return err
-		}
-		switch choice {
-		case "1":
-			edit.SNI, err = x.realitySNI()
-		case "2":
-			edit.RotateShortIDs = true
-		case "3":
-			edit.Fingerprint, err = x.line("uTLS fp: ")
-		case "4":
-			port, readErr := x.line("监听端口: ")
-			if readErr != nil {
-				return readErr
-			}
-			edit.Port, err = strconv.Atoi(port)
-		case "5":
-			edit.RotateXHTTP = true
-		case "6":
-			edit.RotatePQ = true
-		default:
-			return fmt.Errorf("invalid Xray edit selection")
-		}
-		if err != nil {
-			return err
-		}
+		return x.editNodeWizard(ctx, *tag)
 	}
 	return xray.EditNode(ctx, x.control, *tag, edit)
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
@@ -687,6 +688,20 @@ func (n nowhereCLI) showConfig(ctx context.Context, args []string) error {
 }
 
 func (n nowhereCLI) probe(ctx context.Context, args []string) error {
+	interactive := n.ui.IsTerminal() && !n.opts.NonInteractive
+	g := guide{n.out, n.ui, n.loc}
+	var translate func(string) string
+	if interactive {
+		translate = n.loc.T
+		g.heading("连通性探测 probe（真实 TCP Flow，不发送业务数据）")
+		if !nowhere.Installed() {
+			return fmt.Errorf("%s", n.loc.T("未找到 Nowhere 二进制，请先安装"))
+		}
+		if nowhere.Role() == "egress" {
+			g.print("本机是 Egress 角色：probe 需要以 Vector 身份连接 Portal，请在 Portal 机或客户端机上执行")
+			return nil
+		}
+	}
 	if nowhere.Role() != "portal" {
 		return fmt.Errorf("probe requires an installed Nowhere Portal")
 	}
@@ -702,9 +717,15 @@ func (n nowhereCLI) probe(ctx context.Context, args []string) error {
 			target = arg
 		}
 	}
-	if target == "" && !n.opts.NonInteractive && n.ui.IsTerminal() {
-		var err error
-		target, err = n.line("目标地址 [example.com:443]: ")
+	values, err := nowhere.Settings("portal")
+	if err != nil {
+		return err
+	}
+	if interactive && !config.IsValidKey(values["SHARED_KEY_VALUE"]) {
+		return fmt.Errorf("%s", n.loc.T("当前密钥不符合 v3 规范，无法探测，请先用 Nowhere 菜单 3 重新配置"))
+	}
+	if target == "" && interactive {
+		target, err = g.line("目标地址 host:port（回车默认 example.com:443）:")
 		if err != nil {
 			return err
 		}
@@ -712,15 +733,11 @@ func (n nowhereCLI) probe(ctx context.Context, args []string) error {
 	if target == "" {
 		target = "example.com:443"
 	}
-	values, err := nowhere.Settings("portal")
-	if err != nil {
-		return err
-	}
 	host := ""
 	if !local {
 		host = nowhere.PublicHost(ctx, values)
 	}
-	return probe.Run(ctx, n.out, n.control.Init, values, host, target, local)
+	return probe.Run(ctx, n.out, n.control.Init, values, host, target, local, translate)
 }
 
 func (n nowhereCLI) menu() error {
