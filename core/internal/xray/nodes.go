@@ -110,7 +110,7 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 		if n.settings["N_NAME"] == "" {
 			n.settings["N_NAME"] = n.tag
 		}
-		if err := checkListeners(ctx, listeners([]node{n}, nil), nil); err != nil {
+		if err := checkListeners(ctx, listeners([]node{n}, nil), nil, nil); err != nil {
 			return err
 		}
 		if options.Type == "xhttp-tls" && options.Certificate == "" {
@@ -487,7 +487,7 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 			}
 			previous := listeners([]node{n}, nil)
 			n.settings["N_PORT"], inbound["port"] = strconv.Itoa(options.Port), options.Port
-			if err := checkListeners(ctx, listeners([]node{n}, nil), previous); err != nil {
+			if err := checkListeners(ctx, listeners([]node{n}, nil), previous, nil); err != nil {
 				return err
 			}
 		}

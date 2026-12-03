@@ -15,6 +15,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -358,7 +359,14 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 			return err
 		}
 	}
-	id, err := proxy.ChangeSite(ctx, p.control, action, id, cfg)
+	var confirm ports.ConfirmOccupied
+	if guided && (action == "add" || action == "edit") {
+		confirm = guide{p.output, p.ui, p.loc}.confirmOccupied
+	}
+	id, err := proxy.ChangeSite(ctx, p.control, action, id, cfg, confirm)
+	if err == errWizardCanceled {
+		return nil
+	}
 	if err == nil {
 		fmt.Fprintln(p.output, id)
 		if guided && (action == "add" || action == "edit") {

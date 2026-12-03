@@ -146,6 +146,17 @@ func (r Registry) CheckConflict(port int, proto, excludeService string) (string,
 	return "", false
 }
 
+// ConfirmOccupied grants an interactive, per-listener exception to the live socket check.
+// Managed reservations and daemon activation still use their normal validation.
+type ConfirmOccupied func(port int, protocol string) error
+
+func (confirm ConfirmOccupied) Check(port int, protocol string) error {
+	if confirm == nil {
+		return fmt.Errorf("port %d/%s is already listening", port, protocol)
+	}
+	return confirm(port, protocol)
+}
+
 // BuildSyncCommands returns ordered firewall commands for ufw or firewalld, always placing SSH ports FIRST.
 func (r Registry) BuildSyncCommands(backend string) ([][]string, error) {
 	var sshSpecs, otherSpecs []string

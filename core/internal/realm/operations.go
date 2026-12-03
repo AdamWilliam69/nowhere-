@@ -38,7 +38,7 @@ func Configure(ctx context.Context, control service.Controller, dns string, tcp,
 	if err := requireInstalled(); err != nil {
 		return err
 	}
-	_, err = applyChanges(ctx, control, nil, []byte(base))
+	_, err = applyChanges(ctx, control, nil, []byte(base), nil)
 	return err
 }
 
@@ -146,7 +146,7 @@ func Import(ctx context.Context, control service.Controller, archive string, con
 			}
 		}
 	}
-	_, err = applyChanges(ctx, control, ops, cfg)
+	_, err = applyChanges(ctx, control, ops, cfg, nil)
 	return err == nil, err
 }
 
@@ -176,6 +176,6 @@ func AdaptIPv6(ctx context.Context, control service.Controller, enabled bool) er
 	if control.Init != "none" && control.Control(ctx, "is-active", unit) != nil {
 		control.Init = "none"
 	}
-	_, err = Mutate(ctx, control, changes)
+	_, err = Mutate(ctx, control, changes, nil)
 	return err
 }

@@ -447,6 +447,7 @@ var realmRuleFlags = []struct {
 
 func (r realmCLI) changeRules(ctx context.Context, action string, args []string) error {
 	id := ""
+	guided := len(args) == 0 && r.ui.IsTerminal() && !r.opts.NonInteractive
 	if action == "edit" {
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 			id, args = args[0], args[1:]
@@ -537,7 +538,14 @@ func (r realmCLI) changeRules(ctx context.Context, action string, args []string)
 		}
 		fields["RULE_LIP"], fields["RULE_LPORT"] = host, port
 	}
-	ids, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id, Fields: fields}})
+	var confirm ports.ConfirmOccupied
+	if guided {
+		confirm = guide{r.output, r.ui, r.loc}.confirmOccupied
+	}
+	ids, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id, Fields: fields}}, confirm)
+	if err == errWizardCanceled {
+		return nil
+	}
 	if err == nil {
 		fmt.Fprintln(r.output, strings.Join(ids, " "))
 	}
@@ -574,7 +582,7 @@ func (r realmCLI) batch(ctx context.Context, host, selection string, fields map[
 			ops = append(ops, realm.Change{Action: "add", Fields: values})
 		}
 	}
-	ids, err := realm.Mutate(ctx, r.control, ops)
+	ids, err := realm.Mutate(ctx, r.control, ops, nil)
 	if err == nil {
 		fmt.Fprintln(r.output, strings.Join(ids, " "))
 	}

@@ -56,7 +56,7 @@ func readSavedRules(path string) ([]SavedRule, error) {
 	return rules, nil
 }
 
-func Mutate(ctx context.Context, control service.Controller, operations []Change) ([]string, error) {
+func Mutate(ctx context.Context, control service.Controller, operations []Change, confirm ports.ConfirmOccupied) ([]string, error) {
 	lease, err := acquireLock(ctx)
 	if err != nil {
 		return nil, err
@@ -65,10 +65,10 @@ func Mutate(ctx context.Context, control service.Controller, operations []Change
 	if err := requireInstalled(); err != nil {
 		return nil, err
 	}
-	return applyChanges(ctx, control, operations, nil)
+	return applyChanges(ctx, control, operations, nil, confirm)
 }
 
-func applyChanges(ctx context.Context, control service.Controller, operations []Change, base []byte) ([]string, error) {
+func applyChanges(ctx context.Context, control service.Controller, operations []Change, base []byte, confirm ports.ConfirmOccupied) ([]string, error) {
 	initial, err := Rules()
 	if err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ func applyChanges(ctx context.Context, control service.Controller, operations []
 		changed[id] = true
 		ids = append(ids, id)
 	}
-	if err := validateListeners(ctx, before, after); err != nil {
+	if err := validateListeners(ctx, before, after, confirm); err != nil {
 		return nil, err
 	}
 	for _, dir := range []string{directory, rulesPath, fragmentsPath} {
@@ -228,7 +228,7 @@ func storeRule(path string, data map[string]string) error {
 	return nil
 }
 
-func validateListeners(ctx context.Context, before, after map[string]map[string]string) error {
+func validateListeners(ctx context.Context, before, after map[string]map[string]string, confirm ports.ConfirmOccupied) error {
 	type socket struct {
 		port     int
 		protocol string
@@ -274,7 +274,9 @@ func validateListeners(ctx context.Context, before, after map[string]map[string]
 				return err
 			}
 			if busy {
-				return fmt.Errorf("port %d/%s is already listening", s.port, s.protocol)
+				if err := confirm.Check(s.port, s.protocol); err != nil {
+					return err
+				}
 			}
 		}
 	}

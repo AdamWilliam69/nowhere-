@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
@@ -92,7 +93,7 @@ func (x xrayCLI) forward(ctx context.Context, args []string) error {
 		if err != nil || id == "" {
 			return err
 		}
-		_, err = xray.ManageForward(ctx, x.control, action, xray.ForwardRule{ID: id})
+		_, err = xray.ManageForward(ctx, x.control, action, xray.ForwardRule{ID: id}, nil)
 		return err
 	case "restart":
 		err := xray.Restart(ctx, x.control)
@@ -127,7 +128,14 @@ func (x xrayCLI) addForward(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	id, err := xray.ManageForward(ctx, x.control, "add", rule)
+	var confirm ports.ConfirmOccupied
+	if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+		confirm = guide{x.out, x.ui, x.loc}.confirmOccupied
+	}
+	id, err := xray.ManageForward(ctx, x.control, "add", rule, confirm)
+	if err == errWizardCanceled {
+		return nil
+	}
 	if err == nil {
 		fmt.Fprintln(x.out, id)
 		if len(args) == 0 {
@@ -217,7 +225,7 @@ func (x xrayCLI) changeForward(ctx context.Context, action string) error {
 			return err
 		}
 	}
-	if _, err := xray.ManageForward(ctx, x.control, action, xray.ForwardRule{ID: selected.ID}); err != nil {
+	if _, err := xray.ManageForward(ctx, x.control, action, xray.ForwardRule{ID: selected.ID}, nil); err != nil {
 		if action == "toggle" {
 			return fmt.Errorf("%s: %w", x.loc.T("规则状态切换失败"), err)
 		}

@@ -60,7 +60,7 @@ func SiteCounts(root string) (enabled, total int, err error) {
 	return enabled, len(sites), err
 }
 
-func ChangeSite(ctx context.Context, control service.Controller, action, id string, changes map[string]string) (string, error) {
+func ChangeSite(ctx context.Context, control service.Controller, action, id string, changes map[string]string, confirm ports.ConfirmOccupied) (string, error) {
 	lease, err := acquireLock(ctx)
 	if err != nil {
 		return "", err
@@ -119,7 +119,7 @@ func ChangeSite(ctx context.Context, control service.Controller, action, id stri
 		if _, err := renderSite(id, settings); err != nil {
 			return "", err
 		}
-		if err := checkSite(ctx, id, sites, settings); err != nil {
+		if err := checkSite(ctx, id, sites, settings, confirm); err != nil {
 			return "", err
 		}
 	}
@@ -150,7 +150,7 @@ func ChangeSite(ctx context.Context, control service.Controller, action, id stri
 	return id, syncPorts(ctx)
 }
 
-func checkSite(ctx context.Context, id string, sites []Site, values map[string]string) error {
+func checkSite(ctx context.Context, id string, sites []Site, values map[string]string, confirm ports.ConfirmOccupied) error {
 	type address struct {
 		host string
 		http bool
@@ -206,7 +206,9 @@ func checkSite(ctx context.Context, id string, sites []Site, values map[string]s
 			return err
 		}
 		if busy {
-			return fmt.Errorf("TCP port %d is already listening", number)
+			if err := confirm.Check(number, "tcp"); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

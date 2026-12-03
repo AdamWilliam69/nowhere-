@@ -160,7 +160,7 @@ func applyConfiguration(ctx context.Context, ctl service.Controller, gid int, ch
 	return ctl.Control(ctx, "enable", unit)
 }
 
-func checkListeners(ctx context.Context, proposed, previous []ports.Reservation) error {
+func checkListeners(ctx context.Context, proposed, previous []ports.Reservation, confirm ports.ConfirmOccupied) error {
 	registry := ports.CollectListeners(ports.Discover(ctx, ""))
 	nodes, err := loadNodes()
 	if err != nil {
@@ -201,7 +201,9 @@ func checkListeners(ctx context.Context, proposed, previous []ports.Reservation)
 			return err
 		}
 		if busy {
-			return fmt.Errorf("port %s is already in use", listener.Spec())
+			if err := confirm.Check(listener.Port, listener.Proto); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

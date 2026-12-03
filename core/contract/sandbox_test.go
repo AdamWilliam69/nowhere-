@@ -190,7 +190,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	proxyAddress := strings.TrimSpace(f.read(filepath.Join(tmp, "address")))
 	proxyHost, proxyPort, err := net.SplitHostPort(proxyAddress)
 	f.check(err)
-	forward := f.terminal("Fixture\n2\n0.0.0.0\n19719\n"+proxyHost+"\n"+proxyPort+"\nn\n", adam, "xray", "fwd", "add")
+	f.touch(filepath.Join(tmp, "wizard-occupied"))
+	forwardInput := "Fixture\n2\n0.0.0.0\n19719\n" + proxyHost + "\n" + proxyPort + "\nn\n"
+	expect(f.terminal(forwardInput+"n\n", adam, "xray", "fwd", "add"), "Cancelled", "已取消")
+	f.checkFile("/etc/adam-xray/forward/f01.env", "-e", false)
+	forward := f.terminal(forwardInput+"y\n", adam, "xray", "fwd", "add")
+	expect(forward, "Ignore the occupied port and continue?", "忽略占用强制继续？")
 	expect(forward, "Add Xray port forwarding", "添加 Xray 端口转发")
 	forwardTest := f.terminal("", adam, "xray", "fwd", "test")
 	expect(forwardTest, "TCP handshake latency", "TCP 握手延迟")
@@ -224,7 +229,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	reinstall := f.terminal("n\n", adam, "realm", "install")
 	expect(reinstall, "Reinstall anyway?", "仍要重新安装？")
 	expect(f.terminal("", adam, "realm", "test"), "No rules to test", "暂无可测试的规则")
-	realmRule := f.terminal("Fixture\n2\n0.0.0.0\n19670\ntarget.example.test\n8443\nn\nn\nn\n", adam, "realm", "add")
+	realmRule := f.terminal("Fixture\n2\n0.0.0.0\n19670\ntarget.example.test\n8443\nn\nn\nn\ny\n", adam, "realm", "add")
+	expect(realmRule, "Ignore the occupied port and continue?", "忽略占用强制继续？")
 	expect(realmRule, "Configure multi-target load balancing", "配置多目标负载均衡")
 	expect(realmRule, "Configure a WS / TLS / WSS two-ended", "配置 WS / TLS / WSS 双端加密隧道")
 	expect(realmRule, "Configure advanced options", "配置高级选项")
@@ -349,7 +355,9 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	t.Logf("%s: installed Nowhere Egress using the Portal's printed connection string", lang)
 
 	f.success(run("proxy", "install", "--email", "admin@example.test"))
-	site := f.terminal("caddy.example.test\n3\n19671\n127.0.0.1:8080\nFixture\n", adam, "proxy", "add")
+	site := f.terminal("caddy.example.test\n3\n19671\n127.0.0.1:8080\nFixture\ny\n", adam, "proxy", "add")
+	expect(site, "Ignore the occupied port and continue?", "忽略占用强制继续？")
+	f.removeAll(filepath.Join(tmp, "wizard-occupied"))
 	expect(site, "Plain HTTP / custom port proxy", "HTTP 明文反代")
 	expect(site, "caddy.example.test → 127.0.0.1:8080", "caddy.example.test → 127.0.0.1:8080")
 	expect(f.terminal("0\n", adam, "menu"), "1/1 sites", "1/1 个站点")
@@ -459,6 +467,11 @@ func init() {
 		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "occupied"), "-f") &&
 			!fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "nowhere.active"), "-f") {
 			fmt.Println("LISTEN 0 50 0.0.0.0:19666 0.0.0.0:* users:((\"other\",pid=555,fd=4))")
+		}
+		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "wizard-occupied"), "-f") {
+			for _, port := range []int{19670, 19671, 19719} {
+				fmt.Printf("LISTEN 0 50 0.0.0.0:%d 0.0.0.0:* users:((%q,pid=422,fd=4))\n", port, "other")
+			}
 		}
 		for _, item := range []struct{ unit, bin, port string }{
 			{"nowhere", "nowhere", "19666"},

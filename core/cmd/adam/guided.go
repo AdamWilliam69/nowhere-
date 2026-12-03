@@ -251,3 +251,16 @@ func (g guide) retryDownloads(ctx context.Context, install func() (string, error
 func ruleDeletionLabel(g guide, id, listen, target string) string {
 	return g.loc.T("确认删除规则 [") + id + "] " + listen + " -> " + target + g.loc.T("]？")
 }
+
+func (g guide) confirmOccupied(port int, protocol string) error {
+	fmt.Fprintln(g.out, g.loc.T("端口"), fmt.Sprintf("%d/%s", port, protocol), g.loc.T("已被其他进程占用，服务仍可能无法绑定此端口。"))
+	proceed, err := g.confirm("忽略占用强制继续？", false)
+	if err != nil {
+		return err
+	}
+	if !proceed {
+		g.print("已取消")
+		return errWizardCanceled
+	}
+	return nil
+}

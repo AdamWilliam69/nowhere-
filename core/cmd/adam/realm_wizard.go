@@ -207,7 +207,7 @@ func (r realmCLI) batchWizard(ctx context.Context) error {
 		fmt.Fprintln(r.output, r.loc.T("没有找到"), "(0)")
 		return nil
 	}
-	if _, err := realm.Mutate(ctx, r.control, changes); err != nil {
+	if _, err := realm.Mutate(ctx, r.control, changes, nil); err != nil {
 		return r.ruleChangeError(err, "新规则未能生效，已自动撤回（原有规则不受影响）")
 	}
 	fmt.Fprintf(r.output, "%s%d%s%d\n", r.loc.T("批量添加完成：成功 "), len(changes), r.loc.T("，跳过 "), skipped)
@@ -321,7 +321,10 @@ func (r realmCLI) editRuleWizard(ctx context.Context, id string) error {
 			delete(fields, key)
 		}
 	}
-	if _, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: "edit", ID: id, Fields: fields}}); err != nil {
+	if _, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: "edit", ID: id, Fields: fields}}, g.confirmOccupied); err != nil {
+		if err == errWizardCanceled {
+			return nil
+		}
 		return r.ruleChangeError(err, "规则更新失败，已自动恢复原配置")
 	}
 	fmt.Fprintln(r.output, r.loc.T("规则已更新并生效："),
@@ -422,7 +425,7 @@ func (r realmCLI) toggleOrDelete(ctx context.Context, action string, args []stri
 		return err
 	}
 	change := func() error {
-		_, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id}})
+		_, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id}}, nil)
 		return err
 	}
 	if !r.ui.IsTerminal() || r.opts.NonInteractive {
