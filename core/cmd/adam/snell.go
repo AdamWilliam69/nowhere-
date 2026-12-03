@@ -206,6 +206,10 @@ func (s snellCLI) readConfiguration(action string, cfg *snell.Config, state map[
 		if err != nil {
 			return err
 		}
+		if field.key == "SNELL_NODE_NAME" && !snell.ValidNodeName(value) {
+			fmt.Fprintln(s.control.Runner.Err, s.loc.T("名称只能包含字母、数字和 . _ -，已使用默认值"))
+			continue
+		}
 		if value != "" {
 			state[field.key] = value
 		}

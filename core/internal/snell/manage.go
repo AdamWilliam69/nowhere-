@@ -78,7 +78,7 @@ func validateSettings(values map[string]string) error {
 				return fmt.Errorf("invalid Snell public host")
 			}
 		case "SNELL_NODE_NAME":
-			if strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") != "" {
+			if !ValidNodeName(value) {
 				return fmt.Errorf("invalid Snell node name")
 			}
 		default:
@@ -86,6 +86,11 @@ func validateSettings(values map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// ValidNodeName reports whether a name can be used in Snell client config lines.
+func ValidNodeName(value string) bool {
+	return strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") == ""
 }
 
 func saveSettings(newValues map[string]string) error {
