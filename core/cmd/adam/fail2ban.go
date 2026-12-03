@@ -102,6 +102,9 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 		for _, summary := range summaries {
 			fmt.Fprint(stdout, summary)
 		}
+		if interactive && err == nil && len(summaries) == 0 {
+			g.print("（没有启用的 jail）")
+		}
 		if showLogs {
 			return nil
 		}
@@ -242,6 +245,19 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 		}
 	}
 	if err != nil {
+		if ui.IsTerminal() && !opts.NonInteractive {
+			hint := map[string]string{
+				"unban-all": "解封失败，请查看: fail2ban-client status",
+				"off":       "停用 Fail2ban 失败",
+				"disable":   "停用 Fail2ban 失败",
+			}[action]
+			if manager.Control.Init == "systemd" && (action == "on" || action == "enable") {
+				hint = "启动失败: journalctl -u fail2ban -n 30 --no-pager"
+			}
+			if hint != "" {
+				return fmt.Errorf("%s: %w", loc.T(hint), err)
+			}
+		}
 		return err
 	}
 	if action == "bantime" {
@@ -363,8 +379,10 @@ func fail2banMenu(stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) in
 			continue
 		}
 		action, value := actions[index-1].command, ""
-		if action == "ban" || action == "unban" {
-			value, err = ui.Line("IP: ")
+		if action == "ban" {
+			value, err = g.line("输入要封禁的 IP 地址:")
+		} else if action == "unban" {
+			value, err = g.line("输入要解封的 IP 地址:")
 		}
 		if err == nil {
 			err = runFail2ban(action, value, stdout, stderr, opts, loc)

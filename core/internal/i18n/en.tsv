@@ -2980,3 +2980,6 @@ Snell 恢复未完成，请根据日志排查	Snell recovery did not complete. C
 最近的证书维护事件：	Latest certificate maintenance event:
 未检测到服务管理器，已恢复配置与权限，请手动重启相关服务	Restored configuration and permissions. No service manager was detected, so restart the affected services manually.
 移除定时器后，Nowhere 和 Xray 的计划证书同步与续期将停止；请在到期前手动续期或重装定时器	Removing the timers stops scheduled certificate sync and renewal for Nowhere and Xray. Renew manually before expiry or reinstall the timers.
+请检查服务状态：	Check service status:
+将下载最新版	Downloading the latest release
+停用 Fail2ban 失败	Failed to stop Fail2ban
