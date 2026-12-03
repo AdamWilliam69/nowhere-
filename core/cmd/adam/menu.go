@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -15,10 +16,13 @@ import (
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/netdl"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
+	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/selfupdate"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
+	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
 func (o cliOpts) prompter(stderr io.Writer) *prompt.Prompter {
@@ -51,10 +55,26 @@ func topMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.W
 		printUsage(out, loc)
 		return 0
 	}
+	ui := opts.prompter(stderr)
+	if _, err := os.Stat(langFile); os.IsNotExist(err) && opts.Lang == "" && os.Getenv("ADAM_LANG") == "" && ui.IsTerminal() {
+		g := guide{out, ui, loc}
+		lang, err := g.choose("选择语言 (Language)", loc.Lang, choice{"zh", "中文 (zh)"}, choice{"en", "English (en)"})
+		if err == io.EOF {
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		loc.Lang = lang
+		if _, err := i18n.SetLang(langFile, lang); err != nil {
+			fmt.Fprintln(stderr, err)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	host := ""
-	if opts.prompter(stderr).IsTerminal() && os.Getenv("ADAM_ROOT_PREFIX") == "" {
+	if ui.IsTerminal() && os.Getenv("ADAM_ROOT_PREFIX") == "" {
 		host = netdl.PublicHost(ctx)
 	}
 	return selectMenu(opts, langFile, &loc, out, stderr, "请选择操作", func(g guide) {
@@ -79,14 +99,68 @@ func renderMainMenu(g guide, host string) {
 	g.banner(g.loc.T("Adam Nowhere Portal 一键管理脚本")+" · v"+CoreVersion,
 		fmt.Sprintf("Nowhere %s · Snell v6 · Xray · Realm · %s · %s", TargetNWVersion, g.loc.T("反代"), g.loc.T("调优")))
 	fmt.Fprintf(g.out, "  %s: %s  IP: %s\n", g.loc.T("时间"), time.Now().Format("2006-01-02 15:04:05"), firstValue(host, g.loc.T("未知")))
-	role := ""
-	if report.Services.Nowhere.Role != "none" {
-		role = " · " + report.Services.Nowhere.Role
+	status := func(installed bool, state, version string, detail ...string) string {
+		if !installed {
+			return menuState(g.loc, state)
+		}
+		parts := []string{firstValue(version, g.loc.T("版本未知"))}
+		for _, item := range detail {
+			if item != "" {
+				parts = append(parts, item)
+			}
+		}
+		parts = append(parts, menuState(g.loc, state))
+		return strings.Join(parts, " · ")
 	}
-	fmt.Fprintf(g.out, "  Nowhere : %s%s\n", menuState(g.loc, report.Services.Nowhere.State), role)
-	fmt.Fprintf(g.out, "  Snell   : %s\n", menuState(g.loc, report.Services.Snell.State))
-	fmt.Fprintf(g.out, "  Xray    : %s\n", menuState(g.loc, report.Services.Xray.State))
-	fmt.Fprintf(g.out, "  Realm   : %s\n", menuState(g.loc, report.Services.Realm.State))
+	path := func(name string) string { return filepath.Join(root, name) }
+	nw, sn, xr, rm := report.Services.Nowhere, report.Services.Snell, report.Services.Xray, report.Services.Realm
+	var nowDetail []string
+	if nw.Role == "portal" || nw.Role == "egress" {
+		nowDetail = []string{map[string]string{"portal": "Portal", "egress": "Egress"}[nw.Role]}
+	}
+	snellCount := 0
+	if sn.Installed {
+		main, extras := ports.SnellPorts(ports.Paths{SnellConf: path("/etc/snell/snell-server.conf"), SnellPortDir: path("/etc/snell/ports")})
+		snellCount = len(extras)
+		if main != 0 {
+			snellCount++
+		}
+	}
+	xrayVersion := ""
+	var xrayDetail []string
+	if xr.Installed {
+		if root == "" {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			xrayVersion, _ = xray.Version(ctx)
+			rules, _ := xray.ForwardRules()
+			forwards := 0
+			for _, rule := range rules {
+				if rule.Enabled {
+					forwards++
+				}
+			}
+			if forwards > 0 {
+				xrayDetail = append(xrayDetail, fmt.Sprintf("%d %s", forwards, g.loc.T("条转发规则")))
+			}
+		}
+		xrayDetail = append([]string{fmt.Sprintf("%d %s", xr.Nodes, g.loc.T("个节点"))}, xrayDetail...)
+	}
+	realmCount := ""
+	if rm.Installed && root == "" {
+		rules, _ := realm.Rules()
+		active := 0
+		for _, rule := range rules {
+			if rule.Values["RULE_ENABLED"] == "1" {
+				active++
+			}
+		}
+		realmCount = fmt.Sprintf("%d/%d %s", active, len(rules), g.loc.T("条规则"))
+	}
+	fmt.Fprintf(g.out, "  Nowhere : %s\n", status(nw.Installed, nw.State, menuVersion(path("/etc/nowhere/version.txt")), nowDetail...))
+	fmt.Fprintf(g.out, "  Snell   : %s\n", status(sn.Installed, sn.State, menuVersion(path("/etc/snell/version.txt")), fmt.Sprintf("%d %s", snellCount, g.loc.T("个端口"))))
+	fmt.Fprintf(g.out, "  Xray    : %s\n", status(xr.Installed, xr.State, xrayVersion, xrayDetail...))
+	fmt.Fprintf(g.out, "  Realm   : %s\n", status(rm.Installed, rm.State, menuVersion(path("/etc/adam-realm/version.txt")), realmCount))
 	fmt.Fprintf(g.out, "  %s : Caddy %s / Cloudflare Tunnel %s\n", g.loc.T("反代"),
 		menuState(g.loc, report.Services.Caddy.State), menuState(g.loc, report.Services.Cloudflared.State))
 	fail2ban := "not-installed"
@@ -104,6 +178,18 @@ func renderMainMenu(g guide, host string) {
 	fmt.Fprintf(g.out, "  %s : %s      Fail2ban : %s      %s : %s\n", g.loc.T("防火墙"), menuState(g.loc, report.Firewall),
 		menuState(g.loc, fail2ban), g.loc.T("保活巡检"), menuState(g.loc, report.Timers.Watchdog))
 	g.print(menuDivider)
+}
+
+func menuVersion(path string) string {
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() <= 128 {
+		if raw, err := os.ReadFile(path); err == nil {
+			version := strings.TrimSpace(string(raw))
+			if _, err := netdl.ParseVersion(version); err == nil {
+				return version
+			}
+		}
+	}
+	return ""
 }
 
 func menuState(loc i18n.Localizer, state string) string {
@@ -182,8 +268,15 @@ func selectMenu(opts cliOpts, langFile string, loc *i18n.Localizer, out, stderr 
 			}
 			opts.Args = append([]string{"lang"}, lang)
 		}
-		if dispatch(opts, langFile, *loc, out, stderr) == 0 && opts.Args[0] == "lang" {
+		code := dispatch(opts, langFile, *loc, out, stderr)
+		if opts.Args[0] == "lang" && code == 0 {
 			loc.Lang = i18n.ResolveLang("", "", langFile)
+		} else if mainMenu && opts.Lang == "" && os.Getenv("ADAM_LANG") == "" {
+			loc.Lang = i18n.ResolveLang("", "", langFile)
+		} else if !mainMenu && opts.Args[0] != "lang" && ui.IsTerminal() {
+			if _, err := ui.Line(loc.T("按回车返回菜单...") + " "); err != nil {
+				return 0
+			}
 		}
 	}
 }

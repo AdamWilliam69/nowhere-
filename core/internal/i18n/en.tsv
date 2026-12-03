@@ -1554,7 +1554,7 @@ v3.3.0）	v3.3.0)
 ，morph=	, morph=
 ？	?
 时间	Time
-大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关	Block mainland traffic (geoip:cn / geosite:cn) on / off
+大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关	Block mainland China IPs (geoip:cn / geosite:cn) on / off
 大陆流量拦截（geoip:cn / geosite:cn → 拦截）：	Mainland traffic block (geoip:cn / geosite:cn): 
 大陆拦截:	Mainland block:
 快捷命令已就绪：输入 adam 打开菜单	Shortcuts ready: type adam to open the menu
@@ -2671,7 +2671,7 @@ firewalld 未运行	firewalld stopped
 查看状态：adam nowhere status	Status: adam nowhere status
 查看日志：adam nowhere logs	Logs: adam nowhere logs
 安装 Nowhere Portal（向导）	Install Nowhere Portal (wizard)
-本机安装为 Egress 服务（出口机用，QUIC 或 TLS 载体）	Install this host as an Egress service (QUIC or TLS carrier)
+本机安装为 Egress 服务（出口机用，QUIC 或 TLS 载体）	Install Egress on this machine (QUIC or TLS carrier)
 重新配置（修改参数）	Reconfigure (change settings)
 生成 v3 共享密钥（32 位十六进制）	Generate a v3 shared key (32 hexadecimal characters)
 查看服务状态（含 nowhere status）	View service status (includes nowhere status)
@@ -2874,3 +2874,7 @@ REALITY 伪装站点（须支持 TLS 1.3 + HTTP/2，握手转发到站点的 443
 启动系统服务并检查监听端口	Start the service and check its listeners
 同步防火墙与保留端口	Sync firewall rules and reserved ports
 重新申请证书	Request the certificate again
+个端口	ports
+监听地址	Listen address
+载体	Carrier
+· 较新的 REALITY 服务端要求客户端握手支持 X25519MLKEM768。请更新 Xray 或 Mihomo 并重新导入链接，部分旧客户端（如旧版 sing-box）无法连接。	· Newer REALITY servers require X25519MLKEM768 in the handshake. Update Xray or Mihomo and reimport links. Some older clients, including older sing-box releases, cannot connect.

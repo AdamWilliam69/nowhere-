@@ -45,7 +45,9 @@ func (n nowhereCLI) guidedEgress(previous string) (uri, prelude, timeout string,
 	if uri != "" && parseErr != nil {
 		g.print("连接串格式不合法，请逐项填写")
 	}
-	if parseErr != nil {
+	if parseErr == nil {
+		fmt.Fprintf(n.out, "%s %s/%s%s:%d\n", n.loc.T("连接串解析通过："), parsed.Host, parsed.Carrier, parsed.Family, parsed.Port)
+	} else {
 		uri, err = egressFields(g)
 		if err != nil {
 			return "", "", "", err

@@ -51,6 +51,8 @@ func DefaultListen() string {
 
 func Settings() (map[string]string, error) { return state() }
 
+func Version(ctx context.Context) (string, error) { return versionTag(ctx, binary) }
+
 func SetHost(ctx context.Context, host string) error {
 	host = strings.ToLower(strings.TrimSpace(host))
 	if !config.IsSafeHost(host) {

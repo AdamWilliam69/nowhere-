@@ -123,7 +123,9 @@ func (n nowhereCLI) writePortalReport(out io.Writer, v map[string]string, server
 	} else {
 		line("TLS", t("自签证书(tls=1，靠 pin= 指纹锁定)"))
 	}
-	line("Portal 出口", v["OUT_TYPE_VALUE"])
+	line("监听地址", firstValue(v["LISTEN_HOST_VALUE"], "*"))
+	line("Portal 出口", firstValue(v["OUT_TYPE_VALUE"], "direct"))
+	line("上/下行限速", firstValue(v["RATE_VALUE"], "0")+" / "+firstValue(v["ETAR_VALUE"], "0")+" Mbps")
 	for _, link := range []struct{ title, url, deepLink string }{
 		{"【Anywhere 分享链接 —— QUIC/UDP（net=udp）】", links.UDP, links.ImportUDP},
 		{"【Anywhere 分享链接 —— TLS/TCP（net=tcp，默认）】", links.TCP, links.ImportTCP},
@@ -137,14 +139,27 @@ func (n nowhereCLI) writePortalReport(out io.Writer, v map[string]string, server
 		}
 	}
 
-	for _, client := range []struct{ title, link, command string }{
-		{"【本地 Vector 客户端 —— 在电脑/路由器上跑本地 SOCKS5 入口】", links.Vector, "启动命令："},
-		{"【远程 Egress 出口机 —— 在出口机上运行，主动回连本 Portal，无需出口机开放入站端口】", links.Egress, "出口机启动命令（也可在出口机上用 Nowhere 菜单 2 粘贴连接串）："},
+	for _, client := range []struct{ kind, title, link, command string }{
+		{"VECTOR", "【本地 Vector 客户端 —— 在电脑/路由器上跑本地 SOCKS5 入口】", links.Vector, "启动命令："},
+		{"EGRESS", "【远程 Egress 出口机 —— 在出口机上运行，主动回连本 Portal，无需出口机开放入站端口】", links.Egress, "出口机启动命令（也可在出口机上用 Nowhere 菜单 2 粘贴连接串）："},
 	} {
-		if client.link == "" {
+		if client.link == "" && v["GENERATE_"+client.kind+"_VALUE"] != "1" {
 			continue
 		}
 		section(client.title)
+		if client.link == "" {
+			note("生成失败：未能获取到有效的连接参数，可稍后用 pz 重试")
+			continue
+		}
+		if _, endpoint, found := strings.Cut(client.link, "@"); found {
+			if _, transport, found := strings.Cut(endpoint, "/"); found {
+				carrier, _, _ := strings.Cut(transport, ":")
+				line("载体", carrier)
+			}
+		}
+		if client.kind == "VECTOR" {
+			line("本地监听 in=", v["VECTOR_SOCKS_VALUE"])
+		}
 		fmt.Fprintln(out, t("连接串："))
 		fmt.Fprintln(out, client.link)
 		fmt.Fprintln(out, t(client.command))

@@ -22,7 +22,7 @@ func (x xrayCLI) guideInstall(ctx context.Context, options *xray.InstallOptions)
 	g.print("如果主机还运行 xray.service 或 3x-ui，Adam 的 Xray 实例独立管理，请为节点选择不同的端口。",
 		"跟随最新版本前请了解：",
 		"· 官方最新版本通常标记为预发布。",
-		"· 较新的 REALITY 服务端要求客户端握手支持 X25519MLKEM768。请更新 Xray 或 Mihomo 客户端内核并重新导入链接。",
+		"· 较新的 REALITY 服务端要求客户端握手支持 X25519MLKEM768。请更新 Xray 或 Mihomo 并重新导入链接，部分旧客户端（如旧版 sing-box）无法连接。",
 		"· 自动更新先校验现有配置，校验失败时保留当前内核，启动失败时回滚。",
 		"· 客户端暂无法升级时，可固定到兼容版本，例如 v26.3.27。")
 	var err error
@@ -176,8 +176,12 @@ func (x xrayCLI) nodeWizard(n *xray.NodeOptions) error {
 			choice{"2022-blake3-aes-256-gcm", "2022-blake3-aes-256-gcm"},
 			choice{"2022-blake3-chacha20-poly1305", "2022-blake3-chacha20-poly1305"})
 	default:
+		fingerprintDefault := "按主流占比随机（chrome 45% / safari 20% / firefox 15% / edge 10% / ios 10%，默认）"
+		if n.Type == "vision" || n.Type == "xhttp-reality" {
+			fingerprintDefault = "按主流占比随机（chrome 60% / firefox 25% / safari 15%，默认）"
+		}
 		n.Fingerprint, err = g.choose("客户端 uTLS 指纹（写入分享链接 fp=，模拟主流浏览器 ClientHello）：", "auto",
-			choice{"auto", "按主流浏览器占比随机（默认）"}, choice{"chrome", "chrome"}, choice{"firefox", "firefox"},
+			choice{"auto", fingerprintDefault}, choice{"chrome", "chrome"}, choice{"firefox", "firefox"},
 			choice{"safari", "safari"}, choice{"edge", "edge"}, choice{"ios", "ios"}, choice{"randomized", "randomized"})
 		if n.Fingerprint == "auto" {
 			n.Fingerprint = ""
