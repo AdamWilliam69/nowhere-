@@ -34,14 +34,15 @@ const (
 )
 
 type InstallOptions struct {
-	Adam, Tag, Role string
-	Values          map[string]string
-	Reconfigure     bool
-	PeersUpgraded   bool
-	RefreshBinary   bool
-	SyncPorts       bool
-	DNS             acme.DNSOptions
-	Progress        func(string)
+	Adam, Tag, Role     string
+	Values              map[string]string
+	Reconfigure         bool
+	PeersUpgraded       bool
+	RefreshBinary       bool
+	SyncPorts           bool
+	IgnoreOccupiedPorts bool
+	DNS                 acme.DNSOptions
+	Progress            func(string)
 }
 
 func Role() string {
@@ -123,8 +124,11 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		}
 		values[uriKey], expected = uri, listeners
 		progress("安装前端口占用检测")
-		if err := checkPortalPorts(ctx, expected); err != nil {
-			return "", &InstallFieldError{Step: "listeners", Err: err}
+		if !options.IgnoreOccupiedPorts {
+			if err := checkPortalPorts(ctx, expected); err != nil {
+				return "", &InstallFieldError{Step: "listeners", Err: err}
+			}
+			progress("目标端口空闲，可以使用")
 		}
 	} else {
 		file, uriKey = egressFile, "NOWHERE_EGRESS"

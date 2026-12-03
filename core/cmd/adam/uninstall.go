@@ -178,6 +178,8 @@ func (g guide) removeFirewall(ctx context.Context, ctl service.Controller, befor
 		if item.Service == owner {
 			if _, shared := remaining.CheckConflict(item.Port, item.Proto, owner); !shared {
 				ranges = append(ranges, ports.PortRange{First: item.Port, Last: item.Port, Protocol: item.Proto})
+			} else {
+				fmt.Fprintln(g.out, g.loc.T("端口"), item.Spec(), g.loc.T("仍被其他服务使用，保留防火墙规则"))
 			}
 		}
 	}

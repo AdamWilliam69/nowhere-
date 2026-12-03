@@ -89,6 +89,25 @@ func (r Registry) Reserve() error {
 	return reserveKernel(reservedPortsProc, csv)
 }
 
+// KernelReservations reports active reservations when the kernel allows managing them.
+func KernelReservations() (func(int) bool, error) {
+	data, err := os.ReadFile(reservedPortsProc)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Access(reservedPortsProc, 2); err != nil {
+		return nil, err
+	}
+	active, err := mergeRanges(strings.TrimSpace(string(data)), "")
+	if err != nil {
+		return nil, err
+	}
+	return func(port int) bool {
+		merged, err := mergeRanges(active, strconv.Itoa(port))
+		return err == nil && active == merged
+	}, nil
+}
+
 // WriteReservedPorts persists only the manager's non-SSH port reservations.
 func (r Registry) WriteReservedPorts(path string) (string, error) {
 	seen := make(map[int]bool)

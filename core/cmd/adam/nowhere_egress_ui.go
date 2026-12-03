@@ -14,7 +14,9 @@ import (
 func (n nowhereCLI) guidedEgress(previous string) (uri, prelude, timeout string, err error) {
 	g := guide{n.out, n.ui, n.loc}
 	g.heading("本机安装为 Egress 服务")
-	g.preflight("Nowhere Egress", "/usr/local/bin/nowhere", "/etc/nowhere")
+	if err := g.preflight("Nowhere Egress", "/usr/local/bin/nowhere", "/etc/nowhere", n.opts.AssumeYes); err != nil {
+		return "", "", "", err
+	}
 	g.print("本机将作为出口机（Egress），主动回连 Portal；这会覆盖本机现有的 nowhere.service",
 		"Portal 侧必须已设 out=egress，并放行所选载体的端口（QUIC = UDP 端口，TLS = TCP 端口）")
 	if nowhere.Role() == "portal" {
@@ -102,8 +104,14 @@ func egressFields(g guide) (string, error) {
 		choice{"ca", "tls=2 真实证书：走系统 CA + 主机名校验（默认）"},
 		choice{"pin", "tls=1 自签证书：必须用 pin= 锁定 Portal 证书指纹（指纹随 Portal 重启变化）"})
 	if w.v["trust"] == "pin" {
-		w.secret("pin", "Portal 自签证书指纹 pin（64 位十六进制，可从 Portal 机 Nowhere 菜单 10 查看，输入不回显）:",
-			func(s string) bool { return len(s) == 64 && strings.Trim(s, "0123456789abcdefABCDEF") == "" }, "pin 必须是 64 位十六进制字符")
+		w.secret("pin", "Portal 自签证书指纹 pin（64 位 hex，可从 Portal 机 Nowhere 菜单 10 查看，输入不回显，回车=暂不填）:",
+			func(s string) bool { return s == "" || len(s) == 64 && strings.Trim(s, "0123456789abcdefABCDEF") == "" }, "pin 必须是 64 位十六进制字符")
+		if w.err == nil && w.v["pin"] == "" {
+			w.print("未填 pin：自签证书走系统 CA 校验必然失败，服务会反复重连")
+			if !w.confirm("仍要继续（稍后需手动改 egress.env 补 pin）？", false) && w.err == nil {
+				return "", errWizardCanceled
+			}
+		}
 	} else {
 		w.field("sni", "SNI（证书域名与回连地址不一致时填，回车=用回连地址）", "",
 			func(s string) bool { return s == "" || config.IsSafeHost(s) }, "地址格式不合法，请输入有效的域名或 IP")

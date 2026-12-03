@@ -84,6 +84,18 @@ func (f Firewall) Active(ctx context.Context) (bool, error) {
 	return false, fmt.Errorf("unable to determine UFW status")
 }
 
+// Allowed reports the active public allow rules as a reusable predicate.
+func (f Firewall) Allowed(ctx context.Context) (func(int, string) bool, error) {
+	output, err := f.Runner.Output(ctx, "ufw", "show", "added")
+	if err != nil {
+		return nil, err
+	}
+	rules := parseUFWAdded(string(output))
+	return func(port int, proto string) bool {
+		return slices.ContainsFunc(rules, func(rule ufwRule) bool { return rule.allows(port, proto) })
+	}, nil
+}
+
 func (f Firewall) Show(ctx context.Context, rules bool) error {
 	if !rules && service.DetectFirewall() == "firewalld" {
 		return f.Runner.Run(ctx, "firewall-cmd", "--list-all")

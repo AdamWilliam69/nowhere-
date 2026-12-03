@@ -19,6 +19,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
 	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
@@ -396,6 +397,11 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 			options.RefreshBinary = !keep
 		}
 	}
+	wasPortal := nowhere.Role() == "portal"
+	var portalPorts ports.Registry
+	if wasPortal && interactive {
+		portalPorts = ports.Collect(ports.Discover(ctx, ""))
+	}
 	install := func() (string, error) { return nowhere.Install(ctx, n.control, options) }
 	var version string
 	if interactive {
@@ -404,6 +410,11 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 		version, err = install()
 	}
 	if err == nil {
+		if wasPortal && interactive {
+			if err := g.removeFirewall(ctx, n.control, portalPorts, "nowhere", "本机不再是 Portal：删除防火墙里原 Portal 端口的放行规则（"); err != nil {
+				return err
+			}
+		}
 		ensureMaintenanceSchedule(adam, n.control)
 		fmt.Fprintf(n.out, "Nowhere %s (egress)\n", version)
 		if interactive {

@@ -23,6 +23,7 @@ type InstallUI struct {
 	ConfirmPreview func(string) (bool, error)
 	ManualTag      func() (string, error)
 	Resolved       func(string)
+	NewMajor       func(string)
 }
 
 func Install(ctx context.Context, control service.Controller, tag string, next Config, state map[string]string, ui InstallUI) (string, error) {
@@ -78,6 +79,9 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 		options, err := discover(ctx, client, arch, priorTag)
 		if err != nil && ui.ManualTag == nil {
 			return "", err
+		}
+		if major := newerMajor(options); major != "" && ui.NewMajor != nil {
+			ui.NewMajor(major)
 		}
 		tag = latest(options, supportedMajor, channel == "stable")
 		if tag == "" && channel == "stable" && ui.ConfirmPreview != nil {
@@ -195,7 +199,12 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 	return tag, syncPorts(ctx)
 }
 
-func Update(ctx context.Context, control service.Controller) (string, error) {
+type UpdateUI struct {
+	Current func(tag, channel string)
+	Review  func(latest, preview, newerMajor string, newer bool) (bool, error)
+}
+
+func Update(ctx context.Context, control service.Controller, ui UpdateUI) (string, error) {
 	lease, err := acquireLock(ctx)
 	if err != nil {
 		return "", err
@@ -205,10 +214,10 @@ func Update(ctx context.Context, control service.Controller) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return updateLocked(ctx, control, state["SNELL_CHANNEL"], false)
+	return updateLocked(ctx, control, state["SNELL_CHANNEL"], false, ui)
 }
 
-func updateLocked(ctx context.Context, control service.Controller, channel string, automatic bool) (string, error) {
+func updateLocked(ctx context.Context, control service.Controller, channel string, automatic bool, ui UpdateUI) (string, error) {
 	tag, err := installedTag(ctx)
 	if err != nil {
 		return "", err
@@ -226,17 +235,24 @@ func updateLocked(ctx context.Context, control service.Controller, channel strin
 	}
 
 	client := netdl.New().SameOrigin()
+	if ui.Current != nil {
+		ui.Current(tag, defaultValue(channel, "beta"))
+	}
 	options, err := discover(ctx, client, arch, tag)
 	if err != nil {
 		return "", err
 	}
 	newTag := latest(options, supportedMajor, channel == "stable")
-	if newTag == "" {
-		return "", nil
+	newVersion, err := netdl.ParseVersion(newTag)
+	newer := err == nil && newVersion.Compare(version) > 0
+	if ui.Review != nil {
+		ok, err := ui.Review(newTag, latest(options, supportedMajor, false), newerMajor(options), newer)
+		if err != nil || !ok {
+			return "", err
+		}
 	}
-	newVersion, err := supportedTag(newTag)
-	if err != nil || newVersion.Compare(version) <= 0 {
-		return "", err
+	if !newer {
+		return "", nil
 	}
 	dir, err := os.MkdirTemp("", "adam-snell-update-")
 	if err != nil {

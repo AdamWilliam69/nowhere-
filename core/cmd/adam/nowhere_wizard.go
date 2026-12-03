@@ -363,7 +363,9 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 		}
 	}
 	w := portalWizard{guide: guide{n.out, n.ui, n.loc}, ctx: ctx, v: values, dns: dns}
-	w.preflight("Nowhere Portal", "/usr/local/bin/nowhere", "/etc/nowhere")
+	if err := w.preflight("Nowhere Portal", "/usr/local/bin/nowhere", "/etc/nowhere", n.opts.AssumeYes); err != nil {
+		return err
+	}
 	certificate := func() { w.certificate(action == "migrate-tls2") }
 	if !resumed || action != "install" {
 		certificate()
@@ -460,8 +462,13 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, options *nowhere.In
 			next, promptErr = g.choose("目标端口被占用，请选择处理方式（无需从头填写）：", "edit",
 				choice{"edit", "立即更换监听端口并重新检测（推荐）"},
 				choice{"retry", "重新检测当前端口（如果你已停掉占用进程）"},
+				choice{"force", "忽略占用强制继续"},
 				choice{"0", "暂停并保留安装草稿"})
+			if next == "force" {
+				options.IgnoreOccupiedPorts = true
+			}
 			if next == "edit" {
+				options.IgnoreOccupiedPorts = false
 				w.listeners()
 			}
 		} else {

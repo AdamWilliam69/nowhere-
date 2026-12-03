@@ -91,6 +91,23 @@ func (p proxyCLI) run(action string, args []string) error {
 		if flags.NArg() != 0 {
 			return fmt.Errorf("unexpected proxy install arguments")
 		}
+		if action == "install" && len(args) == 0 && p.interactive() {
+			g := guide{p.output, p.ui, p.loc}
+			title, name, binary, dir, progress := "安装 / 更新 Caddy（官方仓库）", "Caddy",
+				"/usr/local/bin/caddy", "/etc/adam-caddy", "正在查询 Caddy 官方最新版本..."
+			if p.tunnel {
+				title, name, binary, dir, progress = "安装 / 更新 cloudflared（官方仓库）", "Cloudflare Tunnel (cloudflared)",
+					"/usr/local/bin/cloudflared", "/etc/adam-cloudflared", "正在查询 cloudflared 官方最新版本..."
+			}
+			g.heading(title)
+			if err := g.preflight(name, binary, dir, p.opts.AssumeYes); err != nil {
+				if err == errWizardCanceled {
+					return nil
+				}
+				return err
+			}
+			g.print(progress)
+		}
 		version, err := proxy.Install(ctx, p.control, p.tunnel, *tag, *email, p.adam)
 		if err == nil && version != "" {
 			fmt.Fprintln(p.output, version)

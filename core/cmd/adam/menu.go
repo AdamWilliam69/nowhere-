@@ -18,6 +18,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
+	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/selfupdate"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -162,7 +163,7 @@ func renderMainMenu(g guide, host string) {
 	fmt.Fprintf(g.out, "  Xray    : %s\n", status(xr.Installed, xr.State, xrayVersion, xrayDetail...))
 	fmt.Fprintf(g.out, "  Realm   : %s\n", status(rm.Installed, rm.State, menuVersion(path("/etc/adam-realm/version.txt")), realmCount))
 	fmt.Fprintf(g.out, "  %s : Caddy %s / Cloudflare Tunnel %s\n", g.loc.T("反代"),
-		menuState(g.loc, report.Services.Caddy.State), menuState(g.loc, report.Services.Cloudflared.State))
+		caddyState(g.loc, root, report.Services.Caddy), menuState(g.loc, report.Services.Cloudflared.State))
 	fail2ban := "not-installed"
 	if root == "" {
 		if _, err := exec.LookPath("fail2ban-client"); err == nil {
@@ -178,6 +179,15 @@ func renderMainMenu(g guide, host string) {
 	fmt.Fprintf(g.out, "  %s : %s      Fail2ban : %s      %s : %s\n", g.loc.T("防火墙"), menuState(g.loc, report.Firewall),
 		menuState(g.loc, fail2ban), g.loc.T("保活巡检"), menuState(g.loc, report.Timers.Watchdog))
 	g.print(menuDivider)
+}
+
+func caddyState(loc i18n.Localizer, root string, state doctor.BasicServiceReport) string {
+	if state.Installed {
+		if enabled, total, err := proxy.SiteCounts(root); err == nil {
+			return fmt.Sprintf("%d/%d %s · %s", enabled, total, loc.T("个站点"), menuState(loc, state.State))
+		}
+	}
+	return menuState(loc, state.State)
 }
 
 func menuVersion(path string) string {
@@ -334,7 +344,7 @@ func handleSnellAutoUpdate(out, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	version, err := snell.Update(ctx, service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: out, Err: stderr}})
+	version, err := snell.Update(ctx, service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: out, Err: stderr}}, snell.UpdateUI{})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

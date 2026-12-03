@@ -90,6 +90,10 @@ func ChinaBlock(ctx context.Context, ctl service.Controller, on bool) error {
 	})
 }
 
+func Validate(ctx context.Context, ctl service.Controller) error {
+	return validateConfig(ctx, ctl, binary, binaryDir)
+}
+
 func Health(ctx context.Context, ctl service.Controller) error {
 	if !installed() {
 		return fmt.Errorf("Xray is not installed")

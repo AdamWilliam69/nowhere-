@@ -93,7 +93,12 @@ func (r realmCLI) run(action string, args []string) error {
 		var confirm func(string, string, bool) (bool, error)
 		if action == "install" && len(args) == 0 && !r.opts.NonInteractive && r.ui.IsTerminal() {
 			g.heading("安装 / 更新 Realm")
-			g.preflight("Realm", "/usr/local/bin/realm", "/etc/adam-realm")
+			if err := g.preflight("Realm", "/usr/local/bin/realm", "/etc/adam-realm", r.opts.AssumeYes); err != nil {
+				if err == errWizardCanceled {
+					return nil
+				}
+				return err
+			}
 			g.print("正在查询 Realm 官方最新版本...")
 			confirm = func(current, latest string, same bool) (bool, error) {
 				fmt.Fprintf(r.output, "%s %s\n", r.loc.T("最新版本:"), latest)

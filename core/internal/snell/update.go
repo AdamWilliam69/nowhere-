@@ -39,7 +39,7 @@ func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
 	if err != nil || state["SNELL_AUTO_UPDATE"] != "1" {
 		return "", err
 	}
-	return updateLocked(ctx, ctl, state["SNELL_CHANNEL"], true)
+	return updateLocked(ctx, ctl, state["SNELL_CHANNEL"], true, UpdateUI{})
 }
 
 func upgrade(ctx context.Context, ctl service.Controller, candidate, tag string) error {

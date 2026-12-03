@@ -33,6 +33,12 @@ type InstallOptions struct {
 	Resolved           func(tag string)
 }
 
+// LatestVersion reports the newest release in the requested update channel.
+func LatestVersion(ctx context.Context, channel string) (string, error) {
+	release, err := newestRelease(ctx, netdl.New(), channel != "prerelease")
+	return release.Tag, err
+}
+
 func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
 	return install(ctx, ctl, InstallOptions{}, true)
 }

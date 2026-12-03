@@ -90,6 +90,9 @@ func (x xrayCLI) run(action string, args []string) error {
 	case "status":
 		return xray.Status(ctx, x.control)
 	case "health":
+		if !x.opts.NonInteractive && x.ui.IsTerminal() {
+			return x.health(ctx)
+		}
 		return xray.Health(ctx, x.control)
 	case "help", "--help", "-h":
 		fmt.Fprintln(x.out, "adam xray install|update|add|edit|list|links|delete|health|repair|restart|status|logs|cnblock|fwd|uninstall")

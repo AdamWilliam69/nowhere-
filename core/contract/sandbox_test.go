@@ -37,6 +37,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.setenv("SVC_INIT_OVERRIDE", "systemd")
 	f.setenv("TEST_CALLS", filepath.Join(tmp, "calls"))
 	f.setenv("TEST_STATUS", tmp)
+	f.stub(filepath.Join(tmp, "bin", "ufw"), "apply-live-ufw")
 	f.setenv("ADAM_BACKUP_DIR", filepath.Join(tmp, "backups"))
 	stage := "/fixtures/transition"
 	f.setenv("TEST_ADAM_CANDIDATE", filepath.Join(stage, "adam-core-linux-"+runtime.GOARCH))
@@ -73,9 +74,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	run := func(args ...string) result {
 		return f.command(append([]string{adam, "--yes", "--non-interactive"}, args...)...)
 	}
+	f.touch(filepath.Join(tmp, "occupied"))
 	nowhere := f.terminal(strings.Join([]string{
 		"1", "public.example.test", "2", "19666", "19667", "", "", "", "", "", "", "", "",
-		"3", "", "", "", "", "", "", "", "", "", "y", "",
+		"3", "", "", "", "", "", "", "", "", "", "y", "3", "",
 	}, "\n"), adam, "nowhere", "install")
 	for _, prompt := range [][2]string{
 		{"Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式"},
@@ -86,6 +88,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		{"gradually shifts", "全 8 位渐变"}, {"Handshake timeout", "握手超时"},
 		{"Remote Egress", "远程 Egress"}, {"Upload Mbps", "上行限速 Mbps"}, {"Vector carrier", "Vector 载体"},
 		{"Config summary", "配置确认"}, {"Confirm and start installation", "确认并开始安装"},
+		{"Ignore conflict and force continue", "忽略占用强制继续"},
 		{"Operation complete!", "操作完成！"}, {"Fastest import method (QUIC/UDP)", "最快导入方式（QUIC/UDP）"},
 		{"Common commands", "常用命令"}, {"cat /etc/nowhere/config.txt", "cat /etc/nowhere/config.txt"},
 	} {
@@ -164,8 +167,19 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		f.success(f.grep(diagnostics.stdout, "-Fq", "\""+name+"\""))
 	}
 	t.Log("installed Xray, Snell and Realm and ran doctor")
+	health := f.terminal("", adam, "xray", "health")
+	for _, expected := range []string{"19668", "TCP", "UDP"} {
+		f.require(strings.Contains(health.stdout, expected), "Xray health output missing "+expected)
+	}
+	f.require(strings.Contains(health.stdout, "Xray health") || strings.Contains(health.stdout, "Xray 健康检查"), "missing Xray health heading")
+	snellUpdate := f.terminal("n\n", adam, "snell", "update")
+	expect(snellUpdate, "A newer major version has been released", "官方已发布更高大版本")
+	f.require(strings.Contains(snellUpdate.stdout, "v7.0.0"), "missing unsupported major version")
+	f.success(run("maintain"))
+	f.success(run("maintain-log"))
+	t.Log("ran daily maintenance and opened its activity log")
 
-	f.success(run("backup"))
+	expect(f.terminal("n\n", adam, "backup"), "Backup complete", "备份完成")
 	archives := glob(filepath.Join(tmp, "backups", "*.tgz"))
 	equal(f, len(archives), 1)
 	f.success(run("restore", archives[0], "--validate-only"))
@@ -188,19 +202,31 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.success(f.grep(f.terminal("0\n", adam, "menu").stdout, "-Fq", "Adam Nowhere"))
 	t.Log("updated Adam to the sandbox release and opened the menu again")
 
+	withoutPIN := f.terminal(strings.Join([]string{
+		"y", "", "portal.example.test", "", "", "", "1234567890abcdef1234567890abcdef", "n",
+		"2", "", "y", "", "", "", "", "", "n", "",
+	}, "\n"), adam, "nowhere", "install-egress")
+	expect(withoutPIN, "add the pin to egress.env later", "稍后需手动改 egress.env 补 pin")
+	expect(withoutPIN, "Cancelled", "已取消")
 	egressLink := findLink(report, "egress://")
-	egress := f.terminal("y\n"+egressLink+"\n\n\ny\n\n", adam, "nowhere", "install-egress")
+	egress := f.terminal("y\n"+egressLink+"\n\n\ny\n\n\n", adam, "nowhere", "install-egress")
 	expect(egress, "Operation complete!", "操作完成！")
 	expect(egress, "Paste the egress://", "粘贴 egress://")
 	expect(egress, "Handshake timeout", "握手超时")
 	expect(egress, "Morph Prelude", "Morph Prelude")
 	expect(egress, "ACCEPTED", "ACCEPTED")
+	expect(egress, "This machine is no longer a Portal", "本机不再是 Portal")
+	for _, spec := range []string{"19666/tcp", "19667/udp"} {
+		f.success(f.grep("", "-Fxq", "ufw delete allow "+spec, os.Getenv("TEST_CALLS")))
+	}
 	expect(egress, "Egress URL, for systemd ExecStart", "出口机启动参数")
 	f.require(strings.Contains(egress.stdout, f.read("/etc/nowhere/egress-config.txt")), "install should print egress-config.txt")
 	f.success(f.grep("", "-Fq", "NOWHERE_EGRESS=", "/etc/nowhere/.service.env"))
 	t.Logf("%s: installed Nowhere Egress using the Portal's printed connection string", lang)
 
 	f.success(run("proxy", "install", "--email", "admin@example.test"))
+	f.success(run("proxy", "add", "--domain", "caddy.example.test", "--mode", "http", "--port", "19671", "--upstream", "127.0.0.1:8080"))
+	expect(f.terminal("0\n", adam, "menu"), "1/1 sites", "1/1 个站点")
 	f.success(run("proxy", "tunnel", "install"))
 	f.write(filepath.Join(tmp, "tunnel-token"), "Fixture_token_value\n")
 	f.success(run("tunnel", "token", "--file", filepath.Join(tmp, "tunnel-token")))
@@ -213,7 +239,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(cancelled, "16) Uninstall Nowhere", "16) 卸载 Nowhere")
 	expect(cancelled, "Cancelled", "已取消")
 	f.checkFile("/usr/local/bin/nowhere", "-x", true)
-	removed := f.terminal("y\ny\ny\ny\ny\ny\ny\n", adam, "nowhere", "uninstall", "--purge")
+	removed := f.terminal(strings.Repeat("y\n", 9), adam, "nowhere", "uninstall", "--purge")
 	expect(removed, "Confirm uninstall", "确认卸载")
 	expect(removed, "Also uninstall Realm port forwarding?", "是否同时卸载 Realm 端口转发？")
 	expect(removed, "Also uninstall reverse proxy", "是否同时卸载域名反代")
@@ -264,11 +290,16 @@ func init() {
 		if !strings.Contains(flags, "-tln") {
 			return 0
 		}
+		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "occupied"), "-f") &&
+			!fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "nowhere.active"), "-f") {
+			fmt.Println("LISTEN 0 50 0.0.0.0:19666 0.0.0.0:* users:((\"other\",pid=555,fd=4))")
+		}
 		for _, item := range []struct{ unit, bin, port string }{
 			{"nowhere", "nowhere", "19666"},
 			{"adam-xray", "xray", "19668"},
 			{"snell", "snell-server", "19669"},
 			{"adam-realm", "realm", "19670"},
+			{"adam-caddy", "caddy", "19671"},
 		} {
 			if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), item.unit+".active"), "-f") {
 				fmt.Printf("LISTEN 0 50 0.0.0.0:%s 0.0.0.0:* users:((%q,pid=421,fd=4))\n", item.port, item.bin)

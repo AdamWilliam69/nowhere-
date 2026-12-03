@@ -2881,3 +2881,6 @@ REALITY 伪装站点（须支持 TLS 1.3 + HTTP/2，握手转发到站点的 443
 如果现有二进制兼容，是否跳过下载直接使用？	Reuse the installed binary if it supports the selected options?
 Nowhere Egress 连接信息	Nowhere Egress connection information
 Portal 地址	Portal address
+正式版通道暂无 v6，测试版最新为	There is no stable v6 release. The latest preview is
+Xray 未安装	Xray is not installed
+服务未运行	Service is stopped

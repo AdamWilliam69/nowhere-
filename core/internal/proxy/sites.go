@@ -23,7 +23,11 @@ type Site struct {
 }
 
 func Sites() ([]Site, error) {
-	entries, err := os.ReadDir(caddySites)
+	return sitesIn(caddySites)
+}
+
+func sitesIn(dir string) ([]Site, error) {
+	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -36,13 +40,24 @@ func Sites() ([]Site, error) {
 		if !ok || !siteName.MatchString(id) || !entry.Type().IsRegular() {
 			continue
 		}
-		values, err := config.ParseSafeEnvFile(filepath.Join(caddySites, entry.Name()), nil)
+		values, err := config.ParseSafeEnvFile(filepath.Join(dir, entry.Name()), nil)
 		if err != nil {
 			return nil, err
 		}
 		sites = append(sites, Site{id, values})
 	}
 	return sites, nil
+}
+
+// SiteCounts counts the configured and enabled Caddy sites under root.
+func SiteCounts(root string) (enabled, total int, err error) {
+	sites, err := sitesIn(filepath.Join(root, caddySites))
+	for _, site := range sites {
+		if site.Values["SITE_ENABLED"] == "1" {
+			enabled++
+		}
+	}
+	return enabled, len(sites), err
 }
 
 func ChangeSite(ctx context.Context, control service.Controller, action, id string, changes map[string]string) (string, error) {

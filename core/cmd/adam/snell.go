@@ -70,7 +70,7 @@ func (s snellCLI) run(action string, args []string) error {
 	case "install", "reconfig", "add-port":
 		return s.configure(ctx, action, args)
 	case "update", "check":
-		version, err := snell.Update(ctx, s.control)
+		version, err := snell.Update(ctx, s.control, s.updateUI())
 		if err == nil && version != "" {
 			fmt.Fprintln(s.out, "Snell "+version)
 		}
@@ -90,6 +90,49 @@ func (s snellCLI) run(action string, args []string) error {
 		return s.uninstall(ctx)
 	default:
 		return fmt.Errorf("unknown Snell command %q", action)
+	}
+}
+
+func (s snellCLI) newMajor(tag string) {
+	fmt.Fprintf(s.out, "%s %s%s\n", s.loc.T("官方已发布更高大版本"), tag,
+		s.loc.T("：跨大版本需要客户端同步升级、配置格式也可能变化，本脚本不自动处理"))
+}
+
+func (s snellCLI) updateUI() snell.UpdateUI {
+	if !s.interactive() {
+		return snell.UpdateUI{}
+	}
+	g := guide{s.out, s.ui, s.loc}
+	return snell.UpdateUI{
+		Current: func(tag, channel string) {
+			g.heading("检查 Snell 更新")
+			fmt.Fprintln(s.out, s.loc.T("当前版本:"), tag, "("+channel+")")
+			g.print("正在查询 Surge 官方发布页 ...")
+		},
+		Review: func(tag, preview, major string, newer bool) (bool, error) {
+			if major != "" {
+				s.newMajor(major)
+			}
+			if tag == "" {
+				if preview != "" {
+					fmt.Fprintf(s.out, "%s %s%s\n", s.loc.T("正式版通道暂无 v6，测试版最新为"), preview, s.loc.T("（可在「自动更新」里切到 beta 通道）"))
+				}
+				return false, nil
+			}
+			fmt.Fprintln(s.out, s.loc.T("官方最新:"), tag)
+			if !newer {
+				g.print("已经是最新版本")
+				return false, nil
+			}
+			if s.opts.AssumeYes {
+				return true, nil
+			}
+			ok, err := g.confirm(s.loc.T("升级到")+" "+tag+s.loc.T("？（服务会重启，约 2 秒中断；启动失败自动回滚）"), true)
+			if err == nil && !ok {
+				g.print("已取消")
+			}
+			return ok, err
+		},
 	}
 }
 
@@ -129,6 +172,9 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 	guided := action == "install" && len(args) == 0 && s.interactive()
 	if guided {
 		if err := s.guidedSnell(ctx, &changes, values); err != nil {
+			if err == errWizardCanceled {
+				return nil
+			}
 			return err
 		}
 	} else if len(args) == 0 && s.interactive() {
@@ -161,6 +207,7 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 					return err == nil && v.Major() == 6
 				}, "版本号格式不合法")
 			}
+			installUI.NewMajor = s.newMajor
 			installUI.Resolved = func(tag string) {
 				fmt.Fprintf(s.out, "%s %s\n", s.loc.T("将安装:"), tag)
 			}

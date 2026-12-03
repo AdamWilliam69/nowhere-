@@ -388,7 +388,7 @@ func ensureGeo(ctx context.Context) {
 	}
 }
 
-func fixClock(ctx context.Context, ctl service.Controller) {
+func ClockSync(ctx context.Context, ctl service.Controller) string {
 	check, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	output, _ := ctl.Runner.Output(check, "timedatectl", "show", "-p", "NTPSynchronized", "--value")
@@ -411,12 +411,18 @@ func fixClock(ctx context.Context, ctl service.Controller) {
 	}
 	if status != "yes" && status != "no" {
 		if _, err := exec.LookPath("ntpstat"); err == nil {
-			if ctl.Runner.Run(check, "ntpstat") != nil {
+			if ctl.Runner.Run(check, "ntpstat") == nil {
+				status = "yes"
+			} else {
 				status = "no"
 			}
 		}
 	}
-	if status != "no" {
+	return status
+}
+
+func fixClock(ctx context.Context, ctl service.Controller) {
+	if ClockSync(ctx, ctl) != "no" {
 		return
 	}
 	fix, cancel := context.WithTimeout(ctx, 15*time.Second)

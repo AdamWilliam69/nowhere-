@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 
 	"github.com/siyep/nowhere-/core/internal/i18n"
@@ -40,9 +42,45 @@ func (g guide) heading(message string) {
 	g.print(menuDivider)
 }
 
-func (g guide) preflight(component, binary, dir string) {
+func (g guide) preflight(component, binary, dir string, assumeYes bool) error {
 	fmt.Fprintf(g.out, "%s %s | %s %s | %s %s | %s %s\n", g.loc.T("安装预检："), component,
 		g.loc.T("架构:"), runtime.GOARCH, g.loc.T("二进制:"), binary, g.loc.T("配置目录:"), dir)
+	free := min(freeDiskMiB(filepath.Dir(binary)), freeDiskMiB(dir))
+	switch {
+	case free < 30:
+		return fmt.Errorf("%s %dMB%s", g.loc.T("磁盘剩余空间严重不足（仅"), free, g.loc.T(" < 30MB），已中止安装以避免损坏配置"))
+	case free < 200:
+		fmt.Fprintf(g.out, "%s%dMB%s\n", g.loc.T("目标分区剩余空间偏低（"), free, g.loc.T(" < 200MB），建议先清理日志或磁盘后再安装"))
+		if g.ui.IsTerminal() && !assumeYes {
+			ok, err := g.confirm("仍要继续安装？", false)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				g.print("已取消")
+				return errWizardCanceled
+			}
+		}
+	}
+	return nil
+}
+
+func freeDiskMiB(path string) uint64 {
+	for {
+		if info, err := os.Stat(path); err == nil && info.IsDir() {
+			var stats syscall.Statfs_t
+			if syscall.Statfs(path, &stats) == nil && stats.Bsize > 0 {
+				return uint64(stats.Bavail) * uint64(stats.Bsize) / (1024 * 1024)
+			}
+			break
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			break
+		}
+		path = parent
+	}
+	return ^uint64(0)
 }
 
 func (g guide) line(label string) (string, error) {
