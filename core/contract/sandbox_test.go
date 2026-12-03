@@ -173,6 +173,26 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(realmRule, "Configure a WS / TLS / WSS two-ended", "配置 WS / TLS / WSS 双端加密隧道")
 	expect(realmRule, "Configure advanced options", "配置高级选项")
 	f.success(f.grep("", "-Fq", "19670", "/etc/adam-realm/config.toml"))
+	batch := f.terminal("Bulk\n2\n0.0.0.0\n19670,19720-19721\ntarget.example.test\n2\n8443\n", adam, "realm", "batch")
+	expect(batch, "Destination port mode", "目标端口模式")
+	expect(batch, "Batch add complete: succeeded 2", "批量添加完成：成功 2")
+	expect(batch, "skipped 1", "跳过 1")
+	edit := "2\n\n\n\n\nedited.example.test\n\ny\n-\nn\ny\n-\n-\n-\nn\nn\nn\nn\n"
+	edited := f.terminal(edit, adam, "realm", "edit")
+	expect(edited, "Edit an existing forwarding rule [r02]", "编辑已有转发规则 [r02]")
+	expect(edited, "Rule updated and active:", "规则已更新并生效：")
+	realmConfig := "/etc/adam-realm/config.toml"
+	f.success(f.grep("", "-Fq", "edited.example.test:8443", realmConfig))
+	beforeEdit := f.read(realmConfig)
+	rejected := f.terminal(strings.Replace(edit, "edited.example.test", "reject.example.test", 1), adam, "realm", "edit")
+	f.require(!rejected.ok(), "an invalid Realm update must fail")
+	recovery := "Rule update failed"
+	if lang == "zh" {
+		recovery = "规则更新失败，已自动恢复原配置"
+	}
+	f.require(strings.Contains(rejected.stdout+rejected.stderr, recovery), rejected.stdout+rejected.stderr)
+	equal(f, f.read(realmConfig), beforeEdit)
+	t.Log("tested Realm batch conflicts, rule editing and automatic recovery")
 
 	for _, unit := range []string{"nowhere", "adam-xray", "snell", "adam-realm"} {
 		f.require(fileIs(filepath.Join(tmp, unit+".active"), "-f"), unit+" did not activate")
@@ -322,6 +342,10 @@ func init() {
 		return 1
 	}
 	stubHandlers["sandbox-systemctl"] = func(f *fixture, _ string, args []string) int {
+		if len(args) != 0 && args[0] == "restart" && args[len(args)-1] == "adam-realm" &&
+			strings.Contains(f.read("/etc/adam-realm/config.toml"), "reject.example.test") {
+			return 1
+		}
 		return stubApplyLiveSystemctl(f, "systemctl", args)
 	}
 	stubHandlers["sandbox-ss"] = func(f *fixture, _ string, args []string) int {
@@ -346,11 +370,18 @@ func init() {
 			{"nowhere", "nowhere", "19666"},
 			{"adam-xray", "xray", "19668"},
 			{"snell", "snell-server", "19669"},
-			{"adam-realm", "realm", "19670"},
 			{"adam-caddy", "caddy", "19671"},
 		} {
 			if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), item.unit+".active"), "-f") {
 				fmt.Printf("LISTEN 0 50 0.0.0.0:%s 0.0.0.0:* users:((%q,pid=421,fd=4))\n", item.port, item.bin)
+			}
+		}
+		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "adam-realm.active"), "-f") {
+			cfg := f.read("/etc/adam-realm/config.toml")
+			for _, port := range []string{"19670", "19720", "19721"} {
+				if strings.Contains(cfg, "listen = \"0.0.0.0:"+port+"\"") {
+					fmt.Printf("LISTEN 0 50 0.0.0.0:%s 0.0.0.0:* users:((\"realm\",pid=421,fd=4))\n", port)
+				}
 			}
 		}
 		return 0
