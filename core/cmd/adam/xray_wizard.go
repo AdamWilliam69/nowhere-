@@ -171,11 +171,11 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 		n.Fingerprint, err = g.choose("客户端 uTLS 指纹（写入分享链接 fp=，模拟主流浏览器 ClientHello）：", "auto",
 			choice{"auto", fingerprintDefault}, choice{"chrome", "chrome"}, choice{"firefox", "firefox"},
 			choice{"safari", "safari"}, choice{"edge", "edge"}, choice{"ios", "ios"}, choice{"randomized", "randomized"})
+		if err == nil && (n.Type == "vision" || n.Type == "xhttp-reality") {
+			n.Fingerprint, err = g.reviewRealityFingerprint(n.Fingerprint)
+		}
 		if n.Fingerprint == "auto" {
 			n.Fingerprint = ""
-		}
-		if n.Type == "vision" || n.Type == "xhttp-reality" {
-			g.print("较新的 REALITY 服务端要求 X25519MLKEM768。使用 Mihomo / Clash Meta 时请选择 chrome。")
 		}
 	}
 	if err != nil {
@@ -201,6 +201,29 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 	}
 	n.Name, err = g.field("节点名称（可选，用于分享链接）", "", nil, "")
 	return err
+}
+
+func (g guide) reviewRealityFingerprint(fp string) (string, error) {
+	switch fp {
+	case "edge", "ios":
+		fmt.Fprintln(g.out, g.loc.T("Xray ≥ v26.9.8 的 REALITY 服务端会拒绝不带 X25519MLKEM768 的 ClientHello，"), fp, g.loc.T("指纹必然握手失败"))
+		ok, err := g.confirm("仍要使用该指纹？（否则改用 chrome）", false)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			fp = "chrome"
+		}
+	case "randomized":
+		g.print("randomized 需较新的 Xray 客户端（只从带 X25519MLKEM768 的指纹中随机），旧客户端可能偶发握手失败")
+	}
+	if fp != "chrome" {
+		g.print("提示：Mihomo / Clash Meta 客户端连 REALITY 只有 chrome 指纹可用，用这类客户端请改 fp=chrome")
+	}
+	if fp != "auto" {
+		fmt.Fprintln(g.out, g.loc.T("已选 uTLS 指纹:"), fp)
+	}
+	return fp, nil
 }
 
 func (x xrayCLI) nodeCertificate(ctx context.Context, n *xray.NodeOptions) error {

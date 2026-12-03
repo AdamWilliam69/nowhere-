@@ -177,6 +177,9 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 		edit.Fingerprint, err = g.choose("更换客户端 uTLS 指纹 (fp)", firstValue(values["N_FP"], "chrome"),
 			choice{"chrome", "chrome"}, choice{"firefox", "firefox"}, choice{"safari", "safari"},
 			choice{"edge", "edge"}, choice{"ios", "ios"}, choice{"randomized", "randomized"})
+		if err == nil && reality {
+			edit.Fingerprint, err = g.reviewRealityFingerprint(edit.Fingerprint)
+		}
 	case "port":
 		var port string
 		port, err = g.port("本机监听端口（1–65535）", values["N_PORT"])

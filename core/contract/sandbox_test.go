@@ -189,13 +189,18 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(rotated, "Hot-rotate / edit Xray node", "热更新 / 编辑 Xray 节点")
 	expect(rotated, "Node hot-updated", "节点已热更新")
 	f.require(beforeRotation != f.read(tlsFragments[0]), "XHTTP rotation did not update the fragment")
-	decoy := f.terminal("1\n3\napple.invalid\nn\nsafe.invalid\n19668\n\nDecoy test\n", adam, "xray", "add")
+	decoy := f.terminal("1\n3\napple.invalid\nn\nsafe.invalid\n19668\n5\nn\nDecoy test\n", adam, "xray", "add")
 	warned := "Domain contains apple/icloud/microsoft"
 	if lang == "zh" {
 		warned = "该域名含 apple/icloud/microsoft"
 	}
 	f.require(!decoy.ok() && strings.Contains(decoy.stdout, warned), decoy.stdout)
 	f.require(strings.Contains(decoy.stdout, "safe.invalid"), "custom SNI did not retry after declining the first candidate")
+	selected := "Selected uTLS fingerprint: chrome"
+	if lang == "zh" {
+		selected = "已选 uTLS 指纹: chrome"
+	}
+	f.require(strings.Contains(decoy.stdout, selected), "declining the incompatible REALITY fingerprint did not select Chrome")
 
 	proxyAddress := strings.TrimSpace(f.read(filepath.Join(tmp, "address")))
 	proxyHost, proxyPort, err := net.SplitHostPort(proxyAddress)
