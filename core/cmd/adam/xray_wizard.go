@@ -278,6 +278,7 @@ func (x xrayCLI) realitySNI(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if method == "auto" {
+		g.print("正在实测候选伪装站点（TLS 1.3 + HTTP/2 + 延迟择优）...")
 		host, measured := xray.SelectRealitySite(ctx, func(host string, elapsed time.Duration) {
 			if elapsed == 0 {
 				fmt.Fprintln(x.out, " ", host+":", x.loc.T("不通过，换下一个"))
@@ -285,7 +286,9 @@ func (x xrayCLI) realitySNI(ctx context.Context) (string, error) {
 				fmt.Fprintf(x.out, "  %s: OK (%s)\n", host, elapsed.Round(time.Millisecond))
 			}
 		})
-		if !measured {
+		if measured {
+			fmt.Fprintln(x.out, x.loc.T("已选定最低延迟伪装站点:"), host)
+		} else {
 			fmt.Fprintln(x.out, x.loc.T("候选站点均未通过本机实测（可能是本机出网受限），暂用"), host)
 		}
 		return host, ctx.Err()
@@ -321,7 +324,7 @@ func (x xrayCLI) realitySNI(ctx context.Context) (string, error) {
 		}
 	}
 	if elapsed := xray.ProbeRealitySite(ctx, host); elapsed > 0 {
-		fmt.Fprintf(x.out, "  %s: OK (%s)\n", host, elapsed.Round(time.Millisecond))
+		fmt.Fprintf(x.out, "  %s: OK (%s) · %s\n", host, elapsed.Round(time.Millisecond), x.loc.T("支持 TLS 1.3 + HTTP/2，可用"))
 	} else {
 		fmt.Fprintln(x.out, x.loc.T("从本机未能确认"), host,
 			x.loc.T("支持 TLS 1.3 + HTTP/2（也可能只是本机到它的网络不通），如连不上请换一个站点"))

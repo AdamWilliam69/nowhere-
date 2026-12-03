@@ -129,6 +129,9 @@ func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.L
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	if args[0] == "remove" {
+		fmt.Fprintln(stdout, loc.T("移除定时器后，Nowhere 和 Xray 的计划证书同步与续期将停止；请在到期前手动续期或重装定时器"))
+	}
 	fmt.Fprintln(stdout, loc.T("维护定时任务已更新"))
 	return 0
 }

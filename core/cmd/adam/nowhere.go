@@ -396,7 +396,13 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	}
 	if err != nil {
 		if interactive && action == "install" {
-			return errors.Join(err, portal.SaveDraft(options.Values))
+			if saveErr := portal.SaveDraft(options.Values); saveErr != nil {
+				return errors.Join(err, saveErr)
+			}
+			var field *nowhere.InstallFieldError
+			if errors.As(err, &field) && field.Step == "activation" {
+				g.print("服务启动失败，已保留安装草稿；排查后重新运行安装可直接续装")
+			}
 		}
 		return err
 	}
@@ -491,6 +497,16 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 		version, err = g.retryDownloads(ctx, install)
 	} else {
 		version, err = install()
+	}
+	if err != nil && interactive {
+		var field *nowhere.InstallFieldError
+		var download *netdl.DownloadError
+		if errors.As(err, &field) && field.Step == "activation" && n.control.Init == "systemd" {
+			g.print("Egress 服务未能启动，日志如下：")
+			_ = n.control.Runner.Run(ctx, "journalctl", "-u", "nowhere", "-n", "30", "--no-pager")
+		} else if errors.As(err, &download) {
+			g.print("二进制下载失败，安装中止")
+		}
 	}
 	if err == nil {
 		if wasPortal && interactive {

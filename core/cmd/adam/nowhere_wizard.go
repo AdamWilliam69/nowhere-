@@ -475,7 +475,7 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, opti
 	for {
 		version, err := g.retryDownloads(ctx, install)
 		var field *nowhere.InstallFieldError
-		if ctx.Err() != nil || !errors.As(err, &field) {
+		if ctx.Err() != nil || !errors.As(err, &field) || (field.Step != "listeners" && field.Step != "certificate") {
 			return version, err
 		}
 		fmt.Fprintln(n.control.Runner.Err, err)

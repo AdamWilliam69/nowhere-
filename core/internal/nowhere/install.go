@@ -302,6 +302,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		progress("启动系统服务并检查监听端口")
 		started = true
 		if err := activate(ctx, ctl, expected); err != nil {
+			if options.Progress != nil {
+				return "", &InstallFieldError{Step: "activation", Err: err}
+			}
 			return "", err
 		}
 	}
