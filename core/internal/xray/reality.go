@@ -20,6 +20,12 @@ func RealitySites() []string {
 }
 
 func selectRealitySite(ctx context.Context) string {
+	host, _ := SelectRealitySite(ctx, nil)
+	return host
+}
+
+// SelectRealitySite measures the existing sample and reports each completed probe.
+func SelectRealitySite(ctx context.Context, report func(string, time.Duration)) (host string, measured bool) {
 	sites := RealitySites()
 	for i := len(sites) - 1; i > 0; i-- {
 		n, _ := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
@@ -32,19 +38,23 @@ func selectRealitySite(ctx context.Context) string {
 	}
 	results := make(chan result, 5)
 	for _, host := range sites[:5] {
-		go func() { results <- result{host, testRealitySite(ctx, host)} }()
+		go func() { results <- result{host, ProbeRealitySite(ctx, host)} }()
 	}
 	best := result{sites[0], 0}
 	for range 5 {
 		candidate := <-results
+		if report != nil {
+			report(candidate.host, candidate.rtt)
+		}
 		if candidate.rtt > 0 && (best.rtt == 0 || candidate.rtt < best.rtt) {
 			best = candidate
 		}
 	}
-	return best.host
+	return best.host, best.rtt > 0
 }
 
-func testRealitySite(ctx context.Context, host string) time.Duration {
+// ProbeRealitySite checks the candidate’s TLS 1.3 and HTTP/2 negotiation.
+func ProbeRealitySite(ctx context.Context, host string) time.Duration {
 	dialer := tls.Dialer{Config: &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		ServerName: host,

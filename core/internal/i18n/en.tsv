@@ -2970,3 +2970,5 @@ WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for
 本机现有二进制版本过低或无法识别（Egress 需要兼容的 Nowhere v3），将下载最新版	The installed binary is incompatible or unrecognized. Egress needs Nowhere v3, so the latest supported release will be downloaded.
 已被其他进程占用，服务仍可能无法绑定此端口。	is occupied by another process. The service may still be unable to bind it.
 忽略占用强制继续？	Ignore the occupied port and continue?
+Snell 恢复未完成，请根据日志排查	Snell recovery did not complete. Check the logs.
+补装 python3-systemd 并重试 systemd 后端 ...	Installing python3-systemd and retrying the systemd backend ...

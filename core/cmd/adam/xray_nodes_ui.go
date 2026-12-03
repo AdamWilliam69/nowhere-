@@ -164,7 +164,7 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 		if !reality {
 			return fmt.Errorf("%s", x.loc.T("仅 REALITY 节点支持更换 SNI"))
 		}
-		edit.SNI, err = x.realitySNI()
+		edit.SNI, err = x.realitySNI(ctx)
 	case "short":
 		if !reality {
 			return fmt.Errorf("%s", x.loc.T("仅 REALITY 节点支持轮换 shortIds"))

@@ -232,6 +232,22 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 					return err == nil && v.Major() == 6
 				}, "版本号格式不合法")
 			}
+			installUI.StartFailure = func(ctx context.Context) {
+				g.print("Snell 未能正常启动，最近日志：")
+				if s.control.Init == "systemd" {
+					_ = s.control.Runner.Run(ctx, "journalctl", "-u", "snell", "-n", "20", "--no-pager")
+				}
+			}
+			installUI.Recovery = func(firstInstall, recovered bool) {
+				switch {
+				case recovered && firstInstall:
+					g.print("首次安装启动失败，已清理本次新增文件")
+				case recovered:
+					g.print("已恢复旧配置")
+				default:
+					g.print("Snell 恢复未完成，请根据日志排查")
+				}
+			}
 			installUI.NewMajor = s.newMajor
 			installUI.Resolved = func(tag string) {
 				fmt.Fprintf(s.out, "%s %s\n", s.loc.T("将安装:"), tag)

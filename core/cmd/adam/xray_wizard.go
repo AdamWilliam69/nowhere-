@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/netdl"
@@ -98,7 +100,7 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 	defaultPort := map[string]string{"vision": "443", "xhttp-reality": "8443", "xhttp-tls": "443", "xhttp-cdn": "2053", "venc": "8880", "ss2022": "8388"}[n.Type]
 	switch n.Type {
 	case "vision", "xhttp-reality":
-		n.SNI, err = x.realitySNI()
+		n.SNI, err = x.realitySNI(ctx)
 	case "xhttp-tls":
 		g.print("直连域名证书节点：客户端连域名或本机 IP 均可（SNI 始终为域名，证书只验证域名）")
 		n.Domain, err = g.field("域名（须已解析到本机，证书将签发给它）", "", config.IsValidDomain, "域名格式不正确")
@@ -267,22 +269,69 @@ func (x xrayCLI) nodeCertificate(ctx context.Context, n *xray.NodeOptions) error
 	return promptDNS(g, n.Issuer, &n.DNS)
 }
 
-func (x xrayCLI) realitySNI() (string, error) {
+func (x xrayCLI) realitySNI(ctx context.Context) (string, error) {
 	g := guide{x.out, x.ui, x.loc}
 	method, err := g.choose("REALITY 伪装站点（须支持 TLS 1.3 + HTTP/2，握手转发到站点的 443 端口）：", "auto",
 		choice{"auto", "从候选池随机抽取并实测择优（推荐，默认）"},
 		choice{"list", "从候选池手动选择"}, choice{"custom", "自定义"})
-	if err != nil || method == "auto" {
-		return method, err
+	if err != nil {
+		return "", err
 	}
+	if method == "auto" {
+		host, measured := xray.SelectRealitySite(ctx, func(host string, elapsed time.Duration) {
+			if elapsed == 0 {
+				fmt.Fprintln(x.out, " ", host+":", x.loc.T("不通过，换下一个"))
+			} else {
+				fmt.Fprintf(x.out, "  %s: OK (%s)\n", host, elapsed.Round(time.Millisecond))
+			}
+		})
+		if !measured {
+			fmt.Fprintln(x.out, x.loc.T("候选站点均未通过本机实测（可能是本机出网受限），暂用"), host)
+		}
+		return host, ctx.Err()
+	}
+	var host string
 	if method == "custom" {
-		return g.field("输入域名（不带 https:// 和端口）", "", config.IsValidDomain, "域名格式不正确")
+		for {
+			host, err = g.field("输入域名（不带 https:// 和端口）", "", config.IsValidDomain, "域名格式不正确")
+			if err != nil {
+				return "", err
+			}
+			host = strings.ToLower(host)
+			if !realityCaution(host) {
+				break
+			}
+			g.print("该域名含 apple/icloud/microsoft 或属 .cn/.ru/.ir：Xray 会提示易被封 IP，不建议作 REALITY 伪装站点")
+			ok, err := g.confirm("仍要使用？", false)
+			if err != nil {
+				return "", err
+			}
+			if ok {
+				break
+			}
+		}
+	} else {
+		var sites []choice
+		for _, host := range xray.RealitySites() {
+			sites = append(sites, choice{host, host})
+		}
+		host, err = g.choose("选择站点", "", sites...)
+		if err != nil {
+			return "", err
+		}
 	}
-	var sites []choice
-	for _, host := range xray.RealitySites() {
-		sites = append(sites, choice{host, host})
+	if elapsed := xray.ProbeRealitySite(ctx, host); elapsed > 0 {
+		fmt.Fprintf(x.out, "  %s: OK (%s)\n", host, elapsed.Round(time.Millisecond))
+	} else {
+		fmt.Fprintln(x.out, x.loc.T("从本机未能确认"), host,
+			x.loc.T("支持 TLS 1.3 + HTTP/2（也可能只是本机到它的网络不通），如连不上请换一个站点"))
 	}
-	return g.choose("选择站点", "", sites...)
+	return host, ctx.Err()
+}
+
+func realityCaution(host string) bool {
+	return strings.Contains(host, "apple") || strings.Contains(host, "icloud") || strings.Contains(host, "microsoft") ||
+		strings.HasSuffix(host, ".cn") || strings.HasSuffix(host, ".ru") || strings.HasSuffix(host, ".ir")
 }
 
 func (x xrayCLI) printNode(ctx context.Context, tag string, n xray.NodeOptions) {

@@ -187,6 +187,14 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(rotated, "Hot-rotate / edit Xray node", "热更新 / 编辑 Xray 节点")
 	expect(rotated, "Node hot-updated", "节点已热更新")
 	f.require(beforeRotation != f.read(tlsFragments[0]), "XHTTP rotation did not update the fragment")
+	decoy := f.terminal("1\n3\napple.invalid\nn\nsafe.invalid\n19668\n\nDecoy test\n", adam, "xray", "add")
+	warned := "Domain contains apple/icloud/microsoft"
+	if lang == "zh" {
+		warned = "该域名含 apple/icloud/microsoft"
+	}
+	f.require(!decoy.ok() && strings.Contains(decoy.stdout, warned), decoy.stdout)
+	f.require(strings.Contains(decoy.stdout, "safe.invalid"), "custom SNI did not retry after declining the first candidate")
+
 	proxyAddress := strings.TrimSpace(f.read(filepath.Join(tmp, "address")))
 	proxyHost, proxyPort, err := net.SplitHostPort(proxyAddress)
 	f.check(err)
@@ -206,7 +214,20 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("1\ny\n", adam, "xray", "fwd", "delete"), "Deleted rule", "已删除规则")
 	f.checkFile("/etc/adam-xray/forward/f01.env", "-e", false)
 
-	snellInstaller := f.terminal("1\n19669\n\n\n\nsnell.example.test\n测试节点\nn\n", adam, "snell", "install")
+	snellInput := "1\n19669\n\n\n\nsnell.example.test\n测试节点\nn\n"
+	checkFailure := func(r result, english, chinese string) {
+		t.Helper()
+		want := english
+		if lang == "zh" {
+			want = chinese
+		}
+		f.require(!r.ok() && strings.Contains(r.stdout+r.stderr, want), r.stdout+r.stderr)
+	}
+	f.touch(filepath.Join(tmp, "snell-fail-once"))
+	checkFailure(f.terminal(snellInput, adam, "snell", "install"),
+		"First-time install failed to start", "首次安装启动失败")
+	f.checkFile("/usr/local/bin/snell-server", "-e", false)
+	snellInstaller := f.terminal(snellInput, adam, "snell", "install")
 	for _, prompt := range [][2]string{
 		{"Version channel:", "版本通道："}, {"Follow official beta", "跟随官方最新测试版"},
 		{"PSK", "PSK"}, {"AES encryption", "AES 加密"}, {"dns-ip-preference", "dns-ip-preference"},
@@ -217,6 +238,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		expect(snellInstaller, prompt[0], prompt[1])
 	}
 	f.success(f.grep("", "-Fq", "19669", "/etc/snell/snell-server.conf"))
+	f.touch(filepath.Join(tmp, "snell-fail-once"))
+	checkFailure(f.terminal("1\ny\n\n\n", adam, "snell", "install"), "Old config restored", "已恢复旧配置")
+	f.checkFile("/usr/local/bin/snell-server", "-x", true)
+
 	snellStatus := f.terminal("", adam, "snell", "status")
 	expect(snellStatus, "Recent maintenance records", "最近的维护记录")
 	expect(snellStatus, "19669", "19669")
@@ -444,6 +469,11 @@ func init() {
 		return 1
 	}
 	stubHandlers["sandbox-systemctl"] = func(f *fixture, _ string, args []string) int {
+		snellFail := filepath.Join(os.Getenv("TEST_STATUS"), "snell-fail-once")
+		if len(args) != 0 && args[0] == "restart" && args[len(args)-1] == "snell" && fileIs(snellFail, "-f") {
+			f.removeAll(snellFail, filepath.Join(os.Getenv("TEST_STATUS"), "snell.active"))
+			return 1
+		}
 		if len(args) != 0 && args[0] == "restart" && args[len(args)-1] == "adam-realm" &&
 			strings.Contains(f.read("/etc/adam-realm/config.toml"), "reject.example.test") {
 			return 1

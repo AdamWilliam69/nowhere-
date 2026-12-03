@@ -24,6 +24,8 @@ type InstallUI struct {
 	ManualTag      func() (string, error)
 	Resolved       func(string)
 	NewMajor       func(string)
+	StartFailure   func(context.Context)
+	Recovery       func(firstInstall, recovered bool)
 }
 
 func Install(ctx context.Context, control service.Controller, tag string, next Config, state map[string]string, ui InstallUI) (string, error) {
@@ -160,10 +162,12 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 	}
 
 	first := true
+	startFailed := false
 	restart := func() error {
 		repair, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer cancel()
 		data := priorConfig
+		activating := first
 		if first {
 			first = false
 			data = newConfig
@@ -172,7 +176,14 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 			return err
 		}
 		if data != nil {
-			return repairLocked(repair, control)
+			err := repairLocked(repair, control)
+			if activating && err != nil {
+				startFailed = true
+				if ui.StartFailure != nil {
+					ui.StartFailure(repair)
+				}
+			}
+			return err
 		}
 		return nil
 	}
@@ -191,8 +202,15 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 		return nil
 	}
 	if err := service.UpgradeBinaryWithCommit(Binary, candidate, Binary+".previous", restart, nil, commit); err != nil {
+		recovered := errors.Is(err, service.ErrRolledBack)
 		if !installed {
-			err = errors.Join(err, (fileEdit{mainConfig, priorConfig}).save(), removeUnits(context.WithoutCancel(ctx), control, []string{"snell"}))
+			cleanupErr := errors.Join((fileEdit{mainConfig, priorConfig}).save(), removeUnits(context.WithoutCancel(ctx), control, []string{"snell"}))
+			_, binaryErr := os.Lstat(Binary)
+			recovered = cleanupErr == nil && os.IsNotExist(binaryErr)
+			err = errors.Join(err, cleanupErr)
+		}
+		if startFailed && ui.Recovery != nil {
+			ui.Recovery(!installed, recovered)
 		}
 		return "", err
 	}

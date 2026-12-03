@@ -52,6 +52,14 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 		Pkg:     packages.Manager{Distro: service.DetectDistro(""), Name: service.DetectPkgMgr(), Runner: runner},
 		Runner:  runner,
 	}
+	if opts.prompter(stderr).IsTerminal() && !opts.NonInteractive {
+		manager.RecoveryReport = func(message, details string) {
+			fmt.Fprintln(stdout, loc.T(message))
+			if details != "" {
+				fmt.Fprintln(stdout, details)
+			}
+		}
+	}
 	switch action {
 	case "status":
 		return manager.ShowStatus(ctx, stdout)
