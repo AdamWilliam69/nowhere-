@@ -415,10 +415,11 @@ func defaultRealmListen() string {
 func (r realmCLI) promptRule(action string) ([]string, error) {
 	fields := []struct{ name, label string }{
 		{"listen", "本机监听端口 (1-65535): "},
-		{"remote", "目标地址（域名、公网 IP 或同区免费内网 IP）: "},
+		{"remote", "目标地址和端口（例如 example.com:443 或 [2001:db8::1]:443）: "},
 	}
 	if action == "batch" {
 		fields[0] = struct{ name, label string }{"ports", "端口段或逗号列表（如 10000-10010 或 8080,8443,9000）: "}
+		fields[1].label = "目标地址（省略端口时沿用本机端口）: "
 		fields = append(fields, struct{ name, label string }{"listen", "本机监听 IP"})
 	}
 	for _, item := range realmRuleFlags[:8] {

@@ -2530,3 +2530,5 @@ C1/C2 加固归档安全校验与恢复	C1/C2 hardened archive validation & rest
 打开交互式主菜单（直接输入 adam 也可打开）	Open the interactive main menu (also the default command)
 快捷命令 zt/pz/cxpz/cq 分别执行 status/config/reconfig/restart。	Shortcuts zt/pz/cxpz/cq run status/config/reconfig/restart, respectively.
 更新 Adam	Update Adam
+目标地址和端口（例如 example.com:443 或 [2001:db8::1]:443）: 	Remote host and port (e.g. example.com:443 or [2001:db8::1]:443): 
+目标地址（省略端口时沿用本机端口）: 	Remote host (omit the port to use each local port): 
