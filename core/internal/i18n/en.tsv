@@ -2945,3 +2945,13 @@ WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for
 已跳过续期演练，可用 Nowhere 菜单 11 检查证书状态与续期	Renewal dry run skipped. Use Nowhere menu 11 to check certificate status and renewal.
 手动提供的证书需要自行续期	Renew manually supplied certificates yourself
 证书已更新	Certificate updated
+找不到规则	Rule not found
+目标端口模式：	Destination port mode:
+同端口一对一映射（推荐）	Map ports one-to-one (recommended)
+额外目标列表（逗号分隔，回车保持，输入 - 清空）	Additional targets (comma-separated, Enter to keep, - to clear)
+出站源 IP through（回车保持，输入 - 清空）	Outbound source IP through (Enter to keep, - to clear)
+出站网卡 interface（回车保持，输入 - 清空）	Outbound interface (Enter to keep, - to clear)
+入站网卡 listen_interface（回车保持，输入 - 清空）	Inbound listen_interface (Enter to keep, - to clear)
+输入规则序号（回车取消）:	Enter the rule number (Enter to cancel):
+伪装 Host（如 cdn.example.com）	Camouflage Host (e.g. cdn.example.com)
+伪装域名 Host/SNI（如 cdn.example.com）	Camouflage Host/SNI (e.g. cdn.example.com)

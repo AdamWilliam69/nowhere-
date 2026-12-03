@@ -212,6 +212,10 @@ func (r realmCLI) list(asJSON bool) error {
 		}
 		return json.NewEncoder(r.output).Encode(rules)
 	}
+	if r.ui.IsTerminal() && !r.opts.NonInteractive {
+		r.printRules(rules)
+		return nil
+	}
 	fmt.Fprintln(r.output, "ID     LISTEN                     REMOTE                     PROTO  STATE")
 	for _, rule := range rules {
 		v := rule.Values
@@ -223,13 +227,78 @@ func (r realmCLI) list(asJSON bool) error {
 	return nil
 }
 
+func (r realmCLI) printRules(rules []realm.SavedRule) {
+	g := guide{r.output, r.ui, r.loc}
+	g.heading("Realm 转发规则列表")
+	for i, rule := range rules {
+		v := rule.Values
+		state := "停用"
+		if v["RULE_ENABLED"] == "1" {
+			state = "启用"
+		}
+		fmt.Fprintf(r.output, "  %d) [%s] %s %s -> %s", i+1, rule.ID, r.loc.T(state),
+			net.JoinHostPort(strings.Trim(v["RULE_LIP"], "[]"), v["RULE_LPORT"]),
+			net.JoinHostPort(strings.Trim(v["RULE_RHOST"], "[]"), v["RULE_RPORT"]))
+		switch v["RULE_PROTO"] {
+		case "tcp":
+			fmt.Fprint(r.output, " [", r.loc.T("纯TCP"), "]")
+		case "udp":
+			fmt.Fprint(r.output, " [", r.loc.T("纯UDP"), "]")
+		}
+		if v["RULE_EXTRA_REMOTES"] != "" {
+			fmt.Fprint(r.output, " [LB]")
+		}
+		for _, part := range []struct{ key, label string }{
+			{"RULE_LTRANS", "入站:"}, {"RULE_RTRANS", "出站:"}, {"RULE_THROUGH", "源IP:"}, {"RULE_OUT_IF", "出网卡:"},
+		} {
+			if value := v[part.key]; value != "" {
+				fmt.Fprint(r.output, " [", r.loc.T(part.label), value, "]")
+			}
+		}
+		if remark := v["RULE_REMARK"]; remark != "" {
+			fmt.Fprint(r.output, " # ", remark)
+		}
+		fmt.Fprintln(r.output)
+	}
+	if len(rules) == 0 {
+		g.print("暂无转发规则")
+	}
+}
+
 func (r realmCLI) ruleID(args []string) (string, error) {
 	switch len(args) {
 	case 0:
-		if err := r.list(false); err != nil {
+		rules, err := realm.Rules()
+		if err != nil {
 			return "", err
 		}
-		return r.line("请选择")
+		if !r.ui.IsTerminal() || r.opts.NonInteractive {
+			if err := r.list(false); err != nil {
+				return "", err
+			}
+			return r.line("请选择")
+		}
+		g := guide{r.output, r.ui, r.loc}
+		if len(rules) == 0 {
+			g.print("暂无规则")
+			return "", nil
+		}
+		r.printRules(rules)
+		answer, err := g.line("输入规则序号（回车取消）:")
+		if err != nil || answer == "" {
+			return "", err
+		}
+		for _, rule := range rules {
+			if answer == rule.ID {
+				return answer, nil
+			}
+		}
+		n, err := strconv.Atoi(answer)
+		if err != nil || n < 1 || n > len(rules) {
+			g.print("序号无效")
+			return "", nil
+		}
+		return rules[n-1].ID, nil
 	case 1:
 		return args[0], nil
 	default:
@@ -312,6 +381,14 @@ func (r realmCLI) changeRules(ctx context.Context, action string, args []string)
 			if err != nil || id == "" {
 				return err
 			}
+		}
+	}
+	if len(args) == 0 && r.ui.IsTerminal() && !r.opts.NonInteractive {
+		switch action {
+		case "batch":
+			return r.batchWizard(ctx)
+		case "edit":
+			return r.editRuleWizard(ctx, id)
 		}
 	}
 	fs := flag.NewFlagSet("realm "+action, flag.ContinueOnError)

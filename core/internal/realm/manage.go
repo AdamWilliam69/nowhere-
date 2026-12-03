@@ -16,6 +16,8 @@ import (
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
+var ErrRulesRestored = errors.New("previous Realm configuration restored")
+
 type SavedRule struct {
 	ID     string            `json:"id"`
 	Values map[string]string `json:"values"`
@@ -143,15 +145,19 @@ func applyChanges(ctx context.Context, control service.Controller, operations []
 	}
 	var undo []func() error
 	rollback := func(cause error, reload bool) ([]string, error) {
+		var restoreErr error
 		for i := len(undo) - 1; i >= 0; i-- {
-			cause = errors.Join(cause, undo[i]())
+			restoreErr = errors.Join(restoreErr, undo[i]())
 		}
 		if reload {
 			recover, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 			defer cancel()
-			cause = errors.Join(cause, repairLocked(recover, control))
+			restoreErr = errors.Join(restoreErr, repairLocked(recover, control))
+			if restoreErr == nil {
+				return nil, errors.Join(ErrRulesRestored, cause)
+			}
 		}
-		return nil, cause
+		return nil, errors.Join(cause, restoreErr)
 	}
 	for _, id := range slices.Sorted(maps.Keys(changed)) {
 		previous, next := before[id], after[id]
