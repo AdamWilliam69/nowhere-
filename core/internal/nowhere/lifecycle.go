@@ -276,6 +276,6 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 func syncPorts(ctx context.Context, ctl service.Controller) error {
 	registry := ports.Collect(ports.Discover(ctx, ""))
 	err := registry.Reserve()
-		err = errors.Join(err, registry.SyncActiveFirewall(ctx))
+	err = errors.Join(err, registry.SyncActiveFirewall(ctx))
 	return err
 }
