@@ -87,7 +87,10 @@ func contractSandboxInstall(t *testing.T) {
 	f.success(f.grep("", "-Fxq", "systemctl restart -- snell", os.Getenv("TEST_CALLS")))
 	t.Log("created and validated a backup, then restored the running installation")
 
-	f.success(run("update-script", "--tag", contractTag))
+	updater := f.terminal("4\n1\n1\n0\n0\n", adam, "menu")
+	f.success(updater)
+	f.success(f.grep(updater.stdout, "-Fq", "Adam updated to "+contractTag))
+	f.success(f.grep(updater.stdout, "-Fq", "Adam is up to date"))
 	equal(f, run("internal-release").text(), "adam-core-native "+contractTag)
 	equal(f, f.command("/usr/local/bin/adam-core.previous", "internal-release").text(), "adam-core-native development")
 	f.success(f.grep(run("update-script").stdout, "-Fx", "Adam is up to date"))

@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ const assetOrigin = "https://github.com/" + repository + "/releases/download/"
 var ReleaseTag string
 
 var releaseName = regexp.MustCompile(`^nowhereV[0-9]+(?:\.[0-9]+){1,3}$`)
+var errAlreadyCurrent = errors.New("Adam is already up to date")
 
 // ValidReleaseTag reports whether tag is an official Adam release name.
 func ValidReleaseTag(tag string) bool {
@@ -45,6 +47,10 @@ func Update(ctx context.Context, executable, currentVersion, tag string) (string
 	}
 	if ReleaseTag != "" {
 		currentVersion = strings.TrimPrefix(ReleaseTag, "nowhereV")
+	}
+	// An open menu can outlive the executable it was launched from.
+	if installed, err := releaseIdentity(ctx, executable); err == nil && ValidReleaseTag(installed) {
+		currentVersion = strings.TrimPrefix(installed, "nowhereV")
 	}
 	current, err := netdl.ParseVersion(currentVersion)
 	if err != nil {
@@ -102,13 +108,19 @@ func Update(ctx context.Context, executable, currentVersion, tag string) (string
 	if err != nil {
 		return "", err
 	}
-	if err := Install(ctx, candidate, filepath.Dir(executable), release.Tag); err != nil {
+	if err := install(ctx, candidate, filepath.Dir(executable), release.Tag, true); errors.Is(err, errAlreadyCurrent) {
+		return "", nil
+	} else if err != nil {
 		return "", err
 	}
 	return release.Tag, nil
 }
 
 func Install(ctx context.Context, source, dir, tag string) error {
+	return install(ctx, source, dir, tag, false)
+}
+
+func install(ctx context.Context, source, dir, tag string, update bool) error {
 	if !filepath.IsAbs(dir) || tag != "" && !ValidReleaseTag(tag) {
 		return fmt.Errorf("use an absolute installation directory and valid release tag")
 	}
@@ -135,8 +147,11 @@ func Install(ctx context.Context, source, dir, tag string) error {
 			return fmt.Errorf("an installed release requires a tagged replacement")
 		}
 		after, _ := netdl.ParseVersion(strings.TrimPrefix(tag, "nowhereV"))
-		if before.Compare(after) > 0 {
+		switch compare := before.Compare(after); {
+		case compare > 0:
 			return fmt.Errorf("Adam updates cannot downgrade the installed version")
+		case compare == 0 && update:
+			return errAlreadyCurrent
 		}
 	}
 	if err := smoke(ctx, source, tag); err != nil {
