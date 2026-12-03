@@ -78,17 +78,11 @@ var certificateChoices = []choice{
 	{"manual", "使用已有的证书和私钥文件"},
 }
 
-func (w *portalWizard) certificate(tlsOnly bool) {
+func (w *portalWizard) certificate() {
 	w.heading("第 1 步：选择证书获取方式")
-	choices := certificateChoices
-	if !tlsOnly {
-		choices = append([]choice{{"self-signed", "自签证书 tls=1  - 无需域名，快速测试（Vector/Egress 必须用 pin= 锁定指纹，指纹随重启变化）"}}, choices...)
-	}
-	if w.v["TLS_MODE_VALUE"] == "1" && !tlsOnly {
+	choices := append([]choice{{"self-signed", "自签证书 tls=1  - 无需域名，快速测试（Vector/Egress 必须用 pin= 锁定指纹，指纹随重启变化）"}}, certificateChoices...)
+	if w.v["TLS_MODE_VALUE"] == "1" {
 		w.v["CERT_METHOD_VALUE"] = "self-signed"
-	}
-	if w.v["CERT_METHOD_VALUE"] == "self-signed" && tlsOnly {
-		w.v["CERT_METHOD_VALUE"] = ""
 	}
 	w.choose("CERT_METHOD_VALUE", "TLS 证书方式：", "cloudflare-dns", choices...)
 	method := w.v["CERT_METHOD_VALUE"]
@@ -366,10 +360,9 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 	if err := w.preflight("Nowhere Portal", "/usr/local/bin/nowhere", "/etc/nowhere", n.opts.AssumeYes); err != nil {
 		return err
 	}
-	certificate := func() { w.certificate(action == "migrate-tls2") }
 	if !resumed || action != "install" {
-		certificate()
-		if action != "migrate-tls2" && w.err == nil {
+		w.certificate()
+		if w.err == nil {
 			w.listeners()
 			w.security()
 			w.outbound()
@@ -385,15 +378,6 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 	}
 	if w.err != nil {
 		return w.err
-	}
-	if action == "migrate-tls2" {
-		if ok, err := n.confirm("应用 Nowhere Portal 配置? [y/N] "); err != nil || !ok {
-			if err != nil {
-				return err
-			}
-			return errWizardCanceled
-		}
-		return nil
 	}
 	for {
 		w.summary()
@@ -434,7 +418,7 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 			return errWizardCanceled
 		}
 		index, err := strconv.Atoi(answer)
-		steps := []func(){certificate, w.listeners, w.security, w.outbound, w.clients}
+		steps := []func(){w.certificate, w.listeners, w.security, w.outbound, w.clients}
 		if err != nil || index < 1 || index > len(steps) {
 			w.print("无效选择")
 			continue
@@ -444,6 +428,46 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 			return w.err
 		}
 	}
+}
+
+func (n nowhereCLI) guidedTLSMigration(options *nowhere.InstallOptions) error {
+	g := guide{n.out, n.ui, n.loc}
+	g.print("迁移后 Portal 改用域名 + CA 证书（tls=2），Vector/Egress 不再需要 pin=；",
+		"旧的 pin= 连接串随即失效，需用新生成的连接串同步所有对端。",
+		"（通用 DNS-01 / acme.sh 请用 Nowhere 菜单 3 重新配置）")
+	method, err := g.choose("TLS 证书方式：", "0", certificateChoices[0], certificateChoices[2], choice{"0", "取消"})
+	if err != nil {
+		return err
+	}
+	if method == "0" {
+		return errWizardCanceled
+	}
+	domain, err := g.field("域名（须已解析到本机）", "", config.IsValidDomain, "域名格式不正确")
+	if err != nil {
+		return err
+	}
+	email, err := g.field("ACME 邮箱（证书账户用）", "", config.IsValidEmail, "邮箱格式不正确")
+	if err != nil {
+		return err
+	}
+	v := options.Values
+	v["DOMAIN_VALUE"], v["PUBLIC_HOST_VALUE"], v["CERT_EMAIL_VALUE"] = strings.ToLower(domain), strings.ToLower(domain), email
+	v["CERT_METHOD_VALUE"] = method
+	v["CRT_VALUE"], v["KEY_PEM_VALUE"] = "", ""
+	if err := promptDNS(g, method, &options.DNS); err != nil {
+		return err
+	}
+	if !n.opts.AssumeYes {
+		label := n.loc.T("确认把") + " " + domain + " " + n.loc.T("的证书装到本 Portal 并重启服务？")
+		ok, err := g.confirm(label, false)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errWizardCanceled
+		}
+	}
+	return nil
 }
 
 func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, options *nowhere.InstallOptions, install func() (string, error)) (string, error) {
@@ -464,8 +488,30 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, opti
 			stop = choice{"0", "暂停并保留安装草稿"}
 			stopWithDraft = choice{"0", "暂停并保留安装草稿（修好 DNS/80端口 后重新运行安装即可继续）"}
 		}
-		if field.Step == "listeners" && action == "migrate-tls2" {
-			return version, err
+		if action == "migrate-tls2" {
+			if field.Step != "certificate" {
+				return version, err
+			}
+			retry, promptErr := g.confirm("证书获取失败，是否重试或更换证书方式？", true)
+			if promptErr != nil {
+				return "", promptErr
+			}
+			if !retry {
+				return "", errWizardCanceled
+			}
+			current := w.v["CERT_METHOD_VALUE"]
+			method, promptErr := g.choose("TLS 证书方式：", "retry",
+				choice{"retry", g.loc.T("重试当前方式") + " (" + current + ")"},
+				choice{"cloudflare-dns", "切换为 Cloudflare DNS-01"}, choice{"letsencrypt-http", "切换为 HTTP-01"})
+			if promptErr != nil {
+				return "", promptErr
+			}
+			w.v["CERT_METHOD_VALUE"] = firstValue(map[string]string{"retry": current}[method], method)
+			options.DNS = acme.DNSOptions{}
+			if err := promptDNS(g, w.v["CERT_METHOD_VALUE"], &options.DNS); err != nil {
+				return "", err
+			}
+			continue
 		}
 		if field.Step == "listeners" {
 			next, promptErr = g.choose("目标端口被占用，请选择处理方式（无需从头填写）：", "edit",
@@ -482,16 +528,13 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, opti
 			}
 		} else {
 			method := "更换证书方式 / 域名（如改用 DNS-01 或自签 tls=1）"
-			if action == "migrate-tls2" {
-				method = "更换证书方式 / 域名"
-			}
 			next, promptErr = g.choose("证书申请未成功，请选择下一步（无需从头填写配置）：", "retry",
 				choice{"retry", "重试当前证书申请"},
 				choice{"credentials", "重新输入 Cloudflare / DNS 凭证并重试"},
 				choice{"edit", method}, stopWithDraft)
 			switch next {
 			case "edit":
-				w.certificate(action == "migrate-tls2")
+				w.certificate()
 			case "credentials":
 				*w.dns = acme.DNSOptions{Plugin: w.v["DNS_API_VALUE"]}
 				w.err = promptDNS(g, w.v["CERT_METHOD_VALUE"], w.dns)
@@ -511,5 +554,27 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, opti
 			g.print("已暂存安装草稿，网络恢复后重新运行安装可直接继续")
 			return "", errWizardCanceled
 		}
+	}
+}
+
+// The Go transaction checks ports and verifies the release before it changes credentials.
+func (g guide) portalProgress(stage string) {
+	switch stage {
+	case "安装前端口占用检测":
+		g.heading("第 5 步：安装前端口占用检测")
+	case "下载 Nowhere 二进制":
+		g.heading("第 6 步：下载 Nowhere 二进制")
+	case "安装系统依赖 / 申请 TLS 证书":
+		g.heading("第 7–8 步：安装系统依赖并申请 TLS 证书")
+	case "配置 TLS 证书":
+		g.heading("第 7 步：配置 TLS 证书")
+	case "保存配置":
+		g.heading("第 9 步：保存配置并创建系统服务")
+	case "启动系统服务并检查监听端口":
+		g.heading("第 10 步：启动系统服务并检查监听端口")
+	case "同步防火墙与保留端口":
+		g.heading("第 11 步：同步防火墙与保留端口")
+	default:
+		g.print(stage)
 	}
 }

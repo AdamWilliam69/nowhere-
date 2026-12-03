@@ -312,7 +312,21 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 		}
 	}
 	if action == "migrate-tls2" {
-		if nowhere.Role() != "portal" {
+		if interactive {
+			g.heading(n.loc.T("tls=1 升级为真实证书") + " (tls=2)")
+			if role := nowhere.Role(); role != "portal" {
+				fmt.Fprintln(n.out, n.loc.T("本机不是 Portal 角色（当前：")+firstValue(role, n.loc.T("未安装"))+n.loc.T("），无需迁移证书"))
+				return nil
+			}
+			values, err := nowhere.Settings("portal")
+			if err != nil {
+				return err
+			}
+			if values["TLS_MODE_VALUE"] == "2" {
+				g.print("当前已是 tls=2 真实证书模式，无需迁移（证书状态见 Nowhere 菜单 11）")
+				return nil
+			}
+		} else if nowhere.Role() != "portal" {
 			return fmt.Errorf("TLS migration requires an installed Portal")
 		}
 		options.Values["TLS_MODE_VALUE"] = "2"
@@ -337,14 +351,20 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 				return err
 			}
 		}
-		if err := n.guidedPortal(ctx, action, options.Values, &options.DNS, resumed); err != nil {
+		var guideErr error
+		if action == "migrate-tls2" {
+			guideErr = n.guidedTLSMigration(&options)
+		} else {
+			guideErr = n.guidedPortal(ctx, action, options.Values, &options.DNS, resumed)
+		}
+		if err := guideErr; err != nil {
 			if err == errWizardCanceled {
 				g.print("已取消")
 				return nil
 			}
 			return err
 		}
-		options.Progress = g.heading
+		options.Progress = g.portalProgress
 	} else {
 		old, _ := nowhere.Settings("portal")
 		plugin := firstValue(options.Values["DNS_API_VALUE"], old["DNS_API_VALUE"])
@@ -394,9 +414,15 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	fmt.Fprintf(n.out, "Nowhere %s (portal)\n", version)
 	showReport := !n.opts.NonInteractive && (interactive || n.ui.IsTerminal())
 	if showReport {
+		if action == "migrate-tls2" && n.control.Init != "none" {
+			g.print("迁移完成：已是 tls=2，服务运行中")
+		}
 		g.heading("第 12 步：生成连接信息")
 		if err := n.portalReport(ctx, version, true); err != nil {
 			fmt.Fprintln(n.control.Runner.Err, err)
+		}
+		if action == "migrate-tls2" {
+			g.print("请把上面新的连接串同步到全部 Vector / Egress / Anywhere 对端，旧 pin= 连接串已失效")
 		}
 	}
 	return nil

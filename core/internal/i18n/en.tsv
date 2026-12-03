@@ -2959,3 +2959,11 @@ WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for
 （还没有节点，用「2) 添加节点」创建）	(No nodes yet. Use 2) Add node to create one.)
 需要重启才会切换到新内核。重启后可用本菜单「8) 查看当前状态」确认，再用「1) TCP 调优」启用 BBR	Reboot to switch to the new kernel. Then use 8) View current status to verify it and 1) TCP tuning to enable BBR.
 备份文件路径（.tgz 或 .tgz.enc）:	Backup file path (.tgz or .tgz.enc):
+第 5 步：安装前端口占用检测	Step 5: Check port availability
+第 6 步：下载 Nowhere 二进制	Step 6: Download the Nowhere binary
+第 7–8 步：安装系统依赖并申请 TLS 证书	Steps 7–8: Install system dependencies and request a TLS certificate
+第 7 步：配置 TLS 证书	Step 7: Configure the TLS certificate
+第 9 步：保存配置并创建系统服务	Step 9: Save configuration and create the service
+第 10 步：启动系统服务并检查监听端口	Step 10: Start the service and verify listeners
+第 11 步：同步防火墙与保留端口	Step 11: Sync firewall rules and reserved ports
+域名（须已解析到本机）	Domain (must already resolve to this machine)
