@@ -167,21 +167,13 @@ func (r realmCLI) run(action string, args []string) error {
 	case "tune":
 		return r.tune(ctx, args)
 	case "uninstall":
-		if !r.ui.IsTerminal() || r.opts.NonInteractive || r.opts.AssumeYes {
-			return fmt.Errorf("Realm uninstall requires interactive confirmation")
-		}
-		answer, err := r.line("确认卸载 Realm（含服务与二进制）？")
-		if !yes(answer) && err == nil {
-			fmt.Fprintln(r.output, r.loc.T("已取消"))
-		}
-		if err != nil || !yes(answer) {
+		g := guide{r.output, r.ui, r.loc}
+		g.heading("卸载 Realm")
+		ok, err := r.opts.confirmUninstall(r.ui, r.loc, r.output, r.loc.T("确认卸载 Realm（含服务与二进制）？")+" [y/N]: ")
+		if err != nil || !ok {
 			return err
 		}
-		answer, err = r.line("同时删除规则配置目录")
-		if err != nil {
-			return err
-		}
-		return realm.Uninstall(ctx, r.control, yes(answer))
+		return r.uninstall(ctx)
 	default:
 		return fmt.Errorf("unknown Realm command %q", action)
 	}

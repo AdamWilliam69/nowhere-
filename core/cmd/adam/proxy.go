@@ -122,21 +122,17 @@ func (p proxyCLI) run(action string, args []string) error {
 		}
 		return proxy.RepairCaddy(ctx, p.control)
 	case "uninstall":
-		if !p.interactive() || p.opts.AssumeYes {
-			return fmt.Errorf("proxy uninstall requires interactive confirmation")
+		title, question := "卸载 Caddy", "确认卸载 Caddy（含服务与二进制）？"
+		if p.tunnel {
+			title, question = "停用 / 卸载 cloudflared", "确认卸载 cloudflared（含服务与二进制）？"
 		}
-		ok, err := p.confirm("确认卸载？")
-		if !ok && err == nil {
-			fmt.Fprintln(p.output, p.loc.T("已取消"))
-		}
+		g := guide{p.output, p.ui, p.loc}
+		g.heading(title)
+		ok, err := p.opts.confirmUninstall(p.ui, p.loc, p.output, p.loc.T(question)+" [y/N]: ")
 		if err != nil || !ok {
 			return err
 		}
-		purge, err := p.confirm("同时删除配置目录")
-		if err != nil {
-			return err
-		}
-		return proxy.Uninstall(ctx, p.control, p.tunnel, purge)
+		return p.uninstall(ctx)
 	}
 	if p.tunnel {
 		switch action {

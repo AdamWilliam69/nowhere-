@@ -254,7 +254,13 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 			return err
 		}
 	}
-	files := []string{binary, binary + ".previous", unitPath(ctl.Init), runtimeFile, probe.PinPath}
+	const hooks = "/etc/letsencrypt/renewal-hooks/"
+	files := []string{
+		binary, binary + ".previous", unitPath(ctl.Init), runtimeFile, probe.PinPath, dir + "/role",
+		dir + "/cert-sync.sh", hooks + "deploy/adam-sync-nowhere.sh", hooks + "deploy/restart-nowhere.sh",
+		hooks + "pre/stop-nowhere.sh", hooks + "post/start-nowhere.sh",
+		"/run/nowhere-stopped-by-certbot", "/run/nowhere-certbot-renewing",
+	}
 	for _, path := range files {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err

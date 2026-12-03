@@ -93,3 +93,27 @@ func replaceAlias(dir, name, target string) error {
 	}
 	return os.Rename(link, filepath.Join(dir, name))
 }
+
+// RemoveShortcuts removes Adam's entrypoints while retaining the manager.
+func RemoveShortcuts(dir string) error {
+	var result error
+	for _, name := range aliases {
+		path := filepath.Join(dir, name)
+		if target, err := os.Readlink(path); err == nil {
+			switch target {
+			case "adam-core", "./adam-core", filepath.Join(dir, "adam-core"),
+				"adam-nowhere-manager.sh", "./adam-nowhere-manager.sh", filepath.Join(dir, "adam-nowhere-manager.sh"):
+				result = errors.Join(result, os.Remove(path))
+			}
+			continue
+		}
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() <= 32<<10 {
+			data, err := os.ReadFile(path)
+			if err == nil && bytes.HasPrefix(data, []byte("#!")) &&
+				(bytes.Contains(data, []byte("/usr/local/bin/adam-core")) || bytes.Contains(data, []byte("/usr/local/bin/adam-nowhere-manager.sh"))) {
+				result = errors.Join(result, os.Remove(path))
+			}
+		}
+	}
+	return result
+}

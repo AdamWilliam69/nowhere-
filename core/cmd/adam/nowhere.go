@@ -134,10 +134,7 @@ func (n nowhereCLI) run(action string, args []string) error {
 		if fs.NArg() != 0 {
 			return fmt.Errorf("unexpected arguments")
 		}
-		if ok, err := n.opts.confirmUninstall(n.ui, n.loc, n.out, n.loc.T("卸载 Nowhere? [y/N] ")); err != nil || !ok {
-			return err
-		}
-		return nowhere.Uninstall(ctx, n.control, *purge)
+		return n.uninstall(ctx, adam, *purge)
 	}
 	return fmt.Errorf("unknown Nowhere command %q", action)
 }

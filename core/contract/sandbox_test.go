@@ -199,6 +199,47 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.require(strings.Contains(egress.stdout, f.read("/etc/nowhere/egress-config.txt")), "install should print egress-config.txt")
 	f.success(f.grep("", "-Fq", "NOWHERE_EGRESS=", "/etc/nowhere/.service.env"))
 	t.Logf("%s: installed Nowhere Egress using the Portal's printed connection string", lang)
+
+	f.success(run("proxy", "install", "--email", "admin@example.test"))
+	f.success(run("proxy", "tunnel", "install"))
+	f.write(filepath.Join(tmp, "tunnel-token"), "Fixture_token_value\n")
+	f.success(run("tunnel", "token", "--file", filepath.Join(tmp, "tunnel-token")))
+	const legacyHook = "/etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh"
+	f.mkdirAll(filepath.Dir(legacyHook))
+	f.write(legacyHook, "#!/bin/sh\n")
+	f.write(filepath.Join(filepath.Dir(legacyHook), "unrelated.sh"), "#!/bin/sh\n")
+
+	cancelled := f.terminal("16\nn\n0\n", adam, "nowhere")
+	expect(cancelled, "16) Uninstall Nowhere", "16) 卸载 Nowhere")
+	expect(cancelled, "Cancelled", "已取消")
+	f.checkFile("/usr/local/bin/nowhere", "-x", true)
+	removed := f.terminal("y\ny\ny\ny\ny\ny\ny\n", adam, "nowhere", "uninstall", "--purge")
+	expect(removed, "Confirm uninstall", "确认卸载")
+	expect(removed, "Also uninstall Realm port forwarding?", "是否同时卸载 Realm 端口转发？")
+	expect(removed, "Also uninstall reverse proxy", "是否同时卸载域名反代")
+	expect(removed, "Realm uninstalled", "Realm 已卸载")
+	expect(removed, "Caddy uninstalled", "Caddy 已卸载")
+	expect(removed, "cloudflared uninstalled", "cloudflared 已卸载")
+	expect(removed, "Nowhere uninstalled", "Nowhere 已卸载")
+	for _, path := range []string{
+		legacyHook, "/etc/nowhere", "/etc/adam-realm", "/etc/adam-caddy", "/etc/adam-cloudflared",
+		"/usr/local/bin/nowhere", "/usr/local/bin/nowhere.previous", "/usr/local/bin/realm",
+		"/usr/local/bin/caddy", "/usr/local/bin/cloudflared", "/var/lib/adam-caddy",
+		"/usr/local/bin/adam", "/usr/local/bin/zt", "/usr/local/bin/pz", "/usr/local/bin/cxpz", "/usr/local/bin/cq",
+	} {
+		f.checkFile(path, "-e", false)
+	}
+	for _, unit := range []string{"nowhere", "adam-realm", "adam-caddy", "adam-cloudflared"} {
+		f.checkFile("/etc/systemd/system/"+unit+".service", "-e", false)
+		f.checkFile(filepath.Join(tmp, unit+".active"), "-e", false)
+	}
+	for _, path := range []string{
+		filepath.Join(filepath.Dir(legacyHook), "unrelated.sh"), "/usr/local/bin/adam-core",
+		"/usr/local/bin/snell-server", "/opt/adam-xray/xray", "/etc/snell", "/etc/adam-xray",
+	} {
+		f.checkFile(path, "-e", true)
+	}
+	t.Log("cancelled uninstall, then verified selective purge of Nowhere, Realm, both proxies and shortcuts")
 }
 
 func init() {
