@@ -62,7 +62,6 @@ func (r Registry) SyncFirewall(ctx context.Context, backend string) error {
 	return nil
 }
 
-
 // SyncActiveFirewall syncs the registry's firewall rules to every firewall
 // backend that is actually active on this host: ufw when `ufw status`
 // reports active, and firewalld when `firewall-cmd --state` reports
