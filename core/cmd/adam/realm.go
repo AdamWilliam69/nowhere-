@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/ports"
@@ -94,6 +95,27 @@ func (r realmCLI) run(action string, args []string) error {
 		g := guide{r.output, r.ui, r.loc}
 		return g.serviceLogs(r.ui.IsTerminal() && !r.opts.NonInteractive, "实时日志（Ctrl+C 返回）", realm.ServiceLogs, r.control)
 	case "test":
+		if interactive {
+			rules, err := realm.Rules()
+			if err != nil {
+				return err
+			}
+			var targets []forwardTarget
+			for _, rule := range rules {
+				v := rule.Values
+				target := forwardTarget{rule.ID, v["RULE_REMARK"], v["RULE_PROTO"],
+					net.JoinHostPort(strings.Trim(v["RULE_RHOST"], "[]"), v["RULE_RPORT"]), nil}
+				for extra := range strings.SplitSeq(v["RULE_EXTRA_REMOTES"], ",") {
+					extra = strings.TrimSpace(extra)
+					if host, port, err := net.SplitHostPort(extra); err == nil && config.IsSafeHost(host) && validPort(port) {
+						target.extra = append(target.extra, extra)
+					}
+				}
+				targets = append(targets, target)
+			}
+			g.forwardTargets(ctx, targets)
+			return ctx.Err()
+		}
 		return realm.TestConnections(ctx, r.output)
 	}
 	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {

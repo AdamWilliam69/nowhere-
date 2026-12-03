@@ -146,6 +146,9 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 			}
 		}
 	}
+	if err != nil && interactive {
+		return fmt.Errorf("%s: %w", loc.T("备份打包或加密失败"), err)
+	}
 	return err
 }
 
@@ -182,7 +185,7 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	}
 	if live && archive == "" && ui.IsTerminal() && !opts.NonInteractive {
 		var err error
-		archive, err = ui.Line(loc.T("备份文件路径") + " ")
+		archive, err = ui.Line(loc.T("备份文件路径（.tgz 或 .tgz.enc）:") + " ")
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -201,6 +204,13 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 		root, err = isolatedRoot(root)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
+	interactive := live && ui.IsTerminal() && !opts.NonInteractive
+	if interactive {
+		if _, err := os.Stat(archive); os.IsNotExist(err) {
+			fmt.Fprintln(stderr, loc.T("找不到备份文件："), archive)
 			return 1
 		}
 	}
@@ -227,6 +237,9 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 		defer os.RemoveAll(tmp)
 		work = filepath.Join(tmp, "backup.tgz")
 		if err := backup.DecryptFile(archive, work, passphrase); err != nil {
+			if interactive {
+				fmt.Fprintln(stderr, loc.T("解密失败（口令错误或文件损坏）"))
+			}
 			fmt.Fprintln(stderr, err)
 			return 1
 		}

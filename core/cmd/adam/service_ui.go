@@ -3,14 +3,23 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
+	"os/exec"
 	"os/signal"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/doctor"
+	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
 	"github.com/siyep/nowhere-/core/internal/xray"
@@ -157,4 +166,170 @@ func (x xrayCLI) status(ctx context.Context) error {
 	fmt.Fprintln(x.out, x.loc.T("版本通道 :"), channel, x.loc.T("自动更新:"), auto)
 	fmt.Fprintln(x.out, x.loc.T("节点数量 :"), len(nodes))
 	return ctx.Err()
+}
+
+func (g guide) doctor(rep doctor.Report) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	g.heading("一键诊断（只读，不改任何配置）")
+	fmt.Fprintln(g.out, g.loc.T("管理脚本 :"), rep.ScriptVersion, g.loc.T("（适配 Nowhere"), rep.TargetNWVersion+g.loc.T("） 语言：")+rep.Lang)
+	for _, item := range []struct {
+		name, state string
+		version     func(context.Context) (string, error)
+	}{
+		{"Nowhere", rep.Services.Nowhere.State, nowhere.Version},
+		{"Snell", rep.Services.Snell.State, snell.Version},
+		{"Xray", rep.Services.Xray.State, xray.Version},
+	} {
+		version := g.loc.T("未安装")
+		if item.state != "not-installed" {
+			value, _ := item.version(ctx)
+			version = firstValue(value, g.loc.T("未知版本"))
+		}
+		fmt.Fprint(g.out, "  ", item.name, " : ", version, " · ", menuState(g.loc, item.state))
+		if item.name == "Nowhere" {
+			fmt.Fprint(g.out, " ", g.loc.T("· 角色"), " ", rep.Services.Nowhere.Role)
+		}
+		fmt.Fprintln(g.out)
+	}
+	fmt.Fprintln(g.out, "  Realm :", menuState(g.loc, rep.Services.Realm.State))
+	fmt.Fprintln(g.out, " ", g.loc.T("域名反代"), ": Caddy", caddyState(g.loc, "", rep.Services.Caddy),
+		"/ Cloudflare Tunnel", menuState(g.loc, rep.Services.Cloudflared.State))
+	if adam, err := os.Executable(); err == nil {
+		if _, err := exec.LookPath("/usr/local/bin/adam"); err == nil {
+			fmt.Fprintln(g.out, g.loc.T("快捷命令 adam：正常（指向"), adam+g.loc.T("）"))
+		} else {
+			fmt.Fprintln(g.out, g.loc.T("快捷命令 adam 不可用：请执行"), adam, "shortcuts", g.loc.T("或重新运行安装脚本"))
+		}
+	}
+	fmt.Fprintln(g.out, g.loc.T("保活巡检 :"), menuState(g.loc, rep.Timers.Watchdog),
+		g.loc.T("每日维护 :"), menuState(g.loc, rep.Timers.Maintain))
+	switch rep.NTPSync {
+	case "synced":
+		fmt.Fprintln(g.out, g.loc.T("时钟同步 :"), "NTP", g.loc.T("已同步"))
+	case "unsynced":
+		g.print("系统时钟未 NTP 同步！Xray REALITY maxTimeDiff 仅容忍 ±60s，建议开启 timedatectl set-ntp true")
+	default:
+		fmt.Fprintln(g.out, g.loc.T("时钟同步 :"), g.loc.T("未知（容器/精简环境）"))
+	}
+	g.print("", "监听端口（ss）：")
+	if _, err := exec.LookPath("ss"); err != nil {
+		g.print("ss 工具缺失，无法列出监听端口（请安装 iproute2）")
+	} else {
+		for _, entry := range rep.Listeners {
+			fmt.Fprintln(g.out, " ", entry.Service, entry.Spec())
+		}
+		for _, pair := range []choice{
+			{"tcp", "（无 Nowhere/Snell/Xray/Realm/Caddy 的 TCP 监听）"},
+			{"udp", "（无 Nowhere/Snell/Xray/Realm/Caddy 的 UDP 监听）"},
+		} {
+			if !slices.ContainsFunc(rep.Listeners, func(p ports.Reservation) bool { return p.Proto == pair.value }) {
+				g.print(pair.label)
+			}
+		}
+	}
+	g.doctorCertificates()
+	if rep.PermIssueCount == 0 {
+		g.print("敏感文件权限巡检：正常")
+	} else {
+		g.print("权限告警项:")
+		for _, issue := range rep.PermIssues {
+			fmt.Fprintln(g.out, "  -", issue)
+		}
+	}
+	if jail, err := config.ReadINI("/etc/fail2ban/jail.d/adam-sshd.local"); err == nil && jail["port"] != "" {
+		raw := jail["port"]
+		configured := make(map[int]bool)
+		for _, field := range strings.Fields(strings.ReplaceAll(raw, ",", " ")) {
+			port, _ := strconv.Atoi(field)
+			if strings.EqualFold(field, "ssh") {
+				port = 22
+			}
+			configured[port] = true
+		}
+		detected := ports.SSHPorts(ctx, "")
+		if len(detected) > 0 && (len(configured) != len(detected) ||
+			slices.ContainsFunc(detected, func(p int) bool { return !configured[p] })) {
+			fmt.Fprint(g.out, g.loc.T("Fail2ban 监控的 SSH 端口（"), raw,
+				g.loc.T("）与当前 SSH 端口（"), detected, g.loc.T("）不一致，建议在 Fail2ban 菜单重新应用"), "\n")
+		}
+	}
+	fmt.Fprintln(g.out, g.loc.T("防火墙")+":", menuState(g.loc, rep.Firewall))
+	fmt.Fprintln(g.out, g.loc.T("磁盘："), rep.DiskAvailMB, "MiB")
+	g.print("最近错误日志（nowhere，5 行）：")
+	output, err := (execx.Runner{}).Output(ctx, "journalctl", "-u", "nowhere", "-p", "err", "-n", "5", "--no-pager", "-o", "cat")
+	if err != nil || len(output) == 0 {
+		g.print("（无）")
+	} else {
+		fmt.Fprint(g.out, string(output))
+	}
+}
+
+func (g guide) doctorCertificates() {
+	root := firstValue(os.Getenv("ADAM_NOWHERE_DIR"), "/etc/nowhere")
+	now := time.Now()
+	for _, st := range cert.ManagedStatus("", root, now) {
+		if st.TLSMode == "1" {
+			if st.Fingerprint == "" {
+				g.print("tls=1 且无指纹记录文件，请用 Nowhere 菜单 10 生成")
+			} else {
+				fmt.Fprintln(g.out, g.loc.T("tls=1 当前指纹见"), probe.PinPath)
+			}
+			continue
+		}
+		if _, err := cert.ParseLeafCert(st.SourceCert); err != nil {
+			fmt.Fprintln(g.out, g.loc.T("证书文件无法读取："), st.SourceCert)
+		} else {
+			fmt.Fprintln(g.out, st.Service, st.Domain, g.loc.T("证书剩余"), st.SourceDaysLeft, g.loc.T("天"))
+		}
+		if st.RuntimeCert == "" || st.RuntimeCert == st.SourceCert {
+			continue
+		}
+		if _, err := cert.ParseLeafCert(st.RuntimeCert); err != nil {
+			fmt.Fprintln(g.out, g.loc.T("运行证书副本无法读取："), st.RuntimeCert)
+		} else if st.RuntimeDays < 0 {
+			fmt.Fprintln(g.out, g.loc.T("运行证书副本已过期"), -st.RuntimeDays, g.loc.T("天"), st.RuntimeCert)
+		} else {
+			fmt.Fprintln(g.out, g.loc.T("运行证书副本剩余约"), st.RuntimeDays, g.loc.T("天"), st.RuntimeCert)
+		}
+		if st.SyncState == "drift" {
+			fmt.Fprintln(g.out, g.loc.T("运行证书副本与源证书不一致，建议执行 adam repair 同步："), st.RuntimeCert)
+		}
+	}
+}
+
+type forwardTarget struct {
+	id, remark, protocol, remote string
+	extra                        []string
+}
+
+func (g guide) forwardTargets(ctx context.Context, targets []forwardTarget) {
+	g.heading("转发目标连通性测试（TCP 握手延迟）")
+	if len(targets) == 0 {
+		g.print("暂无可测试的规则")
+	}
+	dialer := net.Dialer{Timeout: 3 * time.Second}
+	probe := func(address string) string {
+		start := time.Now()
+		conn, err := dialer.DialContext(ctx, "tcp", address)
+		if err != nil {
+			return err.Error()
+		}
+		elapsed := time.Since(start).Round(time.Millisecond)
+		conn.Close()
+		return "OK " + elapsed.String()
+	}
+	for _, target := range targets {
+		if ctx.Err() != nil {
+			return
+		}
+		if target.protocol == "udp" {
+			fmt.Fprintln(g.out, "  ["+target.id+"]", target.remote, g.loc.T("跳过（纯 UDP 无法做 TCP 握手探测）"), target.remark)
+			continue
+		}
+		fmt.Fprintln(g.out, "  ["+target.id+"]", target.remote, probe(target.remote), target.remark)
+		for _, extra := range target.extra {
+			fmt.Fprintln(g.out, "    └─ [LB]", extra, probe(extra))
+		}
+	}
 }

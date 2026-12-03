@@ -2958,3 +2958,4 @@ WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for
 更换证书方式 / 域名	Switch certificate method or domain
 （还没有节点，用「2) 添加节点」创建）	(No nodes yet. Use 2) Add node to create one.)
 需要重启才会切换到新内核。重启后可用本菜单「8) 查看当前状态」确认，再用「1) TCP 调优」启用 BBR	Reboot to switch to the new kernel. Then use 8) View current status to verify it and 1) TCP tuning to enable BBR.
+备份文件路径（.tgz 或 .tgz.enc）:	Backup file path (.tgz or .tgz.enc):

@@ -2,6 +2,7 @@ package contract
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -187,8 +188,14 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(rotated, "Hot-rotate / edit Xray node", "热更新 / 编辑 Xray 节点")
 	expect(rotated, "Node hot-updated", "节点已热更新")
 	f.require(beforeRotation != f.read(tlsFragments[0]), "XHTTP rotation did not update the fragment")
-	forward := f.terminal("Fixture\n2\n0.0.0.0\n19719\ntarget.example.test\n8443\nn\n", adam, "xray", "fwd", "add")
+	proxyAddress := strings.TrimSpace(f.read(filepath.Join(tmp, "address")))
+	proxyHost, proxyPort, err := net.SplitHostPort(proxyAddress)
+	f.check(err)
+	forward := f.terminal("Fixture\n2\n0.0.0.0\n19719\n"+proxyHost+"\n"+proxyPort+"\nn\n", adam, "xray", "fwd", "add")
 	expect(forward, "Add Xray port forwarding", "添加 Xray 端口转发")
+	forwardTest := f.terminal("", adam, "xray", "fwd", "test")
+	expect(forwardTest, "TCP handshake latency", "TCP 握手延迟")
+	expect(forwardTest, proxyAddress+" OK ", proxyAddress+" OK ")
 	expect(f.terminal("1\n", adam, "xray", "fwd", "toggle"), "Rule status changed", "规则状态已切换")
 	expect(f.terminal("1\nn\n", adam, "xray", "fwd", "delete"), "Confirm deleting rule", "确认删除规则")
 	f.checkFile("/etc/adam-xray/forward/f01.env", "-f", true)
@@ -217,6 +224,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(realm, "Installation complete", "安装完成")
 	reinstall := f.terminal("n\n", adam, "realm", "install")
 	expect(reinstall, "Reinstall anyway?", "仍要重新安装？")
+	expect(f.terminal("", adam, "realm", "test"), "No rules to test", "暂无可测试的规则")
 	realmRule := f.terminal("Fixture\n2\n0.0.0.0\n19670\ntarget.example.test\n8443\nn\nn\nn\n", adam, "realm", "add")
 	expect(realmRule, "Configure multi-target load balancing", "配置多目标负载均衡")
 	expect(realmRule, "Configure a WS / TLS / WSS two-ended", "配置 WS / TLS / WSS 双端加密隧道")
@@ -264,6 +272,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	for _, name := range []string{"nowhere", "xray", "snell", "realm"} {
 		f.success(f.grep(diagnostics.stdout, "-Fq", "\""+name+"\""))
 	}
+	doctor := f.terminal("", adam, "doctor")
+	expect(doctor, "One-click diagnostics", "一键诊断")
+	expect(doctor, "Recent error log (nowhere, 5 lines)", "最近错误日志（nowhere，5 行）")
+	expect(doctor, "portal.example.test", "portal.example.test")
 	t.Log("installed Xray, Snell and Realm and ran doctor")
 	health := f.terminal("", adam, "xray", "health")
 	for _, expected := range []string{"19668", "TCP", "UDP"} {
@@ -283,6 +295,13 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("13\nn\n\n0\n", adam, "maintain", "menu"), "Backup complete", "备份完成")
 	archives := glob(filepath.Join(tmp, "backups", "*.tgz"))
 	equal(f, len(archives), 1)
+	missing := f.terminal(filepath.Join(tmp, "missing.tgz")+"\n", adam, "restore")
+	f.require(!missing.ok(), "restoring a missing archive should fail")
+	missingMessage := "Backup file not found"
+	if lang == "zh" {
+		missingMessage = "找不到备份文件"
+	}
+	f.require(strings.Contains(missing.stdout+missing.stderr, missingMessage), missing.stdout+missing.stderr)
 	f.success(run("restore", archives[0], "--validate-only"))
 	const config = "/etc/snell/snell-server.conf"
 	original := f.read(config)

@@ -179,7 +179,12 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 			fmt.Fprint(stdout, js)
 			return 0
 		}
-		printDoctorText(stdout, rep, loc)
+		ui := opts.prompter(stderr)
+		if ui.IsTerminal() && !opts.NonInteractive && os.Getenv("ADAM_ROOT_PREFIX") == "" {
+			guide{stdout, ui, loc}.doctor(rep)
+		} else {
+			printDoctorText(stdout, rep, loc)
+		}
 		return 0
 
 	case "tune":

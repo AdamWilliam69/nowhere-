@@ -51,6 +51,24 @@ func (x xrayCLI) forward(ctx context.Context, args []string) error {
 		if len(args) == 1 {
 			id = args[0]
 		}
+		if x.ui.IsTerminal() && !x.opts.NonInteractive {
+			rules, err := xray.ForwardRules()
+			if err != nil {
+				return err
+			}
+			var targets []forwardTarget
+			for _, rule := range rules {
+				if id == "" || id == rule.ID {
+					targets = append(targets, forwardTarget{rule.ID, rule.Remark, rule.Network,
+						net.JoinHostPort(rule.Target, strconv.Itoa(rule.Remote)), nil})
+				}
+			}
+			if id != "" && len(targets) == 0 {
+				return fmt.Errorf("%s %s", x.loc.T("找不到规则"), id)
+			}
+			guide{x.out, x.ui, x.loc}.forwardTargets(ctx, targets)
+			return ctx.Err()
+		}
 		return xray.TestForward(ctx, x.out, id)
 	case "status", "logs":
 		return x.run(action, args)
