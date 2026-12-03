@@ -82,12 +82,20 @@ func (n nowhereCLI) run(action string, args []string) error {
 		}
 		return err
 	case "status":
+		if n.ui.IsTerminal() && !n.opts.NonInteractive {
+			return n.status(ctx)
+		}
 		return nowhere.Status(ctx, n.control)
 	case "logs":
-		return nowhere.Logs(context.Background(), n.control, n.ui.IsTerminal() && !n.opts.NonInteractive)
+		g := guide{n.out, n.ui, n.loc}
+		return g.serviceLogs(n.ui.IsTerminal() && !n.opts.NonInteractive, "实时日志（Ctrl+C 退出）", nowhere.Logs, n.control)
 	case "config", "links":
 		return n.showConfig(ctx, args)
 	case "fingerprint":
+		if n.ui.IsTerminal() && !n.opts.NonInteractive && nowhere.Role() == "egress" {
+			guide{n.out, n.ui, n.loc}.print("本机是 Egress 角色，没有监听证书；Portal 的证书指纹请在 Portal 机上查看")
+			return nil
+		}
 		fp, err := nowhere.Fingerprint(ctx, n.control.Init)
 		if err == nil {
 			fmt.Fprintln(n.out, fp)
@@ -162,7 +170,7 @@ func (n nowhereCLI) run(action string, args []string) error {
 		}
 		return err
 	case "restart":
-		return nowhere.Restart(ctx, n.control)
+		return n.restart(ctx)
 	case "repair":
 		return nowhere.Repair(ctx, n.control, adam)
 	case "auto":
@@ -357,8 +365,8 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	}
 	var version string
 	var err error
-	if interactive && action == "install" {
-		version, err = n.installGuidedPortal(ctx, &options, install)
+	if interactive {
+		version, err = n.installGuidedPortal(ctx, action, &options, install)
 		if err == errWizardCanceled {
 			return nil
 		}

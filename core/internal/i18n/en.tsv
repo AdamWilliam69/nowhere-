@@ -2955,3 +2955,4 @@ WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for
 输入规则序号（回车取消）:	Enter the rule number (Enter to cancel):
 伪装 Host（如 cdn.example.com）	Camouflage Host (e.g. cdn.example.com)
 伪装域名 Host/SNI（如 cdn.example.com）	Camouflage Host/SNI (e.g. cdn.example.com)
+更换证书方式 / 域名	Switch certificate method or domain

@@ -60,9 +60,13 @@ func (s snellCLI) run(action string, args []string) error {
 		}
 		return err
 	case "status":
+		if s.interactive() {
+			return s.status(ctx)
+		}
 		return snell.Status(ctx, s.control)
 	case "logs":
-		return snell.Logs(context.Background(), s.control, s.interactive())
+		g := guide{s.out, s.ui, s.loc}
+		return g.serviceLogs(s.interactive(), "实时日志（Ctrl+C 返回）", snell.Logs, s.control)
 	case "health":
 		if s.interactive() {
 			return s.health(ctx)
@@ -91,7 +95,18 @@ func (s snellCLI) run(action string, args []string) error {
 		}
 		return nil
 	case "restart":
-		return snell.Repair(ctx, s.control)
+		err := snell.Repair(ctx, s.control)
+		if !s.interactive() {
+			return err
+		}
+		if err == nil {
+			guide{s.out, s.ui, s.loc}.print("Snell 已重启（含全部附加端口）")
+			return nil
+		}
+		if s.control.Init == "systemd" {
+			_ = s.control.Runner.Run(ctx, "journalctl", "-u", "snell", "-n", "15", "--no-pager")
+		}
+		return fmt.Errorf("%s %w", s.loc.T("重启后未检测到服务正常监听："), err)
 	case "uninstall":
 		return s.uninstall(ctx)
 	default:

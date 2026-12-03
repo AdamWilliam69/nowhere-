@@ -64,7 +64,11 @@ func (p proxyCLI) run(action string, args []string) error {
 	case "status":
 		return proxy.ServiceStatus(ctx, p.control, p.tunnel)
 	case "logs":
-		return proxy.ServiceLogs(context.Background(), p.control, p.tunnel, p.interactive())
+		g := guide{p.output, p.ui, p.loc}
+		logs := func(ctx context.Context, control service.Controller, follow bool) error {
+			return proxy.ServiceLogs(ctx, control, p.tunnel, follow)
+		}
+		return g.serviceLogs(p.interactive(), "实时日志（Ctrl+C 返回）", logs, p.control)
 	case "list":
 		if !p.tunnel {
 			return p.list(len(args) == 1 && args[0] == "--json")

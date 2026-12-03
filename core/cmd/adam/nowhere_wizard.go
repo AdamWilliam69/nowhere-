@@ -446,7 +446,7 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 	}
 }
 
-func (n nowhereCLI) installGuidedPortal(ctx context.Context, options *nowhere.InstallOptions, install func() (string, error)) (string, error) {
+func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, options *nowhere.InstallOptions, install func() (string, error)) (string, error) {
 	g := guide{n.out, n.ui, n.loc}
 	for {
 		version, err := g.retryDownloads(ctx, install)
@@ -458,12 +458,21 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, options *nowhere.In
 		w := portalWizard{guide: g, ctx: ctx, v: options.Values, dns: &options.DNS}
 		var next string
 		var promptErr error
+		stop := choice{"0", "取消"}
+		stopWithDraft := stop
+		if action == "install" {
+			stop = choice{"0", "暂停并保留安装草稿"}
+			stopWithDraft = choice{"0", "暂停并保留安装草稿（修好 DNS/80端口 后重新运行安装即可继续）"}
+		}
+		if field.Step == "listeners" && action == "migrate-tls2" {
+			return version, err
+		}
 		if field.Step == "listeners" {
 			next, promptErr = g.choose("目标端口被占用，请选择处理方式（无需从头填写）：", "edit",
 				choice{"edit", "立即更换监听端口并重新检测（推荐）"},
 				choice{"retry", "重新检测当前端口（如果你已停掉占用进程）"},
 				choice{"force", "忽略占用强制继续"},
-				choice{"0", "暂停并保留安装草稿"})
+				stop)
 			if next == "force" {
 				options.IgnoreOccupiedPorts = true
 			}
@@ -472,14 +481,17 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, options *nowhere.In
 				w.listeners()
 			}
 		} else {
+			method := "更换证书方式 / 域名（如改用 DNS-01 或自签 tls=1）"
+			if action == "migrate-tls2" {
+				method = "更换证书方式 / 域名"
+			}
 			next, promptErr = g.choose("证书申请未成功，请选择下一步（无需从头填写配置）：", "retry",
 				choice{"retry", "重试当前证书申请"},
 				choice{"credentials", "重新输入 Cloudflare / DNS 凭证并重试"},
-				choice{"edit", "更换证书方式 / 域名（如改用 DNS-01 或自签 tls=1）"},
-				choice{"0", "暂停并保留安装草稿（修好 DNS/80端口 后重新运行安装即可继续）"})
+				choice{"edit", method}, stopWithDraft)
 			switch next {
 			case "edit":
-				w.certificate(false)
+				w.certificate(action == "migrate-tls2")
 			case "credentials":
 				*w.dns = acme.DNSOptions{Plugin: w.v["DNS_API_VALUE"]}
 				w.err = promptDNS(g, w.v["CERT_METHOD_VALUE"], w.dns)
@@ -489,6 +501,10 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, options *nowhere.In
 			return "", errors.Join(promptErr, w.err)
 		}
 		if next == "0" {
+			if action != "install" {
+				g.print("已取消")
+				return "", errWizardCanceled
+			}
 			if err := portal.SaveDraft(options.Values); err != nil {
 				return "", err
 			}

@@ -88,8 +88,12 @@ func (x xrayCLI) run(action string, args []string) error {
 	case "fwd":
 		return x.forward(ctx, args)
 	case "logs":
-		return xray.Logs(context.Background(), x.control, x.ui.IsTerminal() && !x.opts.NonInteractive)
+		g := guide{x.out, x.ui, x.loc}
+		return g.serviceLogs(x.ui.IsTerminal() && !x.opts.NonInteractive, "实时日志（Ctrl+C 返回）", xray.Logs, x.control)
 	case "status":
+		if x.ui.IsTerminal() && !x.opts.NonInteractive {
+			return x.status(ctx)
+		}
 		return xray.Status(ctx, x.control)
 	case "health":
 		if !x.opts.NonInteractive && x.ui.IsTerminal() {
@@ -117,7 +121,11 @@ func (x xrayCLI) run(action string, args []string) error {
 		}
 		return err
 	case "restart":
-		return xray.Restart(ctx, x.control)
+		err := xray.Restart(ctx, x.control)
+		if err == nil && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			guide{x.out, x.ui, x.loc}.print("Xray 已重启")
+		}
+		return err
 	case "repair":
 		return xray.Repair(ctx, x.control)
 	case "cnblock":

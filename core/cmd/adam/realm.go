@@ -70,7 +70,8 @@ func (r realmCLI) run(action string, args []string) error {
 	case "status":
 		return realm.ServiceStatus(ctx, r.control)
 	case "logs":
-		return realm.ServiceLogs(context.Background(), r.control, r.ui.IsTerminal() && !r.opts.NonInteractive)
+		g := guide{r.output, r.ui, r.loc}
+		return g.serviceLogs(r.ui.IsTerminal() && !r.opts.NonInteractive, "实时日志（Ctrl+C 返回）", realm.ServiceLogs, r.control)
 	case "test":
 		return realm.TestConnections(ctx, r.output)
 	}

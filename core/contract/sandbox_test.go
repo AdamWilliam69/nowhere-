@@ -119,9 +119,11 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	t.Logf("%s: installed Nowhere with TLS=1, verified both transports and migrated it to TLS=2", lang)
 
 	f.setenv("TEST_PEMS", "/fixtures/cert-fixture")
-	f.stub(filepath.Join(tmp, "bin", "certbot"), "apply-live-certbot")
-	migrated := f.terminal("1\n\nadmin@example.test\ny\ny\n", adam, "nowhere", "migrate-tls2")
+	f.stub(filepath.Join(tmp, "bin", "certbot"), "sandbox-certbot")
+	f.touch(filepath.Join(tmp, "certbot-fail-once"))
+	migrated := f.terminal("1\n\nadmin@example.test\ny\n1\ny\n", adam, "nowhere", "migrate-tls2")
 	expect(migrated, "currently resolves to no A/AAAA", "当前解析不到任何 A/AAAA")
+	expect(migrated, "Retry current certificate issuance", "重试当前证书申请")
 	expect(migrated, "Run a renewal dry run now", "是否立即做一次续期演练")
 	expect(migrated, "Renewal dry run passed", "续期演练通过")
 	f.success(f.grep("", "-Fxq", "certbot renew --cert-name portal.example.test --non-interactive --dry-run", os.Getenv("TEST_CALLS")))
@@ -129,6 +131,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	certStatus := f.terminal("n\n", adam, "nowhere", "cert-status")
 	expect(certStatus, "Certificate status & renewal", "证书状态与续期")
 	expect(certStatus, "Trigger a manual renewal check", "是否立即手动触发一次续期检查")
+	status := f.terminal("", adam, "nowhere", "status")
+	expect(status, "Nowhere local instance snapshot", "Nowhere 本地实例快照")
+	expect(status, "Recent log (20 lines)", "最近日志（20行）")
+	f.success(f.grep("", "-Fxq", "-e", "-u nowhere -n 20 --no-pager", os.Getenv("TEST_CALLS")))
+	expect(f.terminal("", adam, "nowhere", "logs"), "Live logs (Ctrl+C to exit)", "实时日志（Ctrl+C 退出）")
+	expect(f.terminal("", adam, "nowhere", "restart"), "Restarted", "已重启")
 
 	xray := f.terminal("3\n26.52.2\nxray.example.test\nn\ny\n5\n19668\n\nFixture\n", adam, "xray", "install")
 	for _, prompt := range [][2]string{
@@ -143,6 +151,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		expect(xray, prompt[0], prompt[1])
 	}
 	expect(f.terminal("", adam, "xray", "update"), "Pinned to", "已固定在")
+	xrayStatus := f.terminal("", adam, "xray", "status")
+	expect(xrayStatus, "Node count :", "节点数量 :")
+	expect(xrayStatus, "pin (26.52.2)", "pin (26.52.2)")
+	expect(f.terminal("", adam, "xray", "logs"), "Live logs (Ctrl+C to go back)", "实时日志（Ctrl+C 返回）")
 	link := findLink(xray.stdout, "ss://")
 	f.require(strings.Contains(link, "@xray.example.test:19668"), "Xray link must use configured host and port")
 	checked += verifyTerminalQR(t, f, xray.stdout, []string{link}, "-m", "1")
@@ -161,6 +173,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		expect(snellInstaller, prompt[0], prompt[1])
 	}
 	f.success(f.grep("", "-Fq", "19669", "/etc/snell/snell-server.conf"))
+	snellStatus := f.terminal("", adam, "snell", "status")
+	expect(snellStatus, "Recent maintenance records", "最近的维护记录")
+	expect(snellStatus, "19669", "19669")
+	expect(f.terminal("", adam, "snell", "restart"), "Snell restarted", "Snell 已重启")
 
 	realm := f.terminal("", adam, "realm", "install")
 	expect(realm, "Install / update Realm", "安装 / 更新 Realm")
@@ -337,6 +353,14 @@ func contractSandboxInstall(t *testing.T, lang string) {
 }
 
 func init() {
+	stubHandlers["sandbox-certbot"] = func(f *fixture, program string, args []string) int {
+		fail := filepath.Join(os.Getenv("TEST_STATUS"), "certbot-fail-once")
+		if len(args) > 0 && args[0] == "certonly" && fileIs(fail, "-f") {
+			f.removeAll(fail)
+			return 1
+		}
+		return stubApplyLiveCertbot(f, program, args)
+	}
 	stubHandlers["sandbox-apt"] = func(f *fixture, _ string, args []string) int {
 		f.append(os.Getenv("TEST_CALLS"), "apt-get "+strings.Join(args, " ")+"\n")
 		return 1
