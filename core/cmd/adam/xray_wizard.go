@@ -16,6 +16,7 @@ var xrayReleaseTag = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){1,3}$`)
 func (x xrayCLI) guideInstall(ctx context.Context, options *xray.InstallOptions) error {
 	g := guide{x.out, x.ui, x.loc}
 	g.heading("安装 Xray（SS / VLESS）")
+	g.preflight("Xray-core", "/opt/adam-xray/xray", "/etc/adam-xray")
 	if xray.Installed() {
 		g.print("已安装 Xray，将按所选通道重装或切换版本，节点配置保留。")
 	}

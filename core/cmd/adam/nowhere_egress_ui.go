@@ -14,6 +14,7 @@ import (
 func (n nowhereCLI) guidedEgress(previous string) (uri, prelude, timeout string, err error) {
 	g := guide{n.out, n.ui, n.loc}
 	g.heading("本机安装为 Egress 服务")
+	g.preflight("Nowhere Egress", "/usr/local/bin/nowhere", "/etc/nowhere")
 	g.print("本机将作为出口机（Egress），主动回连 Portal；这会覆盖本机现有的 nowhere.service",
 		"Portal 侧必须已设 out=egress，并放行所选载体的端口（QUIC = UDP 端口，TLS = TCP 端口）")
 	if nowhere.Role() == "portal" {

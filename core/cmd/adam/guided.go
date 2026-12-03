@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -37,6 +38,11 @@ func (g guide) heading(message string) {
 		g.print(message)
 	}
 	g.print(menuDivider)
+}
+
+func (g guide) preflight(component, binary, dir string) {
+	fmt.Fprintf(g.out, "%s %s | %s %s | %s %s | %s %s\n", g.loc.T("安装预检："), component,
+		g.loc.T("架构:"), runtime.GOARCH, g.loc.T("二进制:"), binary, g.loc.T("配置目录:"), dir)
 }
 
 func (g guide) line(label string) (string, error) {

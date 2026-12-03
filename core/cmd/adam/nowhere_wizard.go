@@ -363,6 +363,7 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 		}
 	}
 	w := portalWizard{guide: guide{n.out, n.ui, n.loc}, ctx: ctx, v: values, dns: dns}
+	w.preflight("Nowhere Portal", "/usr/local/bin/nowhere", "/etc/nowhere")
 	certificate := func() { w.certificate(action == "migrate-tls2") }
 	if !resumed || action != "install" {
 		certificate()
@@ -375,6 +376,9 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 	} else {
 		w.print("已载入上次安装草稿（可直接确认或局部修改）")
 		dns.Plugin = values["DNS_API_VALUE"]
+		if method := values["CERT_METHOD_VALUE"]; method == "cloudflare-dns" || method == "letsencrypt-dns" {
+			w.print("草稿续装需要重新输入 DNS-01 API 凭证（草稿不保存明文密钥）：")
+		}
 		w.err = promptDNS(w.guide, values["CERT_METHOD_VALUE"], dns)
 	}
 	if w.err != nil {
@@ -462,10 +466,16 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, options *nowhere.In
 			}
 		} else {
 			next, promptErr = g.choose("证书申请未成功，请选择下一步（无需从头填写配置）：", "retry",
-				choice{"retry", "重新申请证书"}, choice{"edit", "修改 证书方式 / 域名 / 邮箱 / DNS 凭证"},
-				choice{"0", "暂停并保留安装草稿"})
-			if next == "edit" {
+				choice{"retry", "重试当前证书申请"},
+				choice{"credentials", "重新输入 Cloudflare / DNS 凭证并重试"},
+				choice{"edit", "更换证书方式 / 域名（如改用 DNS-01 或自签 tls=1）"},
+				choice{"0", "暂停并保留安装草稿（修好 DNS/80端口 后重新运行安装即可继续）"})
+			switch next {
+			case "edit":
 				w.certificate(false)
+			case "credentials":
+				*w.dns = acme.DNSOptions{Plugin: w.v["DNS_API_VALUE"]}
+				w.err = promptDNS(g, w.v["CERT_METHOD_VALUE"], w.dns)
 			}
 		}
 		if promptErr != nil || w.err != nil {

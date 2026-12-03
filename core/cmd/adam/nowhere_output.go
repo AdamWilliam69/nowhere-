@@ -9,6 +9,7 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
+	"github.com/siyep/nowhere-/core/internal/nowhere/egress"
 	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
 	"github.com/siyep/nowhere-/core/internal/nowhere/sharelink"
 )
@@ -201,4 +202,47 @@ func (n nowhereCLI) writePortalReport(out io.Writer, v map[string]string, server
 	note("cipher=aes 需要两端 ≥ v3.4.0，grade=core 需要两端 ≥ v3.5.0，Morph、grade、cipher 必须一致。")
 	note("分享链接和 anywhere:// 深链需要手机上的 Anywhere 支持 NW3。")
 	fmt.Fprintln(out, menuDivider)
+}
+
+func (n nowhereCLI) egressReport(version string) error {
+	values, err := nowhere.Settings("egress")
+	if err != nil {
+		return err
+	}
+	uri := values["NOWHERE_EGRESS"]
+	connection, err := egress.Parse(uri)
+	if err != nil {
+		return err
+	}
+	t := n.loc.T
+	var report strings.Builder
+	fmt.Fprintln(&report, menuDivider)
+	fmt.Fprintf(&report, "  %s (%s / NW3)\n", t("Nowhere Egress 连接信息"), version)
+	fmt.Fprintf(&report, "  %s : %s\n", t("更新时间"), time.Now().Format("2006-01-02 15:04:05"))
+	fmt.Fprintln(&report, menuDivider)
+	fmt.Fprintln(&report, t("【出口机启动参数（Egress URL，用于 systemd ExecStart）】"))
+	fmt.Fprintln(&report, uri)
+	fmt.Fprintln(&report)
+	fmt.Fprintln(&report, t("【说明】"))
+	fmt.Fprintf(&report, "  %s : %s/%s%s:%d\n", t("Portal 地址"), connection.Host, connection.Carrier, connection.Family, connection.Port)
+	fmt.Fprintf(&report, "  Morph : %t %s\n", connection.Morph, t("（须与 Portal 一致）"))
+	if connection.Morph {
+		fmt.Fprintf(&report, "  grade=%s / cipher=%s / %s=%s\n", connection.Grade, connection.Cipher,
+			t("Prelude 策略"), portal.Prelude(values["EGRESS_PRELUDE"]))
+	}
+	fmt.Fprintf(&report, "  %s : %s\n", t(timeoutInfo), firstValue(values["EGRESS_HANDSHAKE_TIMEOUT"], "auto"))
+	for _, message := range []string{
+		"本机角色    : Egress（主动回连 Portal，无需本机开放入站端口）",
+		"v3.3.0 起同一 Portal 可同时接受多台 Egress（TLS / QUIC 可混用，Portal 按先进先出轮转，不保证均衡）。",
+		"TLS 载体下每条 Flow 独占一条连接，本机会自动预建待命连接；BUSY 表示 Portal 的待命容量已满。",
+		"tls=1 时 pin 随 Portal 重启变化，Portal 重启后需在本机更新 egress.env 里的 pin 并重启服务。",
+	} {
+		fmt.Fprintf(&report, "  %s\n", t(message))
+	}
+	fmt.Fprintln(&report, menuDivider)
+	if err := config.WriteAtomic("/etc/nowhere/egress-config.txt", []byte(report.String()), 0o600); err != nil {
+		fmt.Fprintln(n.control.Runner.Err, err)
+	}
+	fmt.Fprint(n.out, report.String())
+	return nil
 }

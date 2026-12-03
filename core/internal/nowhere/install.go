@@ -38,6 +38,7 @@ type InstallOptions struct {
 	Values          map[string]string
 	Reconfigure     bool
 	PeersUpgraded   bool
+	RefreshBinary   bool
 	SyncPorts       bool
 	DNS             acme.DNSOptions
 	Progress        func(string)
@@ -170,7 +171,7 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		installedVersion.Major() == 3 && installedVersion.Compare(minimum) < 0
 	var candidate string
 	version = current
-	if current == "" || options.Tag != "" || upgradeEgress {
+	if current == "" || options.Tag != "" || upgradeEgress || options.RefreshBinary {
 		progress("下载 Nowhere 二进制")
 		work, err := os.MkdirTemp("", "adam-nowhere-install-")
 		if err != nil {

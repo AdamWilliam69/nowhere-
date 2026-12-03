@@ -2873,8 +2873,11 @@ REALITY 伪装站点（须支持 TLS 1.3 + HTTP/2，握手转发到站点的 443
 创建系统服务	Create the system service
 启动系统服务并检查监听端口	Start the service and check its listeners
 同步防火墙与保留端口	Sync firewall rules and reserved ports
-重新申请证书	Request the certificate again
 个端口	ports
 监听地址	Listen address
 载体	Carrier
 · 较新的 REALITY 服务端要求客户端握手支持 X25519MLKEM768。请更新 Xray 或 Mihomo 并重新导入链接，部分旧客户端（如旧版 sing-box）无法连接。	· Newer REALITY servers require X25519MLKEM768 in the handshake. Update Xray or Mihomo and reimport links. Some older clients, including older sing-box releases, cannot connect.
+已检测到 Nowhere 二进制 %s	Detected Nowhere binary %s
+如果现有二进制兼容，是否跳过下载直接使用？	Reuse the installed binary if it supports the selected options?
+Nowhere Egress 连接信息	Nowhere Egress connection information
+Portal 地址	Portal address

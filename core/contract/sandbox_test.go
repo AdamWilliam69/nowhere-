@@ -189,11 +189,14 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	t.Log("updated Adam to the sandbox release and opened the menu again")
 
 	egressLink := findLink(report, "egress://")
-	egress := f.terminal("y\n"+egressLink+"\n\n\ny\n", adam, "nowhere", "install-egress")
+	egress := f.terminal("y\n"+egressLink+"\n\n\ny\n\n", adam, "nowhere", "install-egress")
 	expect(egress, "Operation complete!", "操作完成！")
 	expect(egress, "Paste the egress://", "粘贴 egress://")
 	expect(egress, "Handshake timeout", "握手超时")
 	expect(egress, "Morph Prelude", "Morph Prelude")
+	expect(egress, "ACCEPTED", "ACCEPTED")
+	expect(egress, "Egress URL, for systemd ExecStart", "出口机启动参数")
+	f.require(strings.Contains(egress.stdout, f.read("/etc/nowhere/egress-config.txt")), "install should print egress-config.txt")
 	f.success(f.grep("", "-Fq", "NOWHERE_EGRESS=", "/etc/nowhere/.service.env"))
 	t.Logf("%s: installed Nowhere Egress using the Portal's printed connection string", lang)
 }

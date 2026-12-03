@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/netdl"
@@ -388,18 +387,36 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	if *timeout != "" {
 		options.Values["EGRESS_HANDSHAKE_TIMEOUT"] = *timeout
 	}
-	version, err := nowhere.Install(ctx, n.control, options)
+	g := guide{n.out, n.ui, n.loc}
+	if interactive {
+		options.Progress = g.heading
+		if installedVersion, err := nowhere.Version(ctx); err == nil {
+			fmt.Fprintf(n.out, n.loc.T("已检测到 Nowhere 二进制 %s")+"\n", installedVersion)
+			keep, err := g.confirm("如果现有二进制兼容，是否跳过下载直接使用？", true)
+			if err != nil {
+				return err
+			}
+			options.RefreshBinary = !keep
+		}
+	}
+	install := func() (string, error) { return nowhere.Install(ctx, n.control, options) }
+	var version string
+	if interactive {
+		version, err = g.retryDownloads(ctx, install)
+	} else {
+		version, err = install()
+	}
 	if err == nil {
 		ensureMaintenanceSchedule(adam, n.control)
 		fmt.Fprintf(n.out, "Nowhere %s (egress)\n", version)
 		if interactive {
-			g := guide{n.out, n.ui, n.loc}
 			g.banner("✅  " + n.loc.T("操作完成！"))
-			g.print("连接信息")
-			if err := config.WriteAtomic("/etc/nowhere/egress-config.txt", []byte(uri+"\n"), 0o600); err != nil {
+			if n.control.Init != "none" {
+				g.print("Egress 服务已启动（注册结果请看日志：ACCEPTED 为成功；BUSY 表示 Portal 的待命注册容量已满（主要出现在 TLS 载体），本机会自动重试）")
+			}
+			if err := n.egressReport(version); err != nil {
 				fmt.Fprintln(n.control.Runner.Err, err)
 			}
-			fmt.Fprintln(n.out, uri)
 			g.print("查看状态：adam nowhere status", "查看日志：adam nowhere logs")
 		}
 	}
@@ -482,6 +499,10 @@ func (n nowhereCLI) showConfig(ctx context.Context, args []string) error {
 	}
 	role := nowhere.Role()
 	if role == "egress" {
+		if len(args) == 0 && n.ui.IsTerminal() && !n.opts.NonInteractive {
+			version, _ := nowhere.Version(ctx)
+			return n.egressReport(firstValue(version, TargetNWVersion))
+		}
 		values, err := nowhere.Settings(role)
 		if err != nil {
 			return err
