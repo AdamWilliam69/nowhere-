@@ -71,6 +71,9 @@ func (n nowhereCLI) run(action string, args []string) error {
 		fmt.Fprintln(n.out, portal.Key())
 		return nil
 	case "version":
+		if n.ui.IsTerminal() && !n.opts.NonInteractive {
+			return n.showVersion(ctx)
+		}
 		v, err := nowhere.Version(ctx)
 		if err == nil {
 			fmt.Fprintln(n.out, v)
@@ -431,6 +434,37 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 		}
 	}
 	return err
+}
+
+func (n nowhereCLI) showVersion(ctx context.Context) error {
+	g := guide{n.out, n.ui, n.loc}
+	g.heading("查看当前版本 / 检查更新")
+	current, _ := nowhere.Version(ctx)
+	fmt.Fprintln(n.out, n.loc.T("当前版本:"), firstValue(current, n.loc.T("未安装")))
+	fmt.Fprintln(n.out, n.loc.T("脚本版本:"), CoreVersion)
+	previous := firstValue(menuVersion("/etc/nowhere/version.previous.txt"), menuVersion("/etc/nowhere/prev-version.txt"))
+	if previous != "" {
+		fmt.Fprintln(n.out, n.loc.T("上一个版本:"), previous)
+	}
+	g.print("正在查询 GitHub 最新版本...")
+	query, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	latest, err := nowhere.LatestRelease(query)
+	if err != nil || latest == "" {
+		g.print("无法查询最新版本，请检查网络")
+		return nil
+	}
+	target, err := netdl.ParseVersion(latest)
+	have, haveErr := netdl.ParseVersion(current)
+	switch {
+	case err != nil || haveErr != nil:
+		fmt.Fprintln(n.out, n.loc.T("最新版本:"), latest)
+	case target.Compare(have) > 0:
+		fmt.Fprintln(n.out, n.loc.T("有新版本可用:"), latest)
+	default:
+		fmt.Fprintln(n.out, n.loc.T("已是最新版本"), current)
+	}
+	return nil
 }
 
 func (n nowhereCLI) update(ctx context.Context, action, adam string, args []string) error {

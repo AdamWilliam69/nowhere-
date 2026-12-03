@@ -224,6 +224,7 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 	if interactive && action == "install" {
 		if err := x.guideInstall(ctx, &options); err != nil {
 			if err == errWizardCanceled {
+				fmt.Fprintln(x.out, x.loc.T("已取消"))
 				return nil
 			}
 			return err

@@ -282,6 +282,9 @@ func Uninstall(ctx context.Context, control service.Controller, tunnel, purge bo
 				return err
 			}
 		}
+		if err := service.RemoveSystemUser(ctx, target.unit); err != nil {
+			return err
+		}
 	}
 	if !tunnel {
 		return syncPorts(ctx)

@@ -5,11 +5,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
@@ -103,6 +105,7 @@ func (p proxyCLI) run(action string, args []string) error {
 			g.heading(title)
 			if err := g.preflight(name, binary, dir, p.opts.AssumeYes); err != nil {
 				if err == errWizardCanceled {
+					g.print("已取消")
 					return nil
 				}
 				return err
@@ -175,7 +178,13 @@ func (p proxyCLI) token(ctx context.Context, args []string) error {
 	case len(args) == 2 && args[0] == "--file":
 		token, err = prompt.SecretFile(args[1], 4096)
 	case len(args) == 0 && p.interactive():
-		token, err = p.ui.Secret(p.loc.T("配置持久化隧道（粘贴 Zero Trust Token）") + " ")
+		g := guide{p.output, p.ui, p.loc}
+		g.heading("配置持久化隧道（粘贴 Zero Trust Token）")
+		g.print("在 Cloudflare Zero Trust 面板复制 Token，也可粘贴完整的 cloudflared service install 命令。")
+		token, err = p.ui.Secret(p.loc.T("粘贴 Cloudflare Zero Trust Tunnel Token（输入不回显）: ") + " ")
+		if strings.Contains(token, "cloudflared service install") {
+			g.print("已自动提取 Cloudflare Tunnel Token")
+		}
 	default:
 		return fmt.Errorf("usage: adam tunnel token [--file <path>]")
 	}
@@ -187,7 +196,17 @@ func (p proxyCLI) token(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	return proxy.ConfigureTunnel(ctx, p.control, p.adam, token)
+	if err := proxy.ConfigureTunnel(ctx, p.control, p.adam, token); err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		if p.control.Init == "none" {
+			fmt.Fprintln(p.output, p.loc.T("未检测到 systemd 运行环境，已保存 Tunnel Token 但跳过启动服务"))
+		} else {
+			fmt.Fprintln(p.output, p.loc.T("Cloudflare Tunnel 持久化服务已启动"))
+		}
+	}
+	return nil
 }
 
 func (p proxyCLI) quick(ctx context.Context, args []string) error {
@@ -231,18 +250,29 @@ var siteFlags = []struct{ name, key, label string }{
 
 func (p proxyCLI) site(ctx context.Context, action string, args []string) error {
 	var id string
+	guided := p.interactive() && len(args) == 0
 	if action != "add" {
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 			id, args = args[0], args[1:]
 		} else if p.interactive() {
-			if err := p.list(false); err != nil {
+			sites, err := proxy.Sites()
+			if err != nil {
 				return err
 			}
-			answer, err := p.ui.Line(p.loc.T("请选择") + " ")
-			if err != nil || answer == "" {
+			if len(sites) == 0 {
+				fmt.Fprintln(p.output, p.loc.T("暂无反代站点"))
+				return nil
+			}
+			options := make([]choice, 0, len(sites)+1)
+			for _, site := range sites {
+				options = append(options, choice{site.ID, site.ID + " " + site.Values["SITE_DOMAIN"]})
+			}
+			options = append(options, choice{"0", "返回"})
+			g := guide{p.output, p.ui, p.loc}
+			id, err = g.choose("请选择站点", "0", options...)
+			if err != nil || id == "0" {
 				return err
 			}
-			id = answer
 		} else {
 			return fmt.Errorf("proxy %s requires a Caddy site ID", action)
 		}
@@ -259,15 +289,11 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 			if !p.interactive() {
 				return fmt.Errorf("%s", siteUsage)
 			}
-			for _, field := range siteFlags {
-				answer, err := p.ui.Line(p.loc.T(field.label) + " ")
-				if err != nil {
-					return err
-				}
-				if answer != "" {
-					args = append(args, "--"+field.name, answer)
-				}
+			values, err := p.siteWizard(action, id)
+			if err != nil {
+				return err
 			}
+			maps.Copy(cfg, values)
 		}
 		if err := flags.Parse(args); err != nil {
 			return err
@@ -309,8 +335,59 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 	id, err := proxy.ChangeSite(ctx, p.control, action, id, cfg)
 	if err == nil {
 		fmt.Fprintln(p.output, id)
+		if guided && (action == "add" || action == "edit") {
+			fmt.Fprintf(p.output, "%s %s → %s\n", p.loc.T("反代站点已生效："), cfg["SITE_DOMAIN"], cfg["SITE_UPSTREAM"])
+		}
 	}
 	return err
+}
+
+func (p proxyCLI) siteWizard(action, id string) (map[string]string, error) {
+	g := guide{p.output, p.ui, p.loc}
+	values := make(map[string]string)
+	if action == "edit" {
+		g.heading("编辑反代站点")
+		sites, err := proxy.Sites()
+		if err != nil {
+			return nil, err
+		}
+		for _, site := range sites {
+			if site.ID == id {
+				maps.Copy(values, site.Values)
+				break
+			}
+		}
+		if len(values) == 0 {
+			return nil, fmt.Errorf("%s %s", p.loc.T("找不到站点"), id)
+		}
+	} else {
+		g.heading("添加域名反代站点（自动 HTTPS）")
+	}
+	w := portalWizard{guide: g, v: values}
+	w.field("SITE_DOMAIN", "请输入域名（如: nhk.example.com）", values["SITE_DOMAIN"],
+		func(s string) bool { return config.IsValidDomain(strings.ToLower(s)) }, "域名格式不正确")
+	values["SITE_DOMAIN"] = strings.ToLower(values["SITE_DOMAIN"])
+	if action == "add" {
+		w.choose("SITE_MODE", "反代模式：", "https",
+			choice{"https", "标准反代（本机/内网服务，自动 HTTPS + WebSocket/XHTTP 透传，推荐）"},
+			choice{"remote", "反代远程站点（自动改写 Host 头，支持 HTTPS 上游）"},
+			choice{"http", "HTTP 明文反代 / 自定义端口（适合套 Cloudflare CDN 灵活模式或非 443 端口）"})
+	}
+	if values["SITE_MODE"] == "http" {
+		w.field("SITE_PORT", "HTTP 监听端口", firstValue(values["SITE_PORT"], "80"), validPort, "端口不合法")
+	}
+	w.field("SITE_UPSTREAM", "上游目标地址（如 127.0.0.1:8080 或 https://example.com）",
+		values["SITE_UPSTREAM"], proxy.ValidUpstream, "目标地址格式不合法")
+	allowInsecure := strings.HasPrefix(values["SITE_UPSTREAM"], "https://") &&
+		w.confirm("跳过上游 TLS 证书校验（自签上游选 y）？", values["SITE_INSECURE"] == "1")
+	values["SITE_INSECURE"] = "0"
+	if allowInsecure {
+		values["SITE_INSECURE"] = "1"
+	}
+	w.field("SITE_REMARK", "规则备注（可选）", values["SITE_REMARK"], nil, "")
+	delete(values, "SITE_ID")
+	delete(values, "SITE_ENABLED")
+	return values, w.err
 }
 
 func (p proxyCLI) list(jsonOut bool) error {

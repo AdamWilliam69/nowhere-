@@ -95,6 +95,7 @@ func (r realmCLI) run(action string, args []string) error {
 			g.heading("安装 / 更新 Realm")
 			if err := g.preflight("Realm", "/usr/local/bin/realm", "/etc/adam-realm", r.opts.AssumeYes); err != nil {
 				if err == errWizardCanceled {
+					g.print("已取消")
 					return nil
 				}
 				return err
@@ -327,7 +328,11 @@ func (r realmCLI) changeRules(ctx context.Context, action string, args []string)
 	}
 	if len(args) == 0 {
 		var err error
-		args, err = r.promptRule(action)
+		if action == "add" && r.ui.IsTerminal() && !r.opts.NonInteractive {
+			args, err = r.addRuleWizard()
+		} else {
+			args, err = r.promptRule(action)
+		}
 		if err != nil {
 			return err
 		}

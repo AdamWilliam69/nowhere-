@@ -53,6 +53,11 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 	}
 
 	ui := opts.prompter(stderr)
+	interactive := ui.IsTerminal() && !opts.NonInteractive
+	g := guide{stdout, ui, loc}
+	if interactive {
+		g.heading("备份全部配置")
+	}
 	passphrase := os.Getenv("ADAM_BACKUP_PASSPHRASE")
 	if !customPaths && !encrypt {
 		switch {
@@ -131,6 +136,15 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 	path, err := backup.Create(rootDir, dir, passphrase)
 	if path != "" {
 		fmt.Fprintf(stdout, "%s: %s\n", loc.T("备份完成"), path)
+		if interactive && err == nil {
+			if passphrase == "" {
+				g.print("（只留最近 5 份）", "备份含共享密钥与证书私钥，只能放本机，勿外发、勿传网盘",
+					"注意：定时器单元文件不在备份中，异机恢复后需重装定时器（自动维护菜单 11）")
+			} else {
+				g.print("（AES-256-CBC PBKDF2，只留最近 5 份）",
+					"注意：请妥善牢记加密口令，遗忘后无法恢复；定时器单元文件不在备份中，异机恢复后需重装定时器（自动维护菜单 11）")
+			}
+		}
 	}
 	return err
 }
@@ -162,6 +176,10 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	}
 	live := !validateOnly && root == "" && !customRoot
 	ui := opts.prompter(stderr)
+	if live && ui.IsTerminal() && !opts.NonInteractive {
+		g := guide{stdout, ui, loc}
+		g.heading("恢复配置")
+	}
 	if live && archive == "" && ui.IsTerminal() && !opts.NonInteractive {
 		var err error
 		archive, err = ui.Line(loc.T("备份文件路径") + " ")

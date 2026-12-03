@@ -29,6 +29,11 @@ func Version(ctx context.Context) (string, error) {
 	return "v" + strings.TrimPrefix(v, "v"), nil
 }
 
+func LatestRelease(ctx context.Context) (string, error) {
+	release, err := netdl.New().GitHubRelease(ctx, repository, "")
+	return release.Tag, err
+}
+
 func ReleaseTags(ctx context.Context) ([]string, error) {
 	releases, err := netdl.New().GitHubReleases(ctx, repository)
 	if err != nil {
@@ -257,7 +262,7 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 	const hooks = "/etc/letsencrypt/renewal-hooks/"
 	files := []string{
 		binary, binary + ".previous", unitPath(ctl.Init), runtimeFile, probe.PinPath, dir + "/role",
-		dir + "/cert-sync.sh", hooks + "deploy/adam-sync-nowhere.sh", hooks + "deploy/restart-nowhere.sh",
+		dir + "/cert-sync.sh", dir + "/.cert-restart-pending", hooks + "deploy/adam-sync-nowhere.sh", hooks + "deploy/restart-nowhere.sh",
 		hooks + "pre/stop-nowhere.sh", hooks + "post/start-nowhere.sh",
 		"/run/nowhere-stopped-by-certbot", "/run/nowhere-certbot-renewing",
 	}

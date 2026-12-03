@@ -187,6 +187,9 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 		if err := os.RemoveAll(configDir); err != nil {
 			return err
 		}
+		if err := service.RemoveSystemUser(ctx, "adam-xray"); err != nil {
+			return err
+		}
 	}
 	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()

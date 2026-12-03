@@ -131,6 +131,9 @@ func Uninstall(ctx context.Context, control service.Controller, purge bool) erro
 		if err := os.RemoveAll(directory); err != nil {
 			return err
 		}
+		if err := service.RemoveSystemUser(ctx, "adam-realm"); err != nil {
+			return err
+		}
 	}
 	return syncPorts(ctx)
 }

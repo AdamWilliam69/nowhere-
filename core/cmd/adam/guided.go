@@ -85,7 +85,6 @@ func (g guide) preflight(component, binary, dir string, assumeYes bool) error {
 				return err
 			}
 			if !ok {
-				g.print("已取消")
 				return errWizardCanceled
 			}
 		}

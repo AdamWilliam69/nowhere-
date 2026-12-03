@@ -86,11 +86,13 @@ func (m Manager) Daily(ctx context.Context) error {
 	if err := xray.Daily(ctx, m.Control); err != nil {
 		m.log(ctx, "[daily] Xray reconciliation: "+err.Error())
 	}
-	if err := acme.RenewPortalIfDue(ctx, m.Control); err != nil {
-		m.log(ctx, "[daily] Nowhere certificate renewal: "+err.Error())
-	}
-	if err := cert.SyncNowhere(ctx, "/etc/nowhere", m.Control); err != nil {
-		m.log(ctx, "[daily] Nowhere certificate sync: "+err.Error())
+	if hasComponent(Component{Name: "nowhere", Unit: "nowhere", binary: "/usr/local/bin/nowhere"}) {
+		if err := acme.RenewPortalIfDue(ctx, m.Control); err != nil {
+			m.log(ctx, "[daily] Nowhere certificate renewal: "+err.Error())
+		}
+		if err := cert.SyncNowhere(ctx, "/etc/nowhere", m.Control); err != nil {
+			m.log(ctx, "[daily] Nowhere certificate sync: "+err.Error())
+		}
 	}
 	if err := CheckCertificates(ctx, m.Output, ""); err != nil {
 		m.log(ctx, "[daily] Certificate checks: "+err.Error())

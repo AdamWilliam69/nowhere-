@@ -9,8 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
 	"github.com/siyep/nowhere-/core/internal/ports"
@@ -171,6 +173,13 @@ func (g guide) removeFirewall(ctx context.Context, ctl service.Controller, befor
 	if err != nil || !remove {
 		return err
 	}
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	lease, err := lock.Acquire(wait, "/run/adam-maintain.lock")
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
 	paths := ports.Discover(ctx, "")
 	remaining := ports.Collect(paths)
 	var ranges []ports.PortRange

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/netdl"
@@ -63,6 +64,9 @@ func (s snellCLI) run(action string, args []string) error {
 	case "logs":
 		return snell.Logs(context.Background(), s.control, s.interactive())
 	case "health":
+		if s.interactive() {
+			return s.health(ctx)
+		}
 		return snell.Healthy(ctx, s.control)
 	}
 	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
@@ -175,12 +179,16 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 	if guided {
 		if err := s.guidedSnell(ctx, &changes, values); err != nil {
 			if err == errWizardCanceled {
+				fmt.Fprintln(s.out, s.loc.T("已取消"))
 				return nil
 			}
 			return err
 		}
 	} else if len(args) == 0 && s.interactive() {
 		if err := s.readConfiguration(action, &changes, values); err != nil {
+			if err == errWizardCanceled {
+				return nil
+			}
 			return err
 		}
 	}
@@ -258,7 +266,15 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 	}
 	switch action {
 	case "reconfig":
-		return snell.Configure(ctx, s.control, "edit", changes, values)
+		if err := snell.Configure(ctx, s.control, "edit", changes, values); err != nil {
+			return err
+		}
+		if len(args) == 0 && s.interactive() {
+			g := guide{s.out, s.ui, s.loc}
+			g.print("配置已更新并重启", "客户端需要同步修改，新的配置行如下")
+			return s.run("config", nil)
+		}
+		return nil
 	case "add-port":
 		if len(values) != 0 {
 			return fmt.Errorf("client settings belong to snell reconfig")
@@ -269,56 +285,59 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 }
 
 func (s snellCLI) readConfiguration(action string, cfg *snell.Config, state map[string]string) error {
-	get := func(label string) (string, error) { return s.ui.Line(s.loc.T(label) + " ") }
-	port, err := get("本机监听端口 (1-65535): ")
+	g := guide{s.out, s.ui, s.loc}
+	prior, err := snell.ReadConfig(snellConfigPath)
 	if err != nil {
 		return err
 	}
-	if port != "" {
-		p, err := strconv.Atoi(port)
-		if err != nil || p < 1 || p > 65535 {
-			return fmt.Errorf("invalid Snell port")
-		}
-		cfg.Port = p
-	}
-	psk, err := s.ui.Secret(s.loc.T("PSK（回车自动生成 32-48 位随机串；自定义需 12-255 位，仅限字母、数字、- 和 _）:") + " ")
-	if err != nil {
-		return err
-	}
-	if action == "reconfig" && psk == "generate" {
-		cfg.GeneratePSK = true
-	} else {
-		cfg.PSK = psk
-	}
-	cfg.Mode, err = get("传输模式 [default/unshaped/unsafe-raw]")
-	if err != nil {
-		return err
-	}
-	cfg.DNS, err = get("DNS 偏好 [default/prefer-ipv4/prefer-ipv6/ipv4-only/ipv6-only]")
-	if err != nil {
-		return err
-	}
+	w := portalWizard{guide: g, v: make(map[string]string)}
+	modes := []choice{{"default", "default"}, {"unshaped", "unshaped"}, {"unsafe-raw", "unsafe-raw（明文，仅可信内网）"}}
+	dns := []choice{{"default", "default"}, {"prefer-ipv4", "prefer-ipv4"}, {"prefer-ipv6", "prefer-ipv6"}, {"ipv4-only", "ipv4-only"}, {"ipv6-only", "ipv6-only"}}
 	if action == "add-port" {
-		return nil
-	}
-	for _, field := range []struct{ key, label string }{
-		{"SNELL_PUBLIC_HOST", "公网地址"},
-		{"SNELL_NODE_NAME", "节点名称"},
-		{"SNELL_CHANNEL", "通道 [beta/stable]"},
-	} {
-		value, err := get(field.label)
+		g.heading("新增 Snell 端口配置")
+		w.field("port", "本机监听端口 (1-65535)", "", validPort, "端口不合法")
+		w.secret("psk", "PSK（回车沿用主端口；自定义需 12-255 位，仅限字母、数字、- 和 _）:",
+			func(value string) bool { return value == "" || snell.ValidPSK(value) }, "PSK 不符合要求")
+		w.choose("mode", "传输模式", firstValue(prior.Mode, "default"), modes...)
+		w.choose("dns", "出站 DNS 地址族偏好 dns-ip-preference：", firstValue(prior.DNS, "default"), dns...)
+	} else {
+		g.heading("修改主端口配置（端口 / PSK / mode / DNS 偏好 / 节点名）")
+		fmt.Fprintf(s.out, "%s %d · mode=%s · dns=%s\n", s.loc.T("当前状态:"), prior.Port, prior.Mode, prior.DNS)
+		selection, err := g.choose("请选择修改项", "0",
+			choice{"port", "修改监听端口"}, choice{"new-key", "重新生成随机 PSK"},
+			choice{"key", "自定义 PSK"}, choice{"mode", "修改传输模式"}, choice{"dns", "修改 DNS 地址族偏好"},
+			choice{"client", "修改节点名称 / 公网地址（只影响生成的 Surge 配置行）"}, choice{"0", "返回"})
 		if err != nil {
 			return err
 		}
-		if field.key == "SNELL_NODE_NAME" && !snell.ValidNodeName(value) {
-			fmt.Fprintln(s.control.Runner.Err, s.loc.T("名称只能包含字母、数字和 . _ -，已使用默认值"))
-			continue
-		}
-		if value != "" {
-			state[field.key] = value
+		switch selection {
+		case "port":
+			w.field("port", "新的监听端口", "", validPort, "端口不合法")
+		case "new-key":
+			cfg.GeneratePSK = true
+		case "key":
+			w.secret("psk", "新的 PSK（12-255 位，仅限字母、数字、- 和 _）:", snell.ValidPSK, "PSK 不符合要求")
+		case "mode":
+			w.choose("mode", "传输模式", firstValue(prior.Mode, "default"), modes...)
+		case "dns":
+			w.choose("dns", "出站 DNS 地址族偏好 dns-ip-preference：", firstValue(prior.DNS, "default"), dns...)
+		case "client":
+			current, err := snell.Settings()
+			if err != nil {
+				return err
+			}
+			w.field("host", "公网地址", current["SNELL_PUBLIC_HOST"],
+				func(s string) bool { return s == "" || config.IsSafeHost(s) }, "地址格式不合法，未修改")
+			w.field("name", "节点名称", firstValue(current["SNELL_NODE_NAME"], "Snell-v6"),
+				snell.ValidNodeName, "名称格式不合法，未修改")
+			state["SNELL_PUBLIC_HOST"], state["SNELL_NODE_NAME"] = w.v["host"], w.v["name"]
+		case "0":
+			return errWizardCanceled
 		}
 	}
-	return nil
+	cfg.Port, _ = strconv.Atoi(w.v["port"])
+	cfg.PSK, cfg.Mode, cfg.DNS = w.v["psk"], w.v["mode"], w.v["dns"]
+	return w.err
 }
 
 func (s snellCLI) auto(ctx context.Context, args []string) error {

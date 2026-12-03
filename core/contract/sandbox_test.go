@@ -154,7 +154,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(realm, "Installation complete", "安装完成")
 	reinstall := f.terminal("n\n", adam, "realm", "install")
 	expect(reinstall, "Reinstall anyway?", "仍要重新安装？")
-	f.success(run("realm", "add", "--listen", "0.0.0.0:19670", "--remote", "target.example.test:8443", "--protocol", "tcp"))
+	realmRule := f.terminal("Fixture\n2\n0.0.0.0\n19670\ntarget.example.test\n8443\nn\nn\nn\n", adam, "realm", "add")
+	expect(realmRule, "Configure multi-target load balancing", "配置多目标负载均衡")
+	expect(realmRule, "Configure a WS / TLS / WSS two-ended", "配置 WS / TLS / WSS 双端加密隧道")
+	expect(realmRule, "Configure advanced options", "配置高级选项")
 	f.success(f.grep("", "-Fq", "19670", "/etc/adam-realm/config.toml"))
 
 	for _, unit := range []string{"nowhere", "adam-xray", "snell", "adam-realm"} {
@@ -225,11 +228,13 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	t.Logf("%s: installed Nowhere Egress using the Portal's printed connection string", lang)
 
 	f.success(run("proxy", "install", "--email", "admin@example.test"))
-	f.success(run("proxy", "add", "--domain", "caddy.example.test", "--mode", "http", "--port", "19671", "--upstream", "127.0.0.1:8080"))
+	site := f.terminal("caddy.example.test\n3\n19671\n127.0.0.1:8080\nFixture\n", adam, "proxy", "add")
+	expect(site, "Plain HTTP / custom port proxy", "HTTP 明文反代")
+	expect(site, "caddy.example.test → 127.0.0.1:8080", "caddy.example.test → 127.0.0.1:8080")
 	expect(f.terminal("0\n", adam, "menu"), "1/1 sites", "1/1 个站点")
 	f.success(run("proxy", "tunnel", "install"))
-	f.write(filepath.Join(tmp, "tunnel-token"), "Fixture_token_value\n")
-	f.success(run("tunnel", "token", "--file", filepath.Join(tmp, "tunnel-token")))
+	expect(f.terminal("sudo cloudflared service install Fixture_token_value\n", adam, "tunnel", "token"),
+		"Automatically extracted Cloudflare Tunnel Token", "已自动提取 Cloudflare Tunnel Token")
 	const legacyHook = "/etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh"
 	f.mkdirAll(filepath.Dir(legacyHook))
 	f.write(legacyHook, "#!/bin/sh\n")
@@ -239,6 +244,18 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(cancelled, "16) Uninstall Nowhere", "16) 卸载 Nowhere")
 	expect(cancelled, "Cancelled", "已取消")
 	f.checkFile("/usr/local/bin/nowhere", "-x", true)
+	retained := f.terminal("y\nn\nn\nn\n", adam, "nowhere", "uninstall")
+	expect(retained, "Nowhere uninstalled", "Nowhere 已卸载")
+	for _, path := range []string{"/etc/nowhere/egress.env", adam, "/usr/local/bin/realm", "/usr/local/bin/caddy", "/usr/local/bin/cloudflared"} {
+		f.checkFile(path, "-e", true)
+	}
+	f.checkFile("/usr/local/bin/nowhere", "-e", false)
+	f.success(run("maintain"))
+	f.checkFile(filepath.Join(tmp, "nowhere.active"), "-e", false)
+	egressFile := filepath.Join(tmp, "egress-link")
+	f.write(egressFile, egressLink+"\n")
+	f.chmod(0600, egressFile)
+	f.success(run("nowhere", "install-egress", "--url-file", egressFile))
 	removed := f.terminal(strings.Repeat("y\n", 9), adam, "nowhere", "uninstall", "--purge")
 	expect(removed, "Confirm uninstall", "确认卸载")
 	expect(removed, "Also uninstall Realm port forwarding?", "是否同时卸载 Realm 端口转发？")
@@ -275,6 +292,11 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		"/etc/sysctl.d/99-adam-reserved-ports.conf",
 	} {
 		f.checkFile(path, "-e", false)
+	}
+	for _, user := range []string{"snell", "adam-xray", "adam-realm", "adam-caddy", "adam-cloudflared"} {
+		for _, entry := range strings.Split(f.read("/etc/passwd"), "\n") {
+			f.require(!strings.HasPrefix(entry, user+":"), "purge left service account "+user)
+		}
 	}
 	t.Log("removed the remaining modules and verified managed binaries, config, units and reservations were gone")
 }

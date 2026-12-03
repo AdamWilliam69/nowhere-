@@ -142,7 +142,7 @@ func readSites() ([]site, error) {
 func renderSite(name string, cfg map[string]string) (site, error) {
 	domain := strings.ToLower(strings.TrimSpace(cfg["SITE_DOMAIN"]))
 	up := cfg["SITE_UPSTREAM"]
-	if !config.IsValidDomain(domain) || !validUpstream(up) {
+	if !config.IsValidDomain(domain) || !ValidUpstream(up) {
 		return site{}, fmt.Errorf("invalid domain or upstream")
 	}
 	addr := domain
@@ -174,7 +174,7 @@ func renderSite(name string, cfg map[string]string) (site, error) {
 	return site{name, text.String(), endpoints}, nil
 }
 
-func validUpstream(raw string) bool {
+func ValidUpstream(raw string) bool {
 	if strings.ContainsAny(raw, " \t\r\n{}#\x00\\\"'") {
 		return false
 	}

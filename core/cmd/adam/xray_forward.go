@@ -8,7 +8,9 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 
+	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
@@ -99,45 +101,32 @@ func (x xrayCLI) addForward(ctx context.Context, args []string) error {
 	id, err := xray.ManageForward(ctx, x.control, "add", rule)
 	if err == nil {
 		fmt.Fprintln(x.out, id)
+		if len(args) == 0 {
+			fmt.Fprintf(x.out, "%s%s%s%s → %s\n", x.loc.T("转发规则 "), id, x.loc.T(" 已生效："),
+				net.JoinHostPort(rule.Listen, strconv.Itoa(rule.Port)), net.JoinHostPort(rule.Target, strconv.Itoa(rule.Remote)))
+		}
 	}
 	return err
 }
 
 func (x xrayCLI) forwardWizard(rule *xray.ForwardRule) error {
-	for _, item := range []struct {
-		label string
-		value *string
-	}{
-		{"规则备注（可选）: ", &rule.Remark},
-		{"转发协议 [both/tcp/udp]: ", &rule.Network},
-		{"本机监听 IP（可选）: ", &rule.Listen},
-		{"目标地址（域名或 IP）: ", &rule.Target},
-	} {
-		value, err := x.line(item.label)
-		if err != nil {
-			return err
-		}
-		*item.value = value
-	}
-	for _, item := range []struct {
-		label string
-		value *int
-	}{
-		{"本机监听端口 (1-65535): ", &rule.Port},
-		{"目标端口 (1-65535): ", &rule.Remote},
-	} {
-		value, err := x.line(item.label)
-		if err != nil {
-			return err
-		}
-		*item.value, err = strconv.Atoi(value)
-		if err != nil {
-			return fmt.Errorf("invalid forwarding port %q", value)
-		}
-	}
-	answer, err := x.line("followRedirect [y/N]: ")
-	rule.Follow = answer == "y" || answer == "Y"
-	return err
+	g := guide{x.out, x.ui, x.loc}
+	g.heading("添加转发规则")
+	w := portalWizard{guide: g, v: make(map[string]string)}
+	w.field("remark", "规则备注（可选）", "", nil, "")
+	w.choose("network", "转发协议：", "both",
+		choice{"both", "TCP + UDP 双栈（默认）"}, choice{"tcp", "纯 TCP"}, choice{"udp", "纯 UDP"})
+	w.field("listen", "本机监听 IP", defaultRealmListen(), func(s string) bool {
+		return net.ParseIP(strings.Trim(s, "[]")) != nil
+	}, "监听 IP 格式不合法")
+	w.field("port", "本机监听端口 (1-65535)", "", validPort, "端口不合法")
+	w.field("host", "目标地址（域名或 IP）", "", config.IsSafeHost, "目标地址格式不合法")
+	w.field("remote", "目标端口 (1-65535)", "", validPort, "端口不合法")
+	rule.Follow = w.confirm("跟随系统重定向（followRedirect，仅配合 iptables 转发规则使用）？", false)
+	rule.Remark, rule.Network, rule.Listen, rule.Target = w.v["remark"], w.v["network"], strings.Trim(w.v["listen"], "[]"), strings.Trim(w.v["host"], "[]")
+	rule.Port, _ = strconv.Atoi(w.v["port"])
+	rule.Remote, _ = strconv.Atoi(w.v["remote"])
+	return w.err
 }
 
 func (x xrayCLI) forwardMenu(ctx context.Context) error {

@@ -314,6 +314,19 @@ func Logs(ctx context.Context, control service.Controller, follow bool) error {
 	return control.Runner.Run(ctx, "journalctl", args...)
 }
 
+func Version(ctx context.Context) (string, error) {
+	return readVersion(ctx, Binary)
+}
+
+func ReleaseInfo(ctx context.Context, current, channel string) (latestTag, major string, err error) {
+	arch := releaseArchitecture()
+	if arch == "" {
+		return "", "", fmt.Errorf("unsupported Snell architecture")
+	}
+	options, err := discover(ctx, netdl.New().SameOrigin(), arch, current)
+	return latest(options, supportedMajor, channel == "stable"), newerMajor(options), err
+}
+
 func Healthy(ctx context.Context, control service.Controller) error {
 	listeners, err := Listeners()
 	if err != nil {
@@ -359,6 +372,9 @@ func Uninstall(ctx context.Context, control service.Controller, purge bool) erro
 	}
 	if purge {
 		if err := os.RemoveAll(configDir); err != nil {
+			return err
+		}
+		if err := service.RemoveSystemUser(ctx, "snell"); err != nil {
 			return err
 		}
 	}
