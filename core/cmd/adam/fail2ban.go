@@ -130,13 +130,13 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 			}
 			answer = strings.ToLower(strings.TrimSpace(answer))
 			if answer != "y" && answer != "yes" {
-fmt.Fprintln(stdout, loc.T("已取消"))
+				fmt.Fprintln(stdout, loc.T("已取消"))
 				return nil
 			}
 			removePackage = true
 		case "0":
 			return nil
-			default:
+		default:
 			fmt.Fprintln(stdout, loc.T("无效选择"))
 			return nil
 		}

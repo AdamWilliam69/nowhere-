@@ -43,7 +43,7 @@ func caddyAsset(ctx context.Context, client *netdl.Client, release netdl.Release
 	if !ok {
 		return spec, fmt.Errorf("Caddy release %s has no %s asset", release.Tag, name)
 	}
-	
+
 	if binary.Digest == "" {
 		list, found := release.Asset("caddy_" + version + "_checksums.txt")
 		if !found {

@@ -78,31 +78,31 @@ func (m Manager) Repair(ctx context.Context, only string) error {
 		if reacquire != nil {
 			return errors.Join(result, reacquire)
 		}
-			if repair == nil && c.Name == "nowhere" && m.Control.Init != "none" {
-				if _, err := probe.RefreshPin(ctx, m.Control.Init); err != nil {
-					m.log(ctx, err.Error())
-				}
+		if repair == nil && c.Name == "nowhere" && m.Control.Init != "none" {
+			if _, err := probe.RefreshPin(ctx, m.Control.Init); err != nil {
+				m.log(ctx, err.Error())
 			}
+		}
 	}
 	if only != "" && !found {
 		return fmt.Errorf("%s is not installed", only)
 	}
 	settings, err := settings()
 	if err != nil {
-			return errors.Join(result, err)
+		return errors.Join(result, err)
 	}
 	result = errors.Join(result, repairPrivateModes())
-		registry := ports.Collect(ports.Discover(ctx, ""))
+	registry := ports.Collect(ports.Discover(ctx, ""))
 	result = errors.Join(result, registry.Reserve())
 	firewall := registry
-		if only != "" {
+	if only != "" {
 		firewall = ports.Registry{}
 		for _, entry := range registry.Entries {
 			if entry.Service == only || entry.Service == "ssh" {
 				firewall.Entries = append(firewall.Entries, entry)
+			}
 		}
 	}
-}
 	result = errors.Join(result, firewall.SyncActiveFirewall(ctx))
 	if err := m.Timers.Install(ctx, settings["MAINT_WATCHDOG"] != "0"); err != nil && !errors.Is(err, ErrNoScheduler) {
 		result = errors.Join(result, err)
