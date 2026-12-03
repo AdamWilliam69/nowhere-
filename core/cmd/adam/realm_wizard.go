@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
@@ -175,14 +176,15 @@ func (r realmCLI) batchWizard(ctx context.Context) error {
 	registry := ports.CollectListeners(ports.Discover(ctx, ""))
 	var changes []realm.Change
 	skipped := 0
+	added := make(map[int]bool)
 	for _, port := range numbers {
 		proto := w.v["protocol"]
 		occupiedBy, err := realmPortConflict(ctx, registry, port, proto)
 		if err != nil {
 			return err
 		}
-		if occupiedBy != "" {
-			if occupiedBy == "realm" {
+		if occupiedBy != "" || added[port] {
+			if occupiedBy == "realm" || added[port] {
 				fmt.Fprintln(r.output, r.loc.T("端口"), port, r.loc.T("已被占用，请换一个"))
 			} else {
 				fmt.Fprintln(r.output, r.loc.T("已跳过被其他进程占用的端口："), port)
@@ -195,6 +197,7 @@ func (r realmCLI) batchWizard(ctx context.Context) error {
 		if w.v["remark"] != "" {
 			remark = w.v["remark"] + "-" + local
 		}
+		added[port] = true
 		changes = append(changes, realm.Change{Action: "add", Fields: map[string]string{
 			"RULE_REMARK": remark, "RULE_PROTO": proto, "RULE_LIP": strings.Trim(w.v["listen"], "[]"), "RULE_LPORT": local,
 			"RULE_RHOST": strings.Trim(w.v["remote"], "[]"), "RULE_RPORT": firstValue(w.v["remote-port"], local),
@@ -202,7 +205,9 @@ func (r realmCLI) batchWizard(ctx context.Context) error {
 	}
 	if len(changes) == 0 {
 		fmt.Fprintln(r.output, r.loc.T("没有找到"), "(0)")
-	} else if _, err := realm.Mutate(ctx, r.control, changes); err != nil {
+		return nil
+	}
+	if _, err := realm.Mutate(ctx, r.control, changes); err != nil {
 		return r.ruleChangeError(err, "新规则未能生效，已自动撤回（原有规则不受影响）")
 	}
 	fmt.Fprintf(r.output, "%s%d%s%d\n", r.loc.T("批量添加完成：成功 "), len(changes), r.loc.T("，跳过 "), skipped)
@@ -210,26 +215,38 @@ func (r realmCLI) batchWizard(ctx context.Context) error {
 }
 
 func realmBatchPorts(input string, g guide) ([]int, error) {
-	if input == "" {
-		return nil, fmt.Errorf("%s", g.loc.T("输入不合法，未做任何修改"))
-	}
+	input = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, input)
 	var result []int
 	for item := range strings.SplitSeq(input, ",") {
-		spans, err := ports.ParseFirewallPorts(item)
-		if err != nil {
+		if item == "" {
+			continue
+		}
+		first, last, span := strings.Cut(item, "-")
+		if !span {
+			last = first
+		}
+		if first == "" || last == "" || strings.Trim(first+last, "0123456789") != "" {
 			return nil, fmt.Errorf("%s %s", g.loc.T("无法识别的端口写法:"), item)
 		}
-		for _, span := range spans {
-			for port := span.First; port <= span.Last; port++ {
-				if slices.Contains(result, port) {
-					continue
-				}
-				if len(result) == 100 {
-					return nil, fmt.Errorf("%s", g.loc.T("单次批量最多支持 100 个端口，请缩小范围"))
-				}
-				result = append(result, port)
-			}
+		low, lowErr := strconv.Atoi(first)
+		high, highErr := strconv.Atoi(last)
+		if lowErr != nil || highErr != nil || low < 1 || high > 65535 || high < low {
+			return nil, fmt.Errorf("%s %s", g.loc.T("端口超出范围:"), item)
 		}
+		if len(result)+high-low+1 > 100 {
+			return nil, fmt.Errorf("%s", g.loc.T("单次批量最多支持 100 个端口，请缩小范围"))
+		}
+		for port := low; port <= high; port++ {
+			result = append(result, port)
+		}
+	}
+	if len(result) == 0 {
+		return nil, fmt.Errorf("%s", g.loc.T("输入不合法，未做任何修改"))
 	}
 	return result, nil
 }

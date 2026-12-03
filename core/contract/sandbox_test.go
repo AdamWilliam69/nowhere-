@@ -230,10 +230,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(realmRule, "Configure a WS / TLS / WSS two-ended", "配置 WS / TLS / WSS 双端加密隧道")
 	expect(realmRule, "Configure advanced options", "配置高级选项")
 	f.success(f.grep("", "-Fq", "19670", "/etc/adam-realm/config.toml"))
-	batch := f.terminal("Bulk\n2\n0.0.0.0\n19670,19720-19721\ntarget.example.test\n2\n8443\n", adam, "realm", "batch")
+	batch := f.terminal("Bulk\n2\n0.0.0.0\n19670,19720-19721,19721-19721,\ntarget.example.test\n2\n8443\n", adam, "realm", "batch")
 	expect(batch, "Destination port mode", "目标端口模式")
 	expect(batch, "Batch add complete: succeeded 2", "批量添加完成：成功 2")
-	expect(batch, "skipped 1", "跳过 1")
+	expect(batch, "skipped 2", "跳过 2")
 	edit := "2\n\n\n\n\nedited.example.test\n\ny\n-\nn\ny\n-\n-\n-\nn\nn\nn\nn\n"
 	edited := f.terminal(edit, adam, "realm", "edit")
 	expect(edited, "Edit an existing forwarding rule [r02]", "编辑已有转发规则 [r02]")
