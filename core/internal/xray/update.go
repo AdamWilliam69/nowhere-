@@ -31,6 +31,7 @@ type InstallOptions struct {
 	Reinstall          bool
 	ConfirmPrerelease  func(tag string) (bool, error)
 	Resolved           func(tag string)
+	ReviewUpdate       func(current, latest string, prerelease bool) (bool, error)
 }
 
 // LatestVersion reports the newest release in the requested update channel.
@@ -118,6 +119,16 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 	next, err := netdl.ParseVersion(release.Tag)
 	if err != nil {
 		return "", err
+	}
+	if options.ReviewUpdate != nil {
+		current, err := Version(ctx)
+		if err != nil {
+			return "", err
+		}
+		ok, err := options.ReviewUpdate(current, release.Tag, release.Prerelease)
+		if err != nil || !ok {
+			return "", err
+		}
 	}
 	if existing && (automatic || !options.Reinstall && options.Tag == "" && options.Channel == "" && options.Host == "" && options.Auto == nil) {
 		current, err := binaryVersion(ctx, binary)

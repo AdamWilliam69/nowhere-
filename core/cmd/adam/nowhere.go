@@ -103,6 +103,16 @@ func (n nowhereCLI) run(action string, args []string) error {
 	}
 	switch action {
 	case "reconfig":
+		if len(args) == 0 && !n.opts.NonInteractive && n.ui.IsTerminal() && !n.opts.AssumeYes {
+			g := guide{n.out, n.ui, n.loc}
+			g.heading("重新配置")
+			g.print("将重新走一遍安装向导并覆盖当前配置",
+				"注意：v3 密钥与 URL 语法已变更，重新配置后务必把新的 Vector/Egress/Anywhere 连接信息同步到所有对端，旧链接无法继续使用")
+			ok, err := g.confirm("确认继续", false)
+			if err != nil || !ok {
+				return err
+			}
+		}
 		if nowhere.Role() == "egress" {
 			return n.installEgress(ctx, adam, args)
 		}
@@ -114,12 +124,27 @@ func (n nowhereCLI) run(action string, args []string) error {
 	case "update", "select-version":
 		return n.update(ctx, action, adam, args)
 	case "rollback":
-		if ok, err := n.confirm("回滚 Nowhere? [y/N] "); err != nil || !ok {
+		g := guide{n.out, n.ui, n.loc}
+		if !n.opts.NonInteractive && n.ui.IsTerminal() {
+			g.heading("版本回退")
+			if !exists("/usr/local/bin/nowhere.previous") {
+				g.print("没有可用于回退的本地备份版本", "备份仅在执行过「更新」或「选择版本」之后才会生成")
+				return nil
+			}
+			current, _ := nowhere.Version(ctx)
+			target := firstValue(menuVersion("/etc/nowhere/version.previous.txt"), menuVersion("/etc/nowhere/prev-version.txt"))
+			fmt.Fprintln(n.out, n.loc.T("当前版本:"), current)
+			fmt.Fprintln(n.out, n.loc.T("回退目标 :"), firstValue(target, n.loc.T("未知版本（本地备份二进制）")))
+		}
+		if ok, err := n.confirm("确认回退 [y/N]: "); err != nil || !ok {
+			if err == nil {
+				g.print("已取消")
+			}
 			return err
 		}
 		version, err := nowhere.Rollback(ctx, n.control)
 		if err == nil {
-			fmt.Fprintln(n.out, version)
+			fmt.Fprintln(n.out, n.loc.T("已回退到:"), version)
 		}
 		return err
 	case "restart":
@@ -478,29 +503,84 @@ func (n nowhereCLI) update(ctx context.Context, action, adam string, args []stri
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
 	}
+	g := guide{n.out, n.ui, n.loc}
+	interactive := n.ui.IsTerminal() && !n.opts.NonInteractive && len(args) == 0
 	if action == "select-version" && options.Tag == "" {
 		if n.opts.NonInteractive {
 			return fmt.Errorf("--tag is required")
 		}
+		g.heading("选择要安装的版本（支持回退到历史版本）")
+		current, _ := nowhere.Version(ctx)
+		fmt.Fprintln(n.out, n.loc.T("当前版本:"), current)
+		g.print("正在获取版本列表...")
 		tags, err := nowhere.ReleaseTags(ctx)
+		if err != nil || len(tags) == 0 {
+			return fmt.Errorf("%s", n.loc.T("未能获取版本列表，请检查网络"))
+		}
+		choices := make([]choice, 0, len(tags)+1)
+		for _, tag := range tags {
+			label := tag
+			if tag == current {
+				label += " ← " + n.loc.T("当前版本")
+			}
+			choices = append(choices, choice{tag, label})
+		}
+		choices = append(choices, choice{"0", "取消"})
+		options.Tag, err = g.choose("选择要切换到的版本序号:", "0", choices...)
 		if err != nil {
 			return err
 		}
-		for i, tag := range tags {
-			fmt.Fprintf(n.out, "%d) %s\n", i+1, tag)
+		switch options.Tag {
+		case "0":
+			g.print("已取消")
+			return nil
+		case current:
+			g.print("已经是该版本，无需切换")
+			return nil
 		}
-		answer, err := n.line("选择版本 [0 返回]: ")
-		if err != nil || answer == "0" || answer == "" {
-			return err
+		if !n.opts.AssumeYes {
+			ok, err := g.confirm(n.loc.T("确认切换到")+" "+options.Tag, false)
+			if err != nil || !ok {
+				if err == nil {
+					g.print("已取消")
+				}
+				return err
+			}
 		}
-		i, err := strconv.Atoi(answer)
-		if err != nil || i < 1 || i > len(tags) {
-			return fmt.Errorf("invalid version selection")
-		}
-		options.Tag = tags[i-1]
 	}
-	previous, version, err := nowhere.Update(ctx, n.control, options)
-	if err == nil {
+	var review func(*nowhere.InstallOptions, string, string) (bool, error)
+	if interactive && action == "update" {
+		g.heading("更新 Nowhere 二进制（更新到最新版）")
+		g.print("正在获取最新版本号...")
+		review = func(options *nowhere.InstallOptions, current, latest string) (bool, error) {
+			fmt.Fprintln(n.out, n.loc.T("当前版本:"), current)
+			fmt.Fprintln(n.out, n.loc.T("最新版本:"), latest)
+			have, fromErr := netdl.ParseVersion(current)
+			next, toErr := netdl.ParseVersion(latest)
+			if fromErr == nil && toErr == nil {
+				if next.Major() == have.Major() && next.Compare(have) <= 0 {
+					g.print("已经是最新版本，无需更新")
+					return false, nil
+				}
+				threshold, _ := netdl.ParseVersion("v3.2.0")
+				if have.Major() == 3 && next.Major() == 3 && nowhere.Role() == "portal" &&
+					have.Compare(threshold) < 0 && next.Compare(threshold) >= 0 {
+					g.print("本次升级会跨过 v3.2.0：此后 Portal 只接受带认证的 Morph TCP Prelude，仍在 v3.0.x 的 Vector/Egress/Anywhere（morph=1 + TLS/TCP）会连不上")
+					ok, err := g.confirm("对端已就绪，继续升级", false)
+					if err != nil || !ok {
+						if err == nil {
+							g.print("已取消")
+						}
+						return false, err
+					}
+					options.PeersUpgraded = true
+				}
+			}
+			return true, nil
+		}
+	}
+	previous, version, err := nowhere.Update(ctx, n.control, options, review)
+	if err == nil && version != "" {
 		fmt.Fprintln(n.out, version)
 		printNowhereUpgradeNotes(n.control.Runner.Err, n.loc, previous, version)
 	}

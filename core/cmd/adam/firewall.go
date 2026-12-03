@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,6 +89,8 @@ func (f firewallCLI) run(action, input string) error {
 	default:
 		return fmt.Errorf("usage: adam fw [install|list|status|on|off|allow|deny|delete-number|sync]")
 	}
+	g := guide{f.manager.Output, f.ui, f.loc}
+	interactive := f.ui.IsTerminal() && !f.opts.NonInteractive
 	wait, stop := context.WithTimeout(ctx, 30*time.Second)
 	lease, err := lock.Acquire(wait, "/run/adam-maintain.lock")
 	stop()
@@ -95,11 +98,22 @@ func (f firewallCLI) run(action, input string) error {
 		return err
 	}
 	defer lease.Close()
+	if interactive && action == "install" {
+		g.heading("安装防火墙（ufw）")
+		if ports.UFWInstalled() {
+			g.print("ufw 已安装")
+		} else {
+			g.print("正在安装 ufw ...")
+		}
+	}
 	if action == "install" && !ports.UFWInstalled() {
 		caps := service.DetectCapabilities("", os.Getenv("SVC_INIT_OVERRIDE"))
 		pkg := packages.Manager{Distro: caps.Distro, Name: caps.PkgMgr, Runner: f.manager.Runner}
 		if err := pkg.Install(ctx, "ufw"); err != nil {
 			return err
+		}
+		if interactive {
+			g.print("ufw 安装完成")
 		}
 	}
 	registry := ports.Collect(ports.Discover(ctx, ""))
@@ -128,7 +142,18 @@ func (f firewallCLI) run(action, input string) error {
 			return err
 		}
 		if action == "allow" || action == "open" {
-			return f.manager.Open(ctx, specs)
+			if err := f.manager.Open(ctx, specs); err != nil {
+				return err
+			}
+			if interactive {
+				for _, spec := range specs {
+					fmt.Fprintln(g.out, f.loc.T("已放行"), spec)
+				}
+				if active, _ := f.manager.Active(ctx); !active {
+					g.print("注意：防火墙当前未启用，规则已保存，启用后才生效")
+				}
+			}
+			return nil
 		}
 		return f.manager.Close(ctx, specs, ssh, remove)
 	case "delete-number":
@@ -136,10 +161,23 @@ func (f firewallCLI) run(action, input string) error {
 	case "off", "disable":
 		active, err := f.manager.Active(ctx)
 		if err != nil || !active {
+			if err == nil && interactive {
+				g.print("防火墙当前未启用")
+			}
 			return err
 		}
+		if interactive {
+			g.print("停用后所有端口不再受 ufw 过滤（已添加的规则会保留，可随时重新启用）")
+		}
 		if f.confirm(f.loc.T("确认停用防火墙？"), false, false) {
-			return f.manager.SetActive(ctx, false)
+			if err := f.manager.SetActive(ctx, false); err != nil {
+				return err
+			}
+			if interactive {
+				g.print("防火墙已停用")
+			}
+		} else if interactive {
+			g.print("已取消")
 		}
 		return nil
 	default:
@@ -149,16 +187,36 @@ func (f firewallCLI) run(action, input string) error {
 		}
 		if active {
 			if action == "install" {
+				if interactive {
+					g.print("防火墙已处于启用状态，补齐 SSH 与本脚本服务端口的放行规则")
+				}
 				return registry.SyncFirewall(ctx, "ufw")
 			}
+			if interactive {
+				g.print("防火墙已是启用状态")
+			}
 			return nil
+		}
+		if interactive {
+			var numbers []string
+			for _, port := range ssh {
+				numbers = append(numbers, strconv.Itoa(port))
+			}
+			fmt.Fprintf(g.out, "%s%s%s\n", f.loc.T("启用前先放行 SSH 端口（"), strings.Join(numbers, " "), f.loc.T("），避免把自己锁在外面"))
 		}
 		defaultYes, err := f.manager.PrepareEnable(ctx, registry)
 		if err != nil {
 			return err
 		}
 		if f.confirm(f.loc.T("确认启用防火墙？（默认拒绝所有入站，仅放行已添加的端口）"), defaultYes, false) {
-			return f.manager.SetActive(ctx, true)
+			if err := f.manager.SetActive(ctx, true); err != nil {
+				return err
+			}
+			if interactive {
+				g.print("防火墙已启用（开机自动生效）")
+			}
+		} else if interactive {
+			g.print("已取消，防火墙保持未启用")
 		}
 		return nil
 	}
@@ -169,17 +227,33 @@ func (f firewallCLI) menu() error {
 		return fmt.Errorf("usage: adam fw [install|list|status|on|off|allow|deny|delete-number|sync]")
 	}
 	options := []struct{ command, label string }{
-		{"", "返回主菜单"}, {"install", "安装防火墙（ufw）"},
-		{"list", "端口列表（带编号）"}, {"allow", "放行端口"},
+		{"", "返回主菜单"}, {"install", "安装防火墙（自动放行 SSH 与本脚本服务端口）"},
+		{"list", "端口列表（带编号）"}, {"allow", "放行端口（TCP / UDP）"},
 		{"deny", "删除已放行的端口"}, {"on", "启用防火墙"},
 		{"off", "停用防火墙"}, {"status", "防火墙状态（详细）"},
 		{"sync", "一键放行本脚本服务端口（SSH / Nowhere / Snell / Xray / Realm / Caddy）"},
 	}
 	for {
-		fmt.Fprintln(f.manager.Output, f.loc.T("防火墙管理（ufw）"))
-		for i, option := range options {
-			fmt.Fprintf(f.manager.Output, "  %d) %s\n", i, f.loc.T(option.label))
+		g := guide{f.manager.Output, f.ui, f.loc}
+		g.menuHeading("防火墙管理（ufw）")
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		state := "not-installed"
+		if ports.UFWInstalled() {
+			state = "inactive"
+			if active, _ := f.manager.Active(ctx); active {
+				state = "active"
+			}
+		} else if service.DetectFirewall() == "firewalld" {
+			state = "firewalld-active"
 		}
+		fmt.Fprintln(g.out, "  "+f.loc.T("当前状态:"), menuState(f.loc, state), "   "+f.loc.T("SSH 端口:"), ports.SSHPorts(ctx, ""))
+		cancel()
+		g.print(menuDivider)
+		for i, option := range options[1:] {
+			fmt.Fprintf(g.out, "  %d) %s\n", i+1, f.loc.T(option.label))
+		}
+		fmt.Fprintln(g.out, "  0) "+f.loc.T(options[0].label))
+		g.print(menuDivider)
 		answer, err := f.ui.Line(f.loc.T("请选择") + " [0-8]: ")
 		if err == io.EOF || answer == "0" {
 			return nil
@@ -188,12 +262,15 @@ func (f firewallCLI) menu() error {
 			return err
 		}
 		if len(answer) != 1 || answer[0] < '1' || answer[0] > '8' {
+			g.print("无效选择")
 			continue
 		}
 		command := options[answer[0]-'0'].command
 		input := ""
 		switch command {
 		case "allow":
+			g.print("输入要放行的端口：逗号分隔，支持范围与协议后缀",
+				"例：80,443,2053    400-500    443/tcp,51820/udp   （不写协议 = TCP 和 UDP 都放行）")
 			input, err = f.ui.Line(f.loc.T("端口:") + " ")
 		case "deny":
 			_ = f.run("list", "")
@@ -216,6 +293,9 @@ func (f firewallCLI) menu() error {
 		}
 		if err := f.run(command, input); err != nil {
 			fmt.Fprintln(f.manager.Output, err)
+		}
+		if err := g.pause(); err != nil {
+			return nil
 		}
 	}
 }

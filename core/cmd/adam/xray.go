@@ -13,6 +13,7 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -230,36 +231,56 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 			return err
 		}
 	} else if interactive {
+		g := guide{x.out, x.ui, x.loc}
+		g.heading("检查 Xray 更新")
 		values, err := xray.Settings()
 		if err != nil {
 			return err
 		}
-		options.Channel, err = x.line("发布通道 [stable/prerelease/pin]: ")
+		current, err := xray.Version(ctx)
 		if err != nil {
 			return err
 		}
-		if options.Channel == "pin" {
-			options.Tag, err = x.line("指定版本: ")
-			if err != nil {
-				return err
-			}
+		channel := firstValue(values["XRAY_CHANNEL"], "stable")
+		fmt.Fprintln(x.out, x.loc.T("当前版本:"), current, "("+channel+")")
+		if channel == "pin" {
+			fmt.Fprintln(x.out, x.loc.T("已固定在"), values["XRAY_PIN_VERSION"])
+			g.print("要换版本或恢复跟随最新，请在「安装 / 重装」重新选择通道。")
+			return nil
 		}
-		options.Host, err = x.line("公网地址: ")
-		if err != nil {
-			return err
-		}
-		if options.Host == "" {
-			options.Host = values["XRAY_PUBLIC_HOST"]
-		}
-		if options.Tag == "" {
-			answer, err := x.line("开启自动更新？[Y/n] ")
-			if err != nil {
-				return err
+		g.print("正在查询官方发布 ...")
+		options.ReviewUpdate = func(previous, latest string, prerelease bool) (bool, error) {
+			label := latest
+			if prerelease {
+				label += " (" + x.loc.T("预发布") + ")"
 			}
-			*auto = "on"
-			if strings.EqualFold(answer, "n") {
-				*auto = "off"
+			fmt.Fprintln(x.out, x.loc.T("官方最新:"), label)
+			have, haveErr := netdl.ParseVersion(previous)
+			next, nextErr := netdl.ParseVersion(latest)
+			if haveErr == nil && nextErr == nil {
+				if next.Compare(have) <= 0 {
+					g.print("已经是最新版本")
+					return false, nil
+				}
+				if have.Major() != next.Major() {
+					ok, err := g.confirm("检测到跨大版本升级，确认继续吗？", false)
+					if err != nil || !ok {
+						if err == nil {
+							g.print("已取消")
+						}
+						return false, err
+					}
+				}
 			}
+			g.print("跟随最新版本前请了解：", "· 较新的 REALITY 服务端要求客户端握手支持 X25519MLKEM768。请更新 Xray 或 Mihomo 并重新导入链接，部分旧客户端（如旧版 sing-box）无法连接。")
+			if x.opts.AssumeYes {
+				return true, nil
+			}
+			ok, err := g.confirm(x.loc.T("升级到")+" "+latest+x.loc.T("？"), true)
+			if err == nil && !ok {
+				g.print("已取消")
+			}
+			return ok, err
 		}
 	}
 
@@ -275,7 +296,7 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 	}
 	var version string
 	var installErr error
-	if interactive && action == "install" {
+	if interactive {
 		version, installErr = (guide{x.out, x.ui, x.loc}).retryDownloads(ctx, install)
 	} else {
 		version, installErr = install()

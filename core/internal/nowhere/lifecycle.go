@@ -48,7 +48,7 @@ func ReleaseTags(ctx context.Context) ([]string, error) {
 	return tags, nil
 }
 
-func Update(ctx context.Context, ctl service.Controller, options InstallOptions) (previous, version string, err error) {
+func Update(ctx context.Context, ctl service.Controller, options InstallOptions, review func(options *InstallOptions, current, latest string) (bool, error)) (previous, version string, err error) {
 	lease, err := hostLock(ctx)
 	if err != nil {
 		return "", "", err
@@ -68,6 +68,12 @@ func Update(ctx context.Context, ctl service.Controller, options InstallOptions)
 		latest, err := netdl.New().GitHubRelease(ctx, repository, "")
 		if err != nil {
 			return "", "", err
+		}
+		if review != nil {
+			ok, err := review(&options, previous, latest.Tag)
+			if err != nil || !ok {
+				return previous, "", err
+			}
 		}
 		from, fromErr := netdl.ParseVersion(previous)
 		to, toErr := netdl.ParseVersion(latest.Tag)

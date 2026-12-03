@@ -2937,3 +2937,7 @@ WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for
 启用入站 MPTCP（accept_mptcp）？	Enable inbound MPTCP (accept_mptcp)?
 上一个版本:	Previous version:
 脚本版本:	Manager version:
+确认回退 [y/N]:\s	Confirm rollback [y/N]:\s
+要换版本或恢复跟随最新，请在「安装 / 重装」重新选择通道。	Use Install / Reinstall to change versions or resume tracking releases.
+安装防火墙（自动放行 SSH 与本脚本服务端口）	Install firewall (automatically allow SSH and managed service ports)
+放行端口（TCP / UDP）	Allow ports (TCP / UDP)

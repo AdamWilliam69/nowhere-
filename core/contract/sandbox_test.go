@@ -94,6 +94,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	} {
 		expect(nowhere, prompt[0], prompt[1])
 	}
+	expect(f.terminal("", adam, "nowhere", "version"), "Querying GitHub", "正在查询 GitHub 最新版本")
 	f.success(f.grep("", "-Fq", "tls=1", "/etc/nowhere/.service.env"))
 	pin := strings.Repeat("a", 64)
 	f.success(f.grep(run("nowhere", "fingerprint").stdout, "-Fq", pin))
@@ -129,6 +130,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	} {
 		expect(xray, prompt[0], prompt[1])
 	}
+	expect(f.terminal("", adam, "xray", "update"), "Pinned to", "已固定在")
 	link := findLink(xray.stdout, "ss://")
 	f.require(strings.Contains(link, "@xray.example.test:19668"), "Xray link must use configured host and port")
 	checked += verifyTerminalQR(t, f, xray.stdout, []string{link}, "-m", "1")
@@ -180,6 +182,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.require(strings.Contains(snellUpdate.stdout, "v7.0.0"), "missing unsupported major version")
 	f.success(run("maintain"))
 	f.success(run("maintain-log"))
+	expect(f.terminal("3\n19711/tcp\n\n0\n", adam, "fw", "menu"), "443/tcp,51820/udp", "443/tcp,51820/udp")
 	t.Log("ran daily maintenance and opened its activity log")
 
 	expect(f.terminal("13\nn\n\n0\n", adam, "maintain", "menu"), "Backup complete", "备份完成")
