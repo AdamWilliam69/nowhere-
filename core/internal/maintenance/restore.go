@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/backup"
-	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/fail2ban"
 	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
 	"github.com/siyep/nowhere-/core/internal/ports"
@@ -158,9 +157,5 @@ func disableAutostart(ctx context.Context, control service.Controller, unit stri
 func syncHostPorts(ctx context.Context) error {
 	registry := ports.Collect(ports.Discover(ctx, ""))
 	err := registry.Reserve()
-	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
-	if status, query := runner.Output(ctx, "ufw", "status"); query == nil && strings.Contains(string(status), "Status: active") {
-		err = errors.Join(err, registry.SyncFirewall(ctx, "ufw"))
-	}
-	return err
+	return errors.Join(err, registry.SyncActiveFirewall(ctx))
 }
