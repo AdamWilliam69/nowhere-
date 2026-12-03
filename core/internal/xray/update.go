@@ -29,6 +29,8 @@ type InstallOptions struct {
 	Tag, Channel, Host string
 	Auto               *bool
 	Reinstall          bool
+	ConfirmPrerelease  func(tag string) (bool, error)
+	Resolved           func(tag string)
 }
 
 func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
@@ -91,9 +93,21 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 		}
 	} else {
 		release, err = newestRelease(ctx, client, channel == "stable")
+		if err != nil && channel == "stable" && options.ConfirmPrerelease != nil {
+			if preview, previewErr := newestRelease(ctx, client, false); previewErr == nil && preview.Prerelease {
+				use, promptErr := options.ConfirmPrerelease(preview.Tag)
+				if promptErr != nil || !use {
+					return "", promptErr
+				}
+				release, channel, err = preview, "prerelease", nil
+			}
+		}
 	}
 	if err != nil {
 		return "", err
+	}
+	if options.Resolved != nil {
+		options.Resolved(release.Tag)
 	}
 	next, err := netdl.ParseVersion(release.Tag)
 	if err != nil {
@@ -118,7 +132,7 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 	defer os.RemoveAll(work)
 	candidate, geo, err := fetchCandidate(ctx, client, release, work, next)
 	if err != nil {
-		return "", err
+		return "", &netdl.DownloadError{Err: err}
 	}
 	nodes, err := loadNodes()
 	if err != nil {

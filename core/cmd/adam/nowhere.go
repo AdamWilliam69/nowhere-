@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/netdl"
@@ -216,15 +217,29 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 		return fmt.Errorf("unexpected arguments")
 	}
 	interactive := len(args) == 0 && !n.opts.NonInteractive
+	g := guide{n.out, n.ui, n.loc}
+	resumed := false
 	if *resume || interactive && action == "install" {
 		draft, err := portal.ReadDraft()
 		switch {
 		case err == nil:
-			if *resume {
-				maps.Copy(options.Values, draft)
-			} else if ok, err := n.confirm("继续安装草稿? [y/N] "); err != nil {
-				return err
-			} else if ok {
+			resumed = *resume
+			if interactive && !*resume {
+				g.print("检测到上次未完成的安装草稿：")
+				answer, err := g.choose("安装草稿", "resume",
+					choice{"resume", "载入草稿，直接进入确认/局部修改并继续（推荐）"},
+					choice{"restart", "丢弃草稿，重新从头填写"}, choice{"0", "返回主菜单"})
+				if err != nil || answer == "0" {
+					return err
+				}
+				resumed = answer == "resume"
+				if !resumed {
+					if err := portal.ClearDraft(); err != nil {
+						return err
+					}
+				}
+			}
+			if resumed {
 				maps.Copy(options.Values, draft)
 			}
 		case *resume || !os.IsNotExist(err):
@@ -253,29 +268,39 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 		options.Values["TLS_MODE_VALUE"] = "2"
 	}
 	if interactive {
-		if err := n.portalWizard(options.Values, action); err != nil {
+		if action == "install" && !resumed && n.opts.Lang == "" && os.Getenv("ADAM_LANG") == "" && n.ui.IsTerminal() {
+			g.heading("第 0 步：选择语言")
+			lang, err := g.choose("选择语言 (Language)", n.loc.Lang,
+				choice{"zh", "中文 (zh)"}, choice{"en", "English (en)"})
+			if err != nil {
+				return err
+			}
+			n.loc.Lang = lang
+			g.loc = n.loc
+			if _, err := i18n.SetLang(i18n.DefaultLangFile, lang); err != nil {
+				return err
+			}
+		}
+		if action == "install" && nowhere.Role() == "egress" {
+			g.print("本机当前是 Egress 角色：继续安装会把 nowhere.service 换成 Portal")
+			if ok, err := g.confirm("确认继续", false); err != nil || !ok {
+				return err
+			}
+		}
+		if err := n.guidedPortal(ctx, action, options.Values, &options.DNS, resumed); err != nil {
+			if err == errWizardCanceled {
+				g.print("已取消")
+				return nil
+			}
 			return err
 		}
-	}
-	old, _ := nowhere.Settings("portal")
-	method := options.Values["CERT_METHOD_VALUE"]
-	if method == "" {
-		method = old["CERT_METHOD_VALUE"]
-	}
-	plugin := options.Values["DNS_API_VALUE"]
-	if plugin == "" {
-		plugin = old["DNS_API_VALUE"]
-	}
-	var err error
-	options.DNS, err = dns.options(plugin)
-	if err != nil {
-		return err
-	}
-	if interactive {
-		if err := promptDNS(n.ui, n.loc, method, &options.DNS); err != nil {
-			return err
-		}
-		if ok, err := n.confirm("应用 Nowhere Portal 配置? [y/N] "); err != nil || !ok {
+		options.Progress = g.heading
+	} else {
+		old, _ := nowhere.Settings("portal")
+		plugin := firstValue(options.Values["DNS_API_VALUE"], old["DNS_API_VALUE"])
+		var err error
+		options.DNS, err = dns.options(plugin)
+		if err != nil {
 			return err
 		}
 	}
@@ -283,7 +308,17 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	if options.Values["CERT_METHOD_VALUE"] != "" && options.Values["CERT_METHOD_VALUE"] != "manual" && options.Values["CERT_METHOD_VALUE"] != "self-signed" && options.Values["CRT_VALUE"] == "" {
 		options.Values["CRT_VALUE"], options.Values["KEY_PEM_VALUE"] = "", ""
 	}
-	version, err := nowhere.Install(ctx, n.control, options)
+	install := func() (string, error) { return nowhere.Install(ctx, n.control, options) }
+	var version string
+	var err error
+	if interactive && action == "install" {
+		version, err = n.installGuidedPortal(ctx, &options, install)
+		if err == errWizardCanceled {
+			return nil
+		}
+	} else {
+		version, err = install()
+	}
 	if err != nil {
 		if interactive && action == "install" {
 			return errors.Join(err, portal.SaveDraft(options.Values))
@@ -299,97 +334,14 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 		ensureMaintenanceSchedule(adam, n.control)
 	}
 	fmt.Fprintf(n.out, "Nowhere %s (portal)\n", version)
-	return nil
-}
-
-func (n nowhereCLI) portalWizard(values map[string]string, action string) error {
-	old, _ := nowhere.Settings("portal")
-	current := func(key string) string {
-		if values[key] != "" {
-			return values[key]
-		}
-		return old[key]
-	}
-	for _, field := range portalFields {
-		tls := current("TLS_MODE_VALUE") == "2"
-		if action == "migrate-tls2" && field.flag != "domain" && field.flag != "host" && field.flag != "cert-method" &&
-			field.flag != "email" && field.flag != "dns-plugin" && field.flag != "cert" && field.flag != "cert-key" {
-			continue
-		}
-		switch field.flag {
-		case "domain", "cert-method", "email", "cert", "cert-key", "dns-plugin":
-			if !tls {
-				continue
-			}
-			method := current("CERT_METHOD_VALUE")
-			if (field.flag == "cert" || field.flag == "cert-key") && method != "" && method != "manual" ||
-				field.flag == "email" && (method == "" || method == "manual") ||
-				field.flag == "dns-plugin" && method != "letsencrypt-dns" {
-				continue
-			}
-		case "tcp-port", "udp-port":
-			if current("PORT_MODE_VALUE") != "split" {
-				continue
-			}
-		case "grade", "cipher", "tcp-prelude", "udp-prelude":
-			if current("MORPH_VALUE") == "0" {
-				continue
-			}
-		case "dial-mode", "dial", "dial4", "dial6":
-			if current("OUT_TYPE_VALUE") == "egress" || !wizardDial(field.flag, current("DIAL_MODE_VALUE")) {
-				continue
-			}
-		case "vector-carrier":
-			if current("GENERATE_VECTOR_VALUE") == "0" {
-				continue
-			}
-		case "egress", "egress-carrier", "egress-dial-mode", "egress-dial", "egress-dial4", "egress-dial6":
-			if current("OUT_TYPE_VALUE") != "egress" || field.flag != "egress" && current("GENERATE_EGRESS_VALUE") == "0" ||
-				!wizardDial(strings.TrimPrefix(field.flag, "egress-"), current("EGRESS_DIAL_MODE_VALUE")) {
-				continue
-			}
-		}
-		answer, err := n.line(field.label)
-		if err != nil {
-			return err
-		}
-		if answer == "auto" && (field.flag == "tcp-family" || field.flag == "udp-family") {
-			values[field.key] = ""
-		} else if answer != "" {
-			values[field.key] = answer
-		}
-	}
-	if action == "migrate-tls2" {
-		return nil
-	}
-	secrets := []portalField{{key: "SHARED_KEY_VALUE", label: "共享密钥 [留空保留或生成]: "}}
-	if current("OUT_TYPE_VALUE") == "socks" {
-		secrets = append(secrets, portalField{key: "SOCKS_VALUE", label: "SOCKS5 上游地址: "})
-	}
-	if current("GENERATE_VECTOR_VALUE") != "0" {
-		secrets = append(secrets, portalField{key: "VECTOR_SOCKS_VALUE", label: "Vector SOCKS5 地址 [127.0.0.1:1080]: "})
-	}
-	for _, field := range secrets {
-		value, err := n.ui.Secret(n.loc.T(field.label))
-		if err != nil {
-			return err
-		}
-		if value != "" {
-			values[field.key] = value
+	showReport := !n.opts.NonInteractive && (interactive || n.ui.IsTerminal())
+	if showReport {
+		g.heading("第 12 步：生成连接信息")
+		if err := n.portalReport(ctx, version, true); err != nil {
+			fmt.Fprintln(n.control.Runner.Err, err)
 		}
 	}
 	return nil
-}
-
-func wizardDial(field, mode string) bool {
-	switch field {
-	case "dial":
-		return mode != "dual"
-	case "dial4", "dial6":
-		return mode == "dual"
-	default:
-		return true
-	}
 }
 
 func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []string) error {
@@ -408,7 +360,14 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	var uri string
 	var err error
 	previous, _ := nowhere.Settings("egress")
-	if *file != "" {
+	interactive := len(args) == 0 && !n.opts.NonInteractive
+	if interactive {
+		uri, *prelude, *timeout, err = n.guidedEgress(previous["NOWHERE_EGRESS"])
+		if err == errWizardCanceled {
+			fmt.Fprintln(n.out, n.loc.T("已取消"))
+			return nil
+		}
+	} else if *file != "" {
 		uri, err = prompt.SecretFile(*file, 8192)
 	} else if !n.opts.NonInteractive {
 		uri, err = n.ui.Secret(n.loc.T("Egress 连接链接（输入不回显）: "))
@@ -421,19 +380,7 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	if uri == "" {
 		uri = previous["NOWHERE_EGRESS"]
 	}
-	if len(args) == 0 && !n.opts.NonInteractive {
-		*prelude, err = n.line("Morph prelude [fade/full8/low7]: ")
-		if err != nil {
-			return err
-		}
-		*timeout, err = n.line("握手超时 [auto]: ")
-		if err != nil {
-			return err
-		}
-		if ok, err := n.confirm("应用 Nowhere Egress 配置? [y/N] "); err != nil || !ok {
-			return err
-		}
-	}
+
 	options.Values["NOWHERE_EGRESS"] = uri
 	if *prelude != "" {
 		options.Values["EGRESS_PRELUDE"] = *prelude
@@ -445,6 +392,16 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	if err == nil {
 		ensureMaintenanceSchedule(adam, n.control)
 		fmt.Fprintf(n.out, "Nowhere %s (egress)\n", version)
+		if interactive {
+			g := guide{n.out, n.ui, n.loc}
+			g.banner("✅  " + n.loc.T("操作完成！"))
+			g.print("连接信息")
+			if err := config.WriteAtomic("/etc/nowhere/egress-config.txt", []byte(uri+"\n"), 0o600); err != nil {
+				fmt.Fprintln(n.control.Runner.Err, err)
+			}
+			fmt.Fprintln(n.out, uri)
+			g.print("查看状态：adam nowhere status", "查看日志：adam nowhere logs")
+		}
 	}
 	return err
 }
@@ -535,6 +492,10 @@ func (n nowhereCLI) showConfig(ctx context.Context, args []string) error {
 		fmt.Fprintln(n.out, values["NOWHERE_EGRESS"])
 		return nil
 	}
+	if len(args) == 0 && n.ui.IsTerminal() && !n.opts.NonInteractive {
+		version, _ := nowhere.Version(ctx)
+		return n.portalReport(ctx, firstValue(version, TargetNWVersion), false)
+	}
 	links, err := nowhere.Links(ctx, n.control.Init)
 	if err != nil {
 		return err
@@ -588,24 +549,42 @@ func (n nowhereCLI) probe(ctx context.Context, args []string) error {
 }
 
 func (n nowhereCLI) menu() error {
-	actions := []struct{ command, label string }{
-		{"install", "安装 Portal"}, {"install-egress", "安装 Egress"},
-		{"reconfig", "重新配置"}, {"config", "查看配置与分享链接"},
-		{"status", "服务状态"}, {"restart", "重启服务"},
-		{"update", "检查更新"}, {"select-version", "选择指定版本"},
-		{"rollback", "回滚版本"}, {"fingerprint", "查看证书指纹"},
-		{"cert-status", "证书状态"}, {"migrate-tls2", "迁移至 TLS 2"},
-		{"probe", "连接探测"}, {"repair", "修复服务"},
-		{"auto", "自动更新"}, {"uninstall", "卸载"},
+	actions := []struct{ command, label, group string }{
+		{"install", "安装 Nowhere Portal（向导）", "安装与配置"},
+		{"install-egress", "本机安装为 Egress 服务（出口机用，QUIC 或 TLS 载体）", ""},
+		{"reconfig", "重新配置（修改参数）", ""},
+		{"config", "查看连接信息 / 导入链接", ""},
+		{"generate-key", "生成 v3 共享密钥（32 位十六进制）", ""},
+		{"status", "查看服务状态（含 nowhere status）", "运行与排查"},
+		{"logs", "查看实时日志", ""},
+		{"restart", "重启服务", ""},
+		{"probe", "连通性探测 probe（真实 TCP Flow 测试）", ""},
+		{"fingerprint", "查看证书指纹（tls=1 自签 / tls=2 文件证书）", "证书"},
+		{"cert-status", "检查证书状态 / 手动续期", ""},
+		{"version", "查看当前版本 / 检查更新", "版本"},
+		{"update", "更新 Nowhere 二进制（更新到最新版）", ""},
+		{"select-version", "选择指定版本（版本切换 / 回退到历史版本）", ""},
+		{"rollback", "快速回退到上一个版本", ""},
+		{"uninstall", "卸载 Nowhere", ""},
+		{"migrate-tls2", "tls=1 升级为真实证书 (tls=2)", ""},
+		{"auto", "Nowhere 自动更新（仅 NW3 同代安全更新）", ""},
+		{"repair", "一键修复（单元 / 权限 / 证书同步 / 保留端口 / 防火墙）", ""},
 	}
 	if n.opts.NonInteractive {
 		return n.run("help", nil)
 	}
 	for {
+		g := guide{n.out, n.ui, n.loc}
+		g.heading("Nowhere 管理")
 		for i, action := range actions {
-			fmt.Fprintf(n.out, "%2d) %s\n", i+1, n.loc.T(action.label))
+			if action.group != "" {
+				fmt.Fprintf(n.out, "  ── %s ──\n", n.loc.T(action.group))
+			}
+			fmt.Fprintf(n.out, "  %2d) %s\n", i+1, n.loc.T(action.label))
 		}
-		answer, err := n.line("Nowhere [0 返回]: ")
+		fmt.Fprintln(n.out, "   0) "+n.loc.T("返回主菜单"))
+		g.print(menuDivider)
+		answer, err := n.line("请选择 [0-19]: ")
 		if err == io.EOF || answer == "0" {
 			return nil
 		}

@@ -297,3 +297,11 @@ func VerifyELF(path string) error {
 	}
 	return fmt.Errorf("ELF entry point is outside the executable segments")
 }
+
+// DownloadError marks a failed download before an installer changes the service.
+type DownloadError struct {
+	Err error
+}
+
+func (e *DownloadError) Error() string { return e.Err.Error() }
+func (e *DownloadError) Unwrap() error { return e.Err }

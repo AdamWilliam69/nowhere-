@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
@@ -13,7 +14,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
-func Install(ctx context.Context, control service.Controller, tag string, reinstall bool) (string, error) {
+func Install(ctx context.Context, control service.Controller, tag string, reinstall bool, confirm func(current, latest string, same bool) (bool, error)) (string, error) {
 	lease, err := acquireLock(ctx)
 	if err != nil {
 		return "", err
@@ -33,10 +34,26 @@ func Install(ctx context.Context, control service.Controller, tag string, reinst
 		return "", err
 	}
 	installed := requireInstalled() == nil
-	if installed && !reinstall {
-		if prior, err := installedVersion(ctx); err == nil && prior.Compare(target) >= 0 {
-			return "", nil
+	var current string
+	comparison := -1
+	if installed {
+		if prior, err := installedVersion(ctx); err == nil {
+			if confirm != nil {
+				data, _ := os.ReadFile(versionPath)
+				current = strings.TrimSpace(string(data))
+			}
+			comparison = prior.Compare(target)
 		}
+	}
+	if confirm != nil {
+		var err error
+		reinstall, err = confirm(current, release.Tag, comparison == 0)
+		if err != nil {
+			return "", err
+		}
+	}
+	if !reinstall && comparison >= 0 {
+		return "", nil
 	}
 	tmp, err := os.MkdirTemp("", "adam-realm-install-")
 	if err != nil {
@@ -45,7 +62,7 @@ func Install(ctx context.Context, control service.Controller, tag string, reinst
 	defer os.RemoveAll(tmp)
 	candidate, err := fetchRelease(ctx, client, release, arch, tmp, target)
 	if err != nil {
-		return "", err
+		return "", &netdl.DownloadError{Err: err}
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
