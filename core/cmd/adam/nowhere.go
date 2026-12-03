@@ -475,13 +475,9 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	g := guide{n.out, n.ui, n.loc}
 	if interactive {
 		options.Progress = g.heading
-		if installedVersion, err := nowhere.Version(ctx); err == nil {
-			fmt.Fprintf(n.out, n.loc.T("已检测到 Nowhere 二进制 %s")+"\n", installedVersion)
-			keep, err := g.confirm("如果现有二进制兼容，是否跳过下载直接使用？", true)
-			if err != nil {
-				return err
-			}
-			options.RefreshBinary = !keep
+		options.RefreshBinary, err = n.refreshEgressBinary(ctx, uri, g)
+		if err != nil {
+			return err
 		}
 	}
 	wasPortal := nowhere.Role() == "portal"

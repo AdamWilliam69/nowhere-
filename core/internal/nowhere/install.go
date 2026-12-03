@@ -159,7 +159,7 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	if Installed() {
 		var err error
 		current, err = Version(ctx)
-		if err != nil {
+		if err != nil && !(options.Role == "egress" && options.RefreshBinary) {
 			return "", err
 		}
 	} else if _, err := os.Lstat(binary); !os.IsNotExist(err) {

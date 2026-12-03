@@ -328,7 +328,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(withoutPIN, "add the pin to egress.env later", "稍后需手动改 egress.env 补 pin")
 	expect(withoutPIN, "Cancelled", "已取消")
 	egressLink := findLink(report, "egress://")
-	egress := f.terminal("y\n"+egressLink+"\n\n\ny\n\n\n", adam, "nowhere", "install-egress")
+	badEgress := egressLink + "&grade=bad&cipher=bad&pin=bad&sni=%ZZ&dial=bad&dial4=%3a%3a1&dial6=192.0.2.1&rate=2147483648&etar=-1"
+	egress := f.terminal("y\n"+badEgress+"\n\n\ny\n\n\n", adam, "nowhere", "install-egress")
+	for _, warning := range []string{"grade", "cipher", "pin", "SNI", "dial", "dial4", "dial6"} {
+		f.require(strings.Contains(egress.stdout, "里的 "+warning) || strings.Contains(egress.stdout, " "+warning+" "), "missing Egress warning for "+warning)
+	}
+	f.require(!strings.Contains(f.read("/etc/nowhere/egress.env"), "grade=bad") && !strings.Contains(f.read("/etc/nowhere/egress.env"), "&pin=bad"), "malformed fields were persisted")
 	expect(egress, "Operation complete!", "操作完成！")
 	expect(egress, "Paste the egress://", "粘贴 egress://")
 	expect(egress, "Handshake timeout", "握手超时")

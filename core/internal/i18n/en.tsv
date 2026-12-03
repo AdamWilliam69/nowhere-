@@ -2967,3 +2967,4 @@ WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for
 第 10 步：启动系统服务并检查监听端口	Step 10: Start the service and verify listeners
 第 11 步：同步防火墙与保留端口	Step 11: Sync firewall rules and reserved ports
 域名（须已解析到本机）	Domain (must already resolve to this machine)
+本机现有二进制版本过低或无法识别（Egress 需要兼容的 Nowhere v3），将下载最新版	The installed binary is incompatible or unrecognized. Egress needs Nowhere v3, so the latest supported release will be downloaded.

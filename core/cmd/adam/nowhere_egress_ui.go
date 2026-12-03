@@ -44,8 +44,9 @@ func (n nowhereCLI) guidedEgress(previous string) (uri, prelude, timeout string,
 		}
 	}
 	uri = strings.TrimSpace(uri)
-	parsed, parseErr := egress.Parse(uri)
-	if uri != "" && parseErr != nil {
+	pasted := uri != ""
+	uri, parsed, parseErr := g.repairEgressPaste(uri)
+	if pasted && parseErr != nil {
 		g.print("连接串格式不合法，请逐项填写")
 	}
 	if parseErr == nil {

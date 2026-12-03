@@ -183,17 +183,22 @@ func minVersion(role string) (netdl.Version, error) {
 }
 
 func minimumVersion(morph bool, grade, cipher, carrier string) netdl.Version {
-	target := "v3.0.0"
-	switch {
-	case morph && grade == "core":
-		target = "v3.5.0"
-	case morph && cipher == "aes":
-		target = "v3.4.0"
-	case carrier == "tcp":
-		target = "v3.3.0"
-	}
-	version, _ := netdl.ParseVersion(target)
+	version, _ := netdl.ParseVersion(EgressMinimumTag(egress.Connection{Morph: morph, Grade: grade, Cipher: cipher, Carrier: carrier}))
 	return version
+}
+
+// EgressMinimumTag is the earliest supported release for the selected connection options.
+func EgressMinimumTag(c egress.Connection) string {
+	switch {
+	case c.Morph && c.Grade == "core":
+		return "v3.5.0"
+	case c.Morph && c.Cipher == "aes":
+		return "v3.4.0"
+	case c.Carrier == "tcp":
+		return "v3.3.0"
+	default:
+		return "v3.0.0"
+	}
 }
 
 func binaryVersion(ctx context.Context, path string) (string, error) {
