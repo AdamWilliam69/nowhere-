@@ -2638,3 +2638,4 @@ Adam 已更新至 %s	Adam updated to %s
 负载均衡策略（可选）:	Load-balancing strategy (optional):
 出站源 IP（可选）:	Outbound source IP (optional):
 出站网卡（可选）:	Outbound interface (optional):
+临时禁用 IPv6（保留现有的持久设置）？	Disable IPv6 temporarily (keep existing boot settings)?

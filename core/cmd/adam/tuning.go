@@ -195,7 +195,7 @@ func (t tuningCLI) ipv6(ctx context.Context, mode string) error {
 		if risk := t.manager.IPv6Risk(ctx); risk != "" {
 			fmt.Fprintln(t.err, risk)
 		}
-		label := "临时禁用 IPv6（重启后自动恢复）？"
+		label := "临时禁用 IPv6（保留现有的持久设置）？"
 		if mode == "off" {
 			label = "永久禁用 IPv6"
 		}

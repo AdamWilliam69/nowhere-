@@ -73,7 +73,9 @@ func contractTuning(t *testing.T, args []string) {
 	for _, iface := range []string{"all", "default", "lo"} {
 		f.write(os.Getenv("TEST_KERNEL")+"/net.ipv6.conf."+iface+".disable_ipv6", "0\n")
 	}
-	f.success(f.terminal("y\n", adam, "tune", "ipv6", "off-temp"))
+	temporary := f.terminal("y\n", adam, "tune", "ipv6", "off-temp")
+	f.success(temporary)
+	f.success(f.grep(temporary.stdout, "-Fq", "keep existing boot settings"))
 	f.checkFile(ipv6Config, "-e", false)
 	f.write(tmp+"/ipv6.conf", "# existing persistent setting\n")
 	f.mkdirAll("/etc/sysctl.d")
