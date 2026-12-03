@@ -91,6 +91,13 @@ func (t tuningCLI) run(action string, args []string) error {
 	case "xanmod":
 		return t.xanmod(ctx)
 	case "xanmod-remove":
+		if output, err := t.manager.Runner.Output(ctx, "uname", "-r"); err == nil {
+			kernel := strings.TrimSpace(string(output))
+			if strings.Contains(kernel, "xanmod") {
+				fmt.Fprintln(t.err, t.loc.T("当前正运行在 XanMod 内核上（")+kernel+
+					t.loc.T("）：卸载后请务必确认 update-grub 成功再重启"))
+			}
+		}
 		ok, err := t.confirm("确认卸载？（卸载后重启会回到发行版内核）", false, true)
 		if err != nil || !ok {
 			return err
