@@ -15,7 +15,18 @@ The interactive UI and CLI support both **Simplified Chinese** and **English** (
 
 ### Install v9.0
 
-Run this command in a fresh working directory. The example uses `amd64` (x86-64). For 64-bit ARM, 32-bit x86, or ARMv7, replace every `amd64` with `arm64`, `386`, or `arm`, respectively. [Release v9.0](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
+Run this command in Bash as `root`. The installer automatically detects your architecture and verifies the bootstrap download against its pinned SHA-256 checksum.
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/siyep/nowhere-/main/nowhere-install.sh)
+```
+
+The bootstrap verifies the core's published SHA-256, native ELF header, and embedded release tag. It installs `adam-core` and the `adam`, `zt`, `pz`, `cxpz`, and `cq` entrypoints in `/usr/local/bin`. Run `sudo adam menu` to reopen the menu.
+
+<details>
+<summary>Manual download by architecture</summary>
+
+Run the example in a fresh directory. Replace `amd64` with `arm64`, `386`, or `arm` for 64-bit ARM, 32-bit x86, or ARMv7, respectively. [Release v9.0](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
 
 ```sh
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.0/adam-bootstrap-linux-amd64 && \
@@ -24,7 +35,7 @@ sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-
 sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.0
 ```
 
-The bootstrap verifies the core's published SHA-256, native ELF header, and embedded release tag. It installs `adam-core` and the `adam`, `zt`, `pz`, `cxpz`, and `cq` entrypoints in `/usr/local/bin`. Run `sudo adam menu` to configure services.
+</details>
 
 ### Build and install locally
 

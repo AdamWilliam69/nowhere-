@@ -15,7 +15,18 @@ Adam 是面向 Linux VPS 的静态 Go 管理工具，提供交互菜单、命令
 
 ### 安装 v9.0
 
-请在新工作目录中运行以下命令。示例适用于 `amd64`（x86-64）。如果主机使用 64 位 ARM、32 位 x86 或 ARMv7，请将命令中的所有 `amd64` 分别替换为 `arm64`、`386` 或 `arm`。 [v9.0 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
+请以 `root` 身份在 Bash 中运行以下命令。安装脚本会自动识别系统架构，并用预置的 SHA-256 校验值验证下载的引导程序。
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/siyep/nowhere-/main/nowhere-install.sh)
+```
+
+引导程序验证核心程序的官方 SHA-256、ELF 架构和内嵌的发行标签，并在 `/usr/local/bin` 安装 `adam-core` 与 `adam`、`zt`、`pz`、`cxpz`、`cq` 入口。运行 `sudo adam menu` 可再次打开菜单。
+
+<details>
+<summary>按架构手动下载</summary>
+
+请在新目录中运行以下示例。对于 64 位 ARM、32 位 x86 或 ARMv7，将所有 `amd64` 分别替换为 `arm64`、`386` 或 `arm`。 [v9.0 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
 
 ```sh
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.0/adam-bootstrap-linux-amd64 && \
@@ -24,7 +35,7 @@ sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-
 sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.0
 ```
 
-安装器验证核心程序的官方 SHA-256、本机 ELF 架构和编译时写入的标签，并在 `/usr/local/bin` 安装 `adam-core` 与 `adam`、`zt`、`pz`、`cxpz`、`cq` 入口。运行 `sudo adam menu` 配置服务。
+</details>
 
 ### 本地构建与安装 Go 管理器
 
