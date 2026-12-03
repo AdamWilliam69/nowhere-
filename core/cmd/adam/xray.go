@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -64,11 +65,18 @@ func (x xrayCLI) run(action string, args []string) error {
 		if len(args) != 0 {
 			return fmt.Errorf("usage: adam xray list [--json]")
 		}
+		if x.ui.IsTerminal() && !x.opts.NonInteractive {
+			x.listNodes(ctx, nodes)
+			return nil
+		}
 		for _, n := range nodes {
 			fmt.Fprintf(x.out, "%s\t%s\t%d\t%s\n", n.Tag, n.Type, n.Port, n.Name)
 		}
 		return nil
 	case "links", "config":
+		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			return x.showNodeLinks(ctx)
+		}
 		fs := x.flags("links")
 		host, tag := fs.String("host", "", "public host"), fs.String("tag", "", "node tag")
 		if err := fs.Parse(args); err != nil {
@@ -115,9 +123,22 @@ func (x xrayCLI) run(action string, args []string) error {
 	case "edit":
 		return x.edit(ctx, args)
 	case "delete", "del":
-		tag, err := x.selectNode(args)
-		if err == nil && tag != "" {
-			err = xray.DeleteNode(ctx, x.control, tag)
+		tag, err := x.selectNode(ctx, args)
+		if err != nil || tag == "" {
+			return err
+		}
+		interactive := len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive
+		g := guide{x.out, x.ui, x.loc}
+		if interactive && !x.opts.AssumeYes {
+			ok, err := g.confirm(x.loc.T("确认删除节点")+" "+tag+x.loc.T("？"), false)
+			if err != nil || !ok {
+				g.print("已取消")
+				return err
+			}
+		}
+		err = xray.DeleteNode(ctx, x.control, tag)
+		if err == nil && interactive {
+			fmt.Fprintln(x.out, x.loc.T("节点"), tag, x.loc.T("已删除"))
 		}
 		return err
 	case "restart":
@@ -141,6 +162,9 @@ func (x xrayCLI) run(action string, args []string) error {
 		}
 		return xray.ChinaBlock(ctx, x.control, args[0] == "on")
 	case "set-host":
+		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			return x.changePublicHost(ctx)
+		}
 		host, err := x.argument(args, "公网地址: ")
 		if err != nil {
 			return err
@@ -381,20 +405,29 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 			return nil
 		}
 	}
-	if n.DNS.Plugin != "" {
-		*plugin = n.DNS.Plugin
-	}
-	var err error
-	n.DNS, err = dns.options(*plugin)
-	if err != nil {
-		return err
-	}
-	if len(args) == 0 && n.Type == "xhttp-tls" && n.Certificate == "" {
-		if err := promptDNS(guide{x.out, x.ui, x.loc}, n.Issuer, &n.DNS); err != nil {
+	if len(args) != 0 {
+		var err error
+		n.DNS, err = dns.options(*plugin)
+		if err != nil {
 			return err
 		}
 	}
 	tag, err := xray.AddNode(ctx, x.control, n)
+	if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+		g := guide{x.out, x.ui, x.loc}
+		var certErr *xray.CertificateSetupError
+		for ctx.Err() == nil && errors.As(err, &certErr) {
+			fmt.Fprintln(x.control.Runner.Err, err)
+			retry, promptErr := g.confirm("证书获取失败，是否重试或更换证书方式？", true)
+			if promptErr != nil || !retry {
+				return promptErr
+			}
+			if promptErr := x.nodeCertificate(ctx, &n); promptErr != nil || n.Type == "" {
+				return promptErr
+			}
+			tag, err = xray.AddNode(ctx, x.control, n)
+		}
+	}
 	if err == nil {
 		fmt.Fprintln(x.out, tag)
 		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
@@ -406,7 +439,34 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 	return err
 }
 
-func (x xrayCLI) selectNode(args []string) (string, error) {
+func (x xrayCLI) selectNode(ctx context.Context, args []string) (string, error) {
+	if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+		nodes, err := xray.Nodes()
+		if err != nil {
+			return "", err
+		}
+		g := guide{x.out, x.ui, x.loc}
+		if len(nodes) == 0 {
+			g.print("还没有节点")
+			return "", nil
+		}
+		x.listNodes(ctx, nodes)
+		answer, err := g.line("输入序号（回车取消）:")
+		if err != nil || answer == "" {
+			return "", err
+		}
+		index, err := strconv.Atoi(answer)
+		if err == nil && index >= 1 && index <= len(nodes) {
+			return nodes[index-1].Tag, nil
+		}
+		for _, node := range nodes {
+			if answer == node.Tag {
+				return answer, nil
+			}
+		}
+		g.print("序号无效")
+		return "", nil
+	}
 	if len(args) == 0 {
 		if err := x.run("list", nil); err != nil {
 			return "", err
@@ -438,7 +498,7 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	positional = append(positional, fs.Args()...)
 	if len(positional) > 0 || *tag == "" {
 		var err error
-		*tag, err = x.selectNode(positional)
+		*tag, err = x.selectNode(ctx, positional)
 		if err != nil || *tag == "" {
 			return err
 		}

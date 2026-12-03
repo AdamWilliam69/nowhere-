@@ -47,6 +47,12 @@ type NodeInfo struct {
 	Port int    `json:"port"`
 }
 
+// CertificateSetupError reports a certificate failure before a node is published.
+type CertificateSetupError struct{ Err error }
+
+func (e *CertificateSetupError) Error() string { return e.Err.Error() }
+func (e *CertificateSetupError) Unwrap() error { return e.Err }
+
 var paddingPattern = regexp.MustCompile(`^[0-9]{1,4}(?:-[0-9]{1,4})?$`)
 var encryptionPattern = regexp.MustCompile(`^mlkem768x25519plus\.[a-z]+\.[0-9a-z-]+\.[A-Za-z0-9_.-]+$`)
 var pqPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}$`)
@@ -58,6 +64,12 @@ func Nodes() ([]NodeInfo, error) {
 		info = append(info, NodeInfo{n.tag, n.settings["N_TYPE"], n.settings["N_NAME"], parsePort(n.settings["N_PORT"])})
 	}
 	return info, err
+}
+
+// NodeSettings returns the parsed node settings for the interactive config report.
+func NodeSettings(tag string) (map[string]string, error) {
+	n, err := readNode(tag)
+	return n.settings, err
 }
 
 func readNode(tag string) (node, error) {
@@ -104,7 +116,7 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 		if options.Type == "xhttp-tls" && options.Certificate == "" {
 			cert, err := acme.IssueWithDNS(ctx, ctl, options.Issuer, options.Domain, options.Email, options.DNS)
 			if err != nil {
-				return err
+				return &CertificateSetupError{err}
 			}
 			n.settings["N_CERT_SRC"], n.settings["N_KEY_SRC"], n.settings["N_CERT_METHOD"] = cert.Chain, cert.Key, options.Issuer
 		}
@@ -114,6 +126,9 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 		}
 		changes, err := prepareCertificate(n, gid, 30, time.Now())
 		if err != nil {
+			if options.Type == "xhttp-tls" {
+				return &CertificateSetupError{err}
+			}
 			return err
 		}
 		return publishNode(ctx, ctl, n, gid, document, changes)

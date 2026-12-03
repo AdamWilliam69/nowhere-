@@ -161,6 +161,21 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	if checked > 0 {
 		t.Logf("%s: decoded %d terminal QR codes and matched all printed links byte for byte", lang, checked)
 	}
+	expect(f.terminal("", adam, "xray", "list"), "Xray node list", "Xray 节点列表")
+	xrayLinks := f.terminal("", adam, "xray", "links")
+	expect(xrayLinks, "Xray node configs and share links", "Xray 节点配置与分享链接")
+	expect(xrayLinks, link, link)
+	expect(f.terminal("1\nn\n", adam, "xray", "delete"), "Confirm deleting the node", "确认删除节点")
+	tlsNode := f.terminal(strings.Join([]string{
+		"6", "portal.example.test", "4", "/no-such-cert.pem", "/no-such-key.pem",
+		"19718", "", "n", "TLS fixture", "y", "4", "/fixtures/cert-fixture/fullchain.pem",
+		"/fixtures/cert-fixture/privkey.pem", "",
+	}, "\n"), adam, "xray", "add")
+	expect(tlsNode, "Certificate acquisition failed", "证书获取失败")
+	expect(tlsNode, "Node added and active", "节点已添加并生效")
+	tlsFragments := glob("/etc/adam-xray/conf.d/10-in-xhttp-tls-*.json")
+	equal(f, len(tlsFragments), 1)
+	f.success(f.grep("", "-Fq", "19718", tlsFragments[0]))
 
 	snellInstaller := f.terminal("1\n19669\n\n\n\nsnell.example.test\n测试节点\nn\n", adam, "snell", "install")
 	for _, prompt := range [][2]string{
@@ -398,6 +413,13 @@ func init() {
 		} {
 			if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), item.unit+".active"), "-f") {
 				fmt.Printf("LISTEN 0 50 0.0.0.0:%s 0.0.0.0:* users:((%q,pid=421,fd=4))\n", item.port, item.bin)
+			}
+		}
+		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "adam-xray.active"), "-f") {
+			for _, path := range glob("/etc/adam-xray/conf.d/10-in-*.json") {
+				if strings.Contains(f.read(path), "\"port\": 19718") {
+					fmt.Println("LISTEN 0 50 0.0.0.0:19718 0.0.0.0:* users:((\"xray\",pid=421,fd=4))")
+				}
 			}
 		}
 		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "adam-realm.active"), "-f") {

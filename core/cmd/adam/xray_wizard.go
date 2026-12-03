@@ -8,6 +8,8 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/netdl"
+	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
@@ -135,44 +137,8 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 		}
 		n.ClientPort, _ = strconv.Atoi(clientPort)
 	case "xhttp-tls":
-		for {
-			n.Issuer, err = g.choose("TLS 证书方式：", "letsencrypt-http", append(append([]choice(nil), certificateChoices...), choice{"0", "取消"})...)
-			if err != nil {
-				return err
-			}
-			if n.Issuer == "0" {
-				n.Type = ""
-				return nil
-			}
-			checked := g.domainPrecheck(ctx, n.Domain)
-			if n.Issuer != "letsencrypt-http" || checked {
-				break
-			}
-			proceed, err := g.confirm("域名解析未通过，HTTP-01 很可能失败，仍要继续申请？", false)
-			if err != nil {
-				return err
-			}
-			if proceed {
-				break
-			}
-		}
-		manual = n.Issuer == "manual"
-		if !manual {
-			n.Email, err = g.field("ACME 邮箱（证书账户用）", "", config.IsValidEmail, "邮箱格式不正确")
-			if err != nil {
-				return err
-			}
-		}
-		if n.Issuer == "letsencrypt-dns" {
-			n.DNS.Plugin, err = g.choose("DNS 服务商：", "dns_cf",
-				choice{"dns_cf", "Cloudflare"}, choice{"dns_dp", "DNSPod"}, choice{"dns_ali", "阿里云"},
-				choice{"custom", "其他 DNS 服务商（输入 acme.sh 插件名，凭证通过环境变量提供）"})
-			if err == nil && n.DNS.Plugin == "custom" {
-				n.DNS.Plugin, err = g.field("acme.sh DNS plugin", "", nonempty, "请输入 DNS 插件名")
-			}
-			if err != nil {
-				return err
-			}
+		if err := x.nodeCertificate(ctx, n); err != nil || n.Type == "" {
+			return err
 		}
 	}
 	if manual {
@@ -235,6 +201,72 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 	return err
 }
 
+func (x xrayCLI) nodeCertificate(ctx context.Context, n *xray.NodeOptions) error {
+	g := guide{x.out, x.ui, x.loc}
+	n.DNS = acme.DNSOptions{}
+	n.Certificate, n.Key = "", ""
+	var err error
+	for {
+		n.Issuer, err = g.choose("TLS 证书方式：", "letsencrypt-http", append(append([]choice(nil), certificateChoices...), choice{"0", "取消"})...)
+		if err != nil {
+			return err
+		}
+		if n.Issuer == "0" {
+			n.Type = ""
+			return nil
+		}
+		checked := g.domainPrecheck(ctx, n.Domain)
+		if n.Issuer != "letsencrypt-http" {
+			break
+		}
+		if !checked {
+			proceed, err := g.confirm("域名解析未通过，HTTP-01 很可能失败，仍要继续申请？", false)
+			if err != nil {
+				return err
+			}
+			if !proceed {
+				continue
+			}
+		}
+		busy, err := ports.Listening(ctx, "", 80, "tcp")
+		if err == nil && busy {
+			g.print("当前 80 端口已被占用，HTTP-01 签发可能失败：")
+			proceed, err := g.confirm("仍要继续？", false)
+			if err != nil {
+				return err
+			}
+			if !proceed {
+				continue
+			}
+		}
+		break
+	}
+	if n.Issuer == "manual" {
+		n.Certificate, err = g.field("证书文件路径（fullchain.pem）", "", nonempty, "请输入证书文件路径")
+		if err != nil {
+			return err
+		}
+		n.Key, err = g.field("私钥文件路径（privkey.pem）", "", nonempty, "请输入私钥文件路径")
+		return err
+	}
+	n.Email, err = g.field("ACME 邮箱（证书账户用）", n.Email, config.IsValidEmail, "邮箱格式不正确")
+	if err != nil {
+		return err
+	}
+	if n.Issuer == "letsencrypt-dns" {
+		n.DNS.Plugin, err = g.choose("DNS 服务商：", "dns_cf",
+			choice{"dns_cf", "Cloudflare"}, choice{"dns_dp", "DNSPod"}, choice{"dns_ali", "阿里云"},
+			choice{"custom", "其他 DNS 服务商（输入 acme.sh 插件名，凭证通过环境变量提供）"})
+		if err == nil && n.DNS.Plugin == "custom" {
+			n.DNS.Plugin, err = g.field("acme.sh DNS plugin", "", nonempty, "请输入 DNS 插件名")
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return promptDNS(g, n.Issuer, &n.DNS)
+}
+
 func (x xrayCLI) realitySNI() (string, error) {
 	g := guide{x.out, x.ui, x.loc}
 	method, err := g.choose("REALITY 伪装站点（须支持 TLS 1.3 + HTTP/2，握手转发到站点的 443 端口）：", "auto",
@@ -255,7 +287,9 @@ func (x xrayCLI) realitySNI() (string, error) {
 
 func (x xrayCLI) printNode(ctx context.Context, tag string, n xray.NodeOptions) {
 	g := guide{x.out, x.ui, x.loc}
-	fmt.Fprintf(x.out, "[%s] %s · %s %d\n", tag, n.Type, x.loc.T("端口"), n.Port)
+	values, _ := xray.NodeSettings(tag)
+	fmt.Fprintf(x.out, "[%s] %s · %s %s\n", tag, x.nodeType(n.Type), x.loc.T("端口"), firstValue(values["N_PORT"], strconv.Itoa(n.Port)))
+	x.nodeFields(values)
 	if n.Type == "xhttp-cdn" {
 		g.print("在 CDN 侧配置域名的回源端口，并开启 gRPC / HTTP/2 回源。")
 	}
@@ -264,9 +298,15 @@ func (x xrayCLI) printNode(ctx context.Context, tag string, n xray.NodeOptions) 
 		g.print("未能确定公网地址，分享链接暂不可用，请用 Xray 菜单 13 设置公网地址")
 		return
 	}
-	if n.Type == "xhttp-tls" {
-		if alternates, err := xray.Links(tag, n.Domain); err == nil && len(alternates) == 1 && alternates[0] != links[0] {
-			links = append(links, alternates[0])
+	if n.Type == "xhttp-tls" && len(links) > 0 {
+		domain := firstValue(n.Domain, values["N_DOMAIN"])
+		if alternates, err := xray.Links(tag, domain); err == nil && len(alternates) == 1 {
+			if alternates[0] == links[0] {
+				alternates, _ = xray.Links(tag, netdl.PublicHost(ctx))
+			}
+			if len(alternates) == 1 && alternates[0] != links[0] {
+				links = append(links, alternates[0])
+			}
 		}
 	}
 	encoder := ""
