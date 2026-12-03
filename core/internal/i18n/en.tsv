@@ -2972,3 +2972,10 @@ WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for
 忽略占用强制继续？	Ignore the occupied port and continue?
 Snell 恢复未完成，请根据日志排查	Snell recovery did not complete. Check the logs.
 补装 python3-systemd 并重试 systemd 后端 ...	Installing python3-systemd and retrying the systemd backend ...
+续期客户端：	Renewal client:
+证书同步：运行副本与源证书一致	Certificate sync: the deployed certificate matches the source
+证书同步：需要处理，请检查源证书和运行副本	Certificate sync needs attention. Check the source and deployed certificate.
+每日维护会同步更新的证书并重启 Nowhere	Daily maintenance syncs changed certificates and restarts Nowhere
+每日维护会同步证书，请手动重启 Nowhere 服务	Daily maintenance syncs certificates. Restart Nowhere manually.
+最近的证书维护事件：	Latest certificate maintenance event:
+未检测到服务管理器，已恢复配置与权限，请手动重启相关服务	Restored configuration and permissions. No service manager was detected, so restart the affected services manually.

@@ -14,6 +14,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/backup"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
+	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 )
 
@@ -300,11 +301,46 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 	case errors.Is(err, cancelled):
 		fmt.Fprintln(stdout, loc.T("已取消"))
 	case err == nil:
-		fmt.Fprintln(stdout, loc.T("恢复完成（已重启启用的服务）"))
+		if manager.Control.Init == "none" {
+			fmt.Fprintln(stdout, loc.T("未检测到服务管理器，已恢复配置与权限，请手动重启相关服务"))
+		} else {
+			fmt.Fprintln(stdout, loc.T("恢复完成（已重启启用的服务）"))
+		}
 	default:
+		if ui.IsTerminal() && !opts.NonInteractive {
+			printRestoreServiceHints(stderr, loc, manager.Control.Init, err)
+		}
 		return err
 	}
 	return nil
+}
+
+func printRestoreServiceHints(out io.Writer, loc i18n.Localizer, init string, err error) {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, child := range joined.Unwrap() {
+			printRestoreServiceHints(out, loc, init, child)
+		}
+		return
+	}
+	var failed *maintenance.RestoreServiceError
+	if !errors.As(err, &failed) {
+		return
+	}
+	label := map[string]string{
+		"nowhere": "Nowhere 服务恢复后重载失败，请检查日志",
+		"realm":   "Realm 服务恢复后重载失败，请检查日志",
+		"caddy":   "Caddy 服务恢复后重载失败，请检查日志",
+		"tunnel":  "cloudflared 服务恢复后启动失败，请检查日志",
+	}[failed.Component]
+	if label != "" {
+		fmt.Fprintln(out, loc.T(label))
+	}
+	switch init {
+	case "systemd":
+		fmt.Fprintln(out, failed.Unit, loc.T("重启失败，请看 journalctl -u"), failed.Unit)
+	case "openrc":
+		fmt.Fprintln(out, loc.T("请检查服务状态："), "rc-service", failed.Unit, "status")
+	}
 }
 
 // isolatedRoot resolves the longest existing parent and verifies the effective root.

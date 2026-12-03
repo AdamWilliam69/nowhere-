@@ -137,6 +137,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	certStatus := f.terminal("n\n", adam, "nowhere", "cert-status")
 	expect(certStatus, "Certificate status & renewal", "证书状态与续期")
 	expect(certStatus, "Trigger a manual renewal check", "是否立即手动触发一次续期检查")
+	expect(certStatus, "Renewal client: Certbot", "续期客户端： Certbot")
+	expect(certStatus, "Certificate sync: the deployed certificate matches the source", "证书同步：运行副本与源证书一致")
 	status := f.terminal("", adam, "nowhere", "status")
 	expect(status, "Nowhere local instance snapshot", "Nowhere 本地实例快照")
 	expect(status, "Recent log (20 lines)", "最近日志（20行）")
@@ -340,6 +342,9 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	equal(f, f.read(config), original)
 	f.success(f.grep("", "-Fxq", "systemctl stop -- snell", os.Getenv("TEST_CALLS")))
 	f.success(f.grep("", "-Fxq", "systemctl restart -- snell", os.Getenv("TEST_CALLS")))
+	f.touch(filepath.Join(tmp, "snell-fail-once"))
+	checkFailure(f.terminal(archives[0]+"\nyes\n", adam, "restore"),
+		"snell Restart failed; see journalctl -u snell", "snell 重启失败，请看 journalctl -u snell")
 	t.Log("created and validated a backup, then restored the running installation")
 
 	updater := f.terminal("4\n1\n\n1\n\n0\n0\n", adam, "--lang", "en", "menu")

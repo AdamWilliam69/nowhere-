@@ -16,6 +16,17 @@ import (
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
+// RestoreServiceError identifies a service that failed to reload restored configuration.
+type RestoreServiceError struct {
+	Component, Unit string
+	Err             error
+}
+
+func (e *RestoreServiceError) Error() string {
+	return fmt.Sprintf("%s restore: %v", e.Component, e.Err)
+}
+func (e *RestoreServiceError) Unwrap() error { return e.Err }
+
 // Restore validates and authorizes the archive before stopping the services it affects.
 func (m Manager) Restore(ctx context.Context, archive string, confirm func([]string) error) error {
 	var lease maintenanceLease
@@ -95,7 +106,7 @@ func (m Manager) Restore(ctx context.Context, archive string, confirm func([]str
 		}
 		err, lockErr := m.repairComponent(ctx, &lease, c, init)
 		if err != nil {
-			result = errors.Join(result, fmt.Errorf("%s restore: %w", c.Name, err))
+			result = errors.Join(result, &RestoreServiceError{c.Name, c.Unit, err})
 		}
 		if lockErr != nil {
 			return errors.Join(result, lockErr)
@@ -128,7 +139,9 @@ func (m Manager) Restore(ctx context.Context, archive string, confirm func([]str
 	}
 	if selected["fail2ban"] && fail2ban.Installed() && m.Control.Init != "none" {
 		manager := fail2ban.Manager{Control: m.Control}
-		result = errors.Join(result, manager.Restart(ctx))
+		if err := manager.Restart(ctx); err != nil {
+			result = errors.Join(result, &RestoreServiceError{"fail2ban", "fail2ban", err})
+		}
 	}
 	return errors.Join(result, repairPrivateModes(), syncHostPorts(ctx))
 }

@@ -7,11 +7,14 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/cert"
+	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
@@ -71,9 +74,7 @@ func (n nowhereCLI) renewalDryRun(ctx context.Context) {
 		return
 	}
 	g := guide{n.out, n.ui, n.loc}
-	if n.control.Init == "systemd" && n.control.Control(ctx, "is-active", "adam-maintain.timer") == nil {
-		g.print("自动续期已就绪：Adam 每日维护定时器运行中")
-	}
+	n.reportRenewalChain(ctx, g, values["CERT_METHOD_VALUE"], "")
 	run, err := g.confirm("是否立即做一次续期演练（certbot renew --dry-run，不消耗 LE 配额）？", true)
 	if err != nil || !run {
 		g.print("已跳过续期演练，可用 Nowhere 菜单 11 检查证书状态与续期")
@@ -148,13 +149,10 @@ func (n nowhereCLI) certificateStatus(ctx context.Context) error {
 		g.print("手动提供的证书需要自行续期")
 		return nil
 	}
-	if n.control.Init == "systemd" && n.control.Control(ctx, "is-active", "adam-maintain.timer") == nil {
-		g.print("自动续期已就绪：Adam 每日维护定时器运行中")
-	} else if n.control.Init != "systemd" && hasScheduledRenewal() {
-		g.print("cron 兜底续期任务存在")
-	} else {
-		g.print("未发现有效的自动续期任务！")
+	if refreshed, _, ok := cert.NowhereStatus(dir, time.Now()); ok {
+		st = refreshed
 	}
+	n.reportRenewalChain(ctx, g, st.Method, st.SyncState)
 	if os.Geteuid() != 0 {
 		return nil
 	}
@@ -182,15 +180,63 @@ func (n nowhereCLI) certificateStatus(ctx context.Context) error {
 	return nil
 }
 
-func hasScheduledRenewal() bool {
-	for _, path := range []string{"/etc/cron.d/adam-maintain", "/etc/crontabs/root"} {
-		data, _ := os.ReadFile(path)
-		for line := range strings.SplitSeq(string(data), "\n") {
-			if strings.HasSuffix(strings.TrimSpace(line), " maintain --scheduled") &&
-				!strings.HasPrefix(strings.TrimSpace(line), "#") {
-				return true
+func (n nowhereCLI) reportRenewalChain(ctx context.Context, g guide, method, syncState string) {
+	cron := hasScheduledRenewal()
+	switch {
+	case n.control.Init == "systemd":
+		unit := "adam-maintain.timer"
+		if n.control.Control(ctx, "is-active", unit) == nil {
+			g.print("自动续期已就绪：Adam 每日维护定时器运行中")
+		} else {
+			fmt.Fprintln(g.out, g.loc.T("未发现有效的自动续期任务！"), "systemctl status", unit)
+		}
+	case cron != "":
+		fmt.Fprintln(g.out, g.loc.T("cron 兜底续期任务存在"), cron)
+	default:
+		g.print("未发现有效的自动续期任务！")
+	}
+	if acme.UsesCertbot(method) {
+		path, _ := exec.LookPath("certbot")
+		fmt.Fprintln(g.out, g.loc.T("续期客户端："), "Certbot", firstValue(path, g.loc.T("未安装")))
+	} else {
+		home := firstValue(os.Getenv("ACME_HOME"), "/root/.acme.sh")
+		path := filepath.Join(home, "acme.sh")
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o111 == 0 {
+			fmt.Fprintln(g.out, g.loc.T("续期客户端："), "acme.sh", g.loc.T("未安装"), path)
+		} else {
+			fmt.Fprintln(g.out, g.loc.T("续期客户端："), "acme.sh", path)
+		}
+	}
+	switch syncState {
+	case "ok":
+		g.print("证书同步：运行副本与源证书一致")
+	case "drift", "runtime-missing", "source-missing":
+		g.print("证书同步：需要处理，请检查源证书和运行副本")
+	}
+	if n.control.Init == "none" {
+		g.print("每日维护会同步证书，请手动重启 Nowhere 服务")
+	} else {
+		g.print("每日维护会同步更新的证书并重启 Nowhere")
+	}
+	if lines, err := maintenance.Tail(maintenance.LogPath, 100); err == nil {
+		for _, line := range slices.Backward(lines) {
+			if strings.Contains(line, "Nowhere certificate renewal:") || strings.Contains(line, "Nowhere certificate sync:") {
+				fmt.Fprintln(g.out, g.loc.T("最近的证书维护事件："), line)
+				break
 			}
 		}
 	}
-	return false
+}
+
+func hasScheduledRenewal() string {
+	for _, path := range []string{"/etc/cron.d/adam-maintain", "/etc/crontabs/root"} {
+		data, _ := os.ReadFile(path)
+		for line := range strings.SplitSeq(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasSuffix(line, " maintain --scheduled") && !strings.HasPrefix(line, "#") {
+				return path
+			}
+		}
+	}
+	return ""
 }
