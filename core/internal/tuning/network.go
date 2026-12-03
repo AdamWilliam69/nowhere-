@@ -91,7 +91,7 @@ func (m Manager) SetPreference(ctx context.Context, family string) error {
 }
 
 func (m Manager) DNSStatus(ctx context.Context, out io.Writer) error {
-	if m.resolved(ctx) {
+	if m.UsesResolved(ctx) {
 		if data, err := m.Runner.Output(ctx, "resolvectl", "status"); err == nil {
 			for line := range strings.SplitSeq(string(data), "\n") {
 				for _, field := range []string{"Link ", "Global", "DNS Servers", "Current DNS Server", "DNSOverTLS", "DNS Domain", "resolv.conf mode"} {
@@ -144,7 +144,7 @@ func (m Manager) SetDNS(ctx context.Context, servers []string, dot bool) error {
 	if len(selected) == 0 {
 		return fmt.Errorf("at least one DNS server is required")
 	}
-	if m.resolved(ctx) {
+	if m.UsesResolved(ctx) {
 		dir := filepath.Dir(resolverDropIn)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
@@ -217,7 +217,8 @@ func (m Manager) RestoreDNS(ctx context.Context) error {
 	return errors.Join(result, restoreOriginal(resolver, resolverBackup, true))
 }
 
-func (m Manager) resolved(ctx context.Context) bool {
+// UsesResolved reports whether the host resolver is managed by systemd-resolved.
+func (m Manager) UsesResolved(ctx context.Context) bool {
 	if m.Control.Init != "systemd" || m.Control.Control(ctx, "is-active", "systemd-resolved") != nil {
 		return false
 	}

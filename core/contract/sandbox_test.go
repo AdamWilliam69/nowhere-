@@ -223,6 +223,18 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	}
 	f.require(strings.Contains(rejected.stdout+rejected.stderr, recovery), rejected.stdout+rejected.stderr)
 	equal(f, f.read(realmConfig), beforeEdit)
+	fullRealm, smallRealm := filepath.Join(tmp, "realm-all.tgz"), filepath.Join(tmp, "realm-two.tgz")
+	expect(f.terminal("", adam, "realm", "export", fullRealm), "Rules exported to:", "规则已导出至:")
+	expect(f.terminal("3\ny\n", adam, "realm", "delete"), "Deleted rule", "已删除规则")
+	f.success(run("realm", "export", smallRealm))
+	expect(f.terminal(smallRealm+"\nn\n", adam, "realm", "import"), "Import will overwrite", "导入将覆盖")
+	f.checkFile("/etc/adam-realm/rules/r03.env", "-f", false)
+	expect(f.terminal(fullRealm+"\ny\n", adam, "realm", "import"), "Rules imported", "规则导入完成")
+	f.checkFile("/etc/adam-realm/rules/r03.env", "-f", true)
+	expect(f.terminal("3\n", adam, "realm", "toggle"), "Rule status changed", "规则状态已切换")
+	expect(f.terminal(smallRealm+"\ny\n", adam, "realm", "import"), "Rules imported", "规则导入完成")
+	f.checkFile("/etc/adam-realm/rules/r03.env", "-f", false)
+	expect(f.terminal("\n\n\n\n", adam, "realm", "tune"), "Config updated and restarted", "配置已更新并重启")
 	t.Log("tested Realm batch conflicts, rule editing and automatic recovery")
 
 	for _, unit := range []string{"nowhere", "adam-xray", "snell", "adam-realm"} {
@@ -245,6 +257,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.require(strings.Contains(snellUpdate.stdout, "v7.0.0"), "missing unsupported major version")
 	f.success(run("maintain"))
 	f.success(run("maintain-log"))
+	expect(f.terminal("", adam, "maintain", "run-now"), "Running one keepalive check now", "立即执行一次保活巡检")
+	expect(f.terminal("", adam, "tune", "status"), "Current system and network status", "当前系统与网络状态")
 	expect(f.terminal("3\n19711/tcp\n\n0\n", adam, "fw", "menu"), "443/tcp,51820/udp", "443/tcp,51820/udp")
 	t.Log("ran daily maintenance and opened its activity log")
 

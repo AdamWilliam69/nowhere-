@@ -50,9 +50,21 @@ func handleMaintenanceSettings(args []string, stdout, stderr io.Writer, opts cli
 }
 
 func (m maintenanceUI) runNow() int {
+	g := guide{m.out, m.ui, m.loc}
+	interactive := m.ui.IsTerminal() && !m.opts.NonInteractive
+	if interactive {
+		g.print("立即执行一次每日维护（脚本自更新 / Snell / Xray 更新检查）...")
+	}
 	daily := handleMaintenanceJob("maintain", m.out, m.err)
+	if interactive {
+		g.print("", "立即执行一次保活巡检...")
+	}
 	watchdog := handleMaintenanceJob("watchdog", m.out, m.err)
-	return max(daily, watchdog)
+	status := max(daily, watchdog)
+	if interactive && status == 0 {
+		g.print("执行完毕")
+	}
+	return status
 }
 
 func (m maintenanceUI) setting(args []string) error {

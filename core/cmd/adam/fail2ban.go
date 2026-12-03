@@ -72,10 +72,22 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 		return err
 	case "log", "logs", "list", "banned":
 		showLogs := action == "log" || action == "logs"
+		ui := opts.prompter(stderr)
+		interactive := ui.IsTerminal() && !opts.NonInteractive
+		g := guide{stdout, ui, loc}
 		if showLogs {
+			if interactive {
+				g.print("最近的封禁 / 解封记录：")
+			}
 			lines, _ := manager.RecentEvents(ctx)
 			for _, line := range lines {
 				fmt.Fprintln(stdout, line)
+			}
+			if interactive {
+				if len(lines) == 0 {
+					g.print("（暂无记录）")
+				}
+				g.print("", "当前封禁列表：")
 			}
 		}
 		summaries, err := manager.Banned(ctx)
@@ -104,6 +116,9 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 		}
 	case "bantime":
 		if value == "" && ui.IsTerminal() && !opts.NonInteractive {
+			if current, _, _, _, err := fail2ban.Policy(); err == nil {
+				fmt.Fprintln(stdout, loc.T("当前封禁时长:"), current)
+			}
 			answer, err := ui.Line(loc.T("新的封禁时长（纯数字=分钟；也可写 10m / 1h / 1d / 1w；-1=永久）") + " [30]: ")
 			if err != nil {
 				return err
@@ -207,6 +222,9 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 		message = "Fail2ban 已停用（现有封禁随服务停止而解除，配置保留）"
 	case "restart":
 		err = manager.Restart(ctx)
+		if err != nil && ui.IsTerminal() && !opts.NonInteractive {
+			return fmt.Errorf("%s: %w", loc.T("重启失败: journalctl -u fail2ban -n 30"), err)
+		}
 		message = "Fail2ban 已重启"
 	case "uninstall":
 		err = manager.Uninstall(ctx, removePackage)

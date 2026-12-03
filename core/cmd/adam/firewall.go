@@ -77,9 +77,22 @@ func (f firewallCLI) run(action, input string) error {
 	defer cancel()
 	switch action {
 	case "list":
+		if f.ui.IsTerminal() && !f.opts.NonInteractive {
+			if active, err := f.manager.Active(ctx); err == nil && !active {
+				guide{f.manager.Output, f.ui, f.loc}.print("防火墙未启用，以下是已保存、启用后才生效的规则：")
+			}
+		}
 		return f.manager.Show(ctx, true)
 	case "status":
-		return f.manager.Show(ctx, false)
+		err := f.manager.Show(ctx, false)
+		if err != nil && f.ui.IsTerminal() && !f.opts.NonInteractive {
+			label := "无法读取 ufw 状态（容器或受限内核可能不支持 netfilter/iptables）"
+			if service.DetectFirewall() == "firewalld" {
+				label = "无法读取 firewalld 状态"
+			}
+			return fmt.Errorf("%s: %w", f.loc.T(label), err)
+		}
+		return err
 	}
 	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
 		return fmt.Errorf("firewall changes require root on the live host")

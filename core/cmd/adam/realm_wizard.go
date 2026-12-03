@@ -398,3 +398,54 @@ func (r realmCLI) ruleChangeError(err error, restored string) error {
 	}
 	return err
 }
+
+func (r realmCLI) toggleOrDelete(ctx context.Context, action string, args []string) error {
+	id, err := r.ruleID(args)
+	if err != nil || id == "" {
+		return err
+	}
+	change := func() error {
+		_, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id}})
+		return err
+	}
+	if !r.ui.IsTerminal() || r.opts.NonInteractive {
+		return change()
+	}
+	rules, err := realm.Rules()
+	if err != nil {
+		return err
+	}
+	index := slices.IndexFunc(rules, func(rule realm.SavedRule) bool { return rule.ID == id })
+	if index < 0 {
+		return fmt.Errorf("%s %s", r.loc.T("找不到规则"), id)
+	}
+	g := guide{r.output, r.ui, r.loc}
+	values := rules[index].Values
+	if action == "delete" && !r.opts.AssumeYes {
+		label := r.loc.T("确认删除规则 [") + id + "] " +
+			net.JoinHostPort(values["RULE_LIP"], values["RULE_LPORT"]) + " -> " +
+			net.JoinHostPort(values["RULE_RHOST"], values["RULE_RPORT"]) + r.loc.T("]？")
+		ok, err := g.confirm(label, false)
+		if err != nil || !ok {
+			g.print("已取消")
+			return err
+		}
+	}
+	err = change()
+	if action == "delete" {
+		if err != nil {
+			return r.ruleChangeError(err, "服务重载失败，删除未生效，请检查日志")
+		}
+		fmt.Fprintln(r.output, r.loc.T("已删除规则 "), id)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", r.loc.T("规则状态切换失败"), err)
+	}
+	state := "启用"
+	if values["RULE_ENABLED"] == "1" {
+		state = "停用"
+	}
+	fmt.Fprintln(r.output, r.loc.T("规则状态已切换为："), r.loc.T(state))
+	return nil
+}

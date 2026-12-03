@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,13 +59,33 @@ func handleRealm(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n
 func (r realmCLI) run(action string, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	g := guide{r.output, r.ui, r.loc}
+	interactive := r.ui.IsTerminal() && !r.opts.NonInteractive
 	switch action {
 	case "list":
 		return r.list(len(args) == 1 && args[0] == "--json")
 	case "config":
 		cfg, err := realm.Config()
+		if interactive {
+			g.heading("查看完整有效配置（TOML）")
+			if os.IsNotExist(err) {
+				cfg, err = os.ReadFile("/etc/adam-realm/conf.d/00-base.toml")
+				if os.IsNotExist(err) {
+					err = nil
+				}
+			}
+		}
 		if err == nil {
 			_, err = r.output.Write(cfg)
+		}
+		if interactive && err == nil {
+			rules, err := realm.Rules()
+			if err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(rules, func(rule realm.SavedRule) bool { return rule.Values["RULE_ENABLED"] == "1" }) {
+				g.print("暂无转发规则")
+			}
 		}
 		return err
 	case "status":
@@ -136,14 +157,13 @@ func (r realmCLI) run(action string, args []string) error {
 	case "add", "batch", "edit":
 		return r.changeRules(ctx, action, args)
 	case "toggle", "delete":
-		id, err := r.ruleID(args)
-		if err != nil || id == "" {
-			return err
-		}
-		_, err = realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id}})
-		return err
+		return r.toggleOrDelete(ctx, action, args)
 	case "restart", "repair":
-		return realm.Repair(ctx, r.control)
+		err := realm.Repair(ctx, r.control)
+		if err == nil && interactive && action == "restart" {
+			g.print("Realm 已重启")
+		}
+		return err
 	case "auto":
 		if handleMaintenanceSettings([]string{"setting", "realm", "toggle"}, r.output, r.control.Runner.Err, r.opts, r.loc) != 0 {
 			return fmt.Errorf("could not change scheduled Realm updates")
@@ -164,10 +184,34 @@ func (r realmCLI) run(action string, args []string) error {
 			}
 		}
 		if action == "import" {
-			return realm.Import(ctx, r.control, file)
+			var confirm func() (bool, error)
+			if interactive {
+				if file == "" {
+					g.print("已取消")
+					return nil
+				}
+				confirm = func() (bool, error) {
+					// Replacing a live forwarding table always needs an explicit answer.
+					ok, err := g.confirm("导入将覆盖 /etc/adam-realm 现有规则并重启服务，确认？", false)
+					if err == nil && !ok {
+						g.print("已取消")
+					}
+					return ok, err
+				}
+			}
+			imported, err := realm.Import(ctx, r.control, file, confirm)
+			if interactive && err != nil {
+				return r.ruleChangeError(err, "规则已导入，但服务重载失败，请检查日志")
+			}
+			if interactive && imported {
+				g.print("规则导入完成")
+			}
+			return err
 		}
 		out, err := realm.Export(ctx, file)
-		if err == nil {
+		if err == nil && interactive {
+			fmt.Fprint(r.output, r.loc.T("规则已导出至: "), out, "\n")
+		} else if err == nil {
 			fmt.Fprintln(r.output, out)
 		}
 		return err
@@ -320,8 +364,12 @@ func (r realmCLI) tune(ctx context.Context, args []string) error {
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected Realm tuning arguments")
 	}
-	if len(args) == 0 && r.ui.IsTerminal() && !r.opts.NonInteractive {
-		answer, err := r.line("DNS 解析策略: 1) ipv4_and_ipv6  2) ipv4_only  3) ipv6_only  4) ipv4_then_ipv6  5) ipv6_then_ipv4")
+	guided := len(args) == 0 && r.ui.IsTerminal() && !r.opts.NonInteractive
+	g := guide{r.output, r.ui, r.loc}
+	if guided {
+		g.heading("全局网络 / DNS 参数调优")
+		g.print("DNS 解析策略: 1) ipv4_and_ipv6  2) ipv4_only  3) ipv6_only  4) ipv4_then_ipv6  5) ipv6_then_ipv4")
+		answer, err := r.line("选择 DNS 策略 [1-5，默认 1]: ")
 		if err != nil {
 			return err
 		}
@@ -341,15 +389,19 @@ func (r realmCLI) tune(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			if answer != "" {
-				*entry.dest, err = strconv.Atoi(answer)
-				if err != nil {
-					return err
-				}
+			if next, err := strconv.Atoi(answer); err == nil && next > 0 {
+				*entry.dest = next
 			}
 		}
 	}
-	return realm.Configure(ctx, r.control, *dns, *tcp, *udp, *keepalive)
+	err := realm.Configure(ctx, r.control, *dns, *tcp, *udp, *keepalive)
+	if guided {
+		if err != nil {
+			return r.ruleChangeError(err, "配置更新失败，已恢复原配置")
+		}
+		g.print("配置已更新并重启")
+	}
+	return err
 }
 
 var realmRuleFlags = []struct {

@@ -119,6 +119,13 @@ func (p proxyCLI) run(action string, args []string) error {
 		version, err := proxy.Install(ctx, p.control, p.tunnel, *tag, *email, p.adam)
 		if err == nil && version != "" {
 			fmt.Fprintln(p.output, version)
+			if p.interactive() {
+				label := "Caddy 安装完成"
+				if p.tunnel {
+					label = "cloudflared 安装完成"
+				}
+				guide{p.output, p.ui, p.loc}.print(label)
+			}
 		}
 		return err
 	case "auto", "repair", "restart":
@@ -142,10 +149,16 @@ func (p proxyCLI) run(action string, args []string) error {
 			}
 			return nil
 		}
+		var err error
 		if p.tunnel {
-			return proxy.RepairTunnel(ctx, p.control, p.adam)
+			err = proxy.RepairTunnel(ctx, p.control, p.adam)
+		} else {
+			err = proxy.RepairCaddy(ctx, p.control)
 		}
-		return proxy.RepairCaddy(ctx, p.control)
+		if err == nil && p.interactive() {
+			guide{p.output, p.ui, p.loc}.print("已重启")
+		}
+		return err
 	case "uninstall":
 		title, question := "卸载 Caddy", "确认卸载 Caddy（含服务与二进制）？"
 		if p.tunnel {
@@ -192,8 +205,14 @@ func (p proxyCLI) token(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("usage: adam tunnel token [--file <path>]")
 	}
-	if err != nil || token == "" {
+	if err != nil {
 		return err
+	}
+	if token == "" {
+		if p.interactive() {
+			return fmt.Errorf("%s", p.loc.T("Token 不能为空"))
+		}
+		return nil
 	}
 	if !proxy.Installed(true) {
 		if _, err := proxy.Install(ctx, p.control, true, "", "", p.adam); err != nil {
@@ -201,6 +220,9 @@ func (p proxyCLI) token(ctx context.Context, args []string) error {
 		}
 	}
 	if err := proxy.ConfigureTunnel(ctx, p.control, p.adam, token); err != nil {
+		if len(args) == 0 && p.control.Init == "systemd" {
+			return fmt.Errorf("%s: %w", p.loc.T("Cloudflare Tunnel 启动失败，请查看日志：journalctl -u adam-cloudflared -n 20 --no-pager"), err)
+		}
 		return err
 	}
 	if len(args) == 0 {

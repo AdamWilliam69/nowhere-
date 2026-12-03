@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -51,6 +52,9 @@ func (t tuningCLI) run(action string, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	if action == "status" {
+		if t.interactive() {
+			return t.status(ctx)
+		}
 		return t.manager.Status(ctx, t.out)
 	}
 	if action == "dns" && len(args) == 1 && args[0] == "show" {
@@ -152,7 +156,7 @@ func (t tuningCLI) dns(ctx context.Context, args []string) error {
 		servers := flags.Args()
 		if len(servers) == 0 {
 			var err error
-			servers, *dot, err = t.dnsPrompt()
+			servers, *dot, err = t.dnsPrompt(ctx)
 			if err != nil || len(servers) == 0 {
 				return err
 			}
@@ -163,7 +167,7 @@ func (t tuningCLI) dns(ctx context.Context, args []string) error {
 	}
 }
 
-func (t tuningCLI) dnsPrompt() ([]string, bool, error) {
+func (t tuningCLI) dnsPrompt(ctx context.Context) ([]string, bool, error) {
 	choices := []choice{
 		{"cloudflare", "Cloudflare + Google（1.1.1.1 / 8.8.8.8，含 IPv6）"},
 		{"google", "Google + Cloudflare（8.8.8.8 / 1.1.1.1，含 IPv6）"},
@@ -180,11 +184,36 @@ func (t tuningCLI) dnsPrompt() ([]string, bool, error) {
 		choices[2].value: {"9.9.9.9", "1.1.1.1", "2620:fe::fe", "2606:4700:4700::1111"},
 	}
 	if selected, ok := presets[selection[0]]; ok {
+		if !t.manager.UsesResolved(ctx) {
+			return selected, false, nil
+		}
 		dot, err := t.confirm("启用 DNS over TLS（opportunistic：上游支持就加密，不支持自动回退）？", false, false)
 		return selected, dot, err
 	}
-	raw, err := t.ui.Line(t.loc.T("输入 DNS 服务器 IP（空格分隔，可混合 IPv4 / IPv6）:") + " ")
-	return strings.Fields(raw), false, err
+	g := guide{t.out, t.ui, t.loc}
+	for {
+		raw, err := g.line("输入 DNS 服务器 IP（空格分隔，可混合 IPv4 / IPv6）:")
+		if err != nil {
+			return nil, false, err
+		}
+		servers := strings.Fields(raw)
+		if len(servers) == 0 {
+			g.print("没有输入任何服务器")
+			continue
+		}
+		var invalid string
+		for _, server := range servers {
+			address, err := netip.ParseAddr(server)
+			if err != nil || address.Zone() != "" || address.IsUnspecified() || address.IsMulticast() {
+				invalid = server
+				break
+			}
+		}
+		if invalid == "" {
+			return servers, false, nil
+		}
+		fmt.Fprintln(t.out, t.loc.T("不是合法 IP:"), invalid)
+	}
 }
 
 func (t tuningCLI) ipv6(ctx context.Context, mode string) error {
@@ -219,29 +248,86 @@ func (t tuningCLI) ipv6(ctx context.Context, mode string) error {
 	})
 }
 
+func (t tuningCLI) status(ctx context.Context) error {
+	g := guide{t.out, t.ui, t.loc}
+	g.heading("当前系统与网络状态")
+	read := func(program string, args ...string) string {
+		output, _ := t.manager.Runner.Output(ctx, program, args...)
+		return firstValue(strings.TrimSpace(string(output)), "?")
+	}
+	sysctl := func(key string) string { return read("sysctl", "-n", key) }
+	fmt.Fprintln(t.out, t.loc.T("内核       :"), read("uname", "-r"))
+	fmt.Fprintln(t.out, t.loc.T("拥塞控制   :"), sysctl("net.ipv4.tcp_congestion_control"), t.loc.T("可用:"), sysctl("net.ipv4.tcp_available_congestion_control"))
+	fmt.Fprintln(t.out, t.loc.T("默认队列   :"), sysctl("net.core.default_qdisc"))
+	ipv6 := sysctl("net.ipv6.conf.all.disable_ipv6")
+	switch ipv6 {
+	case "0":
+		ipv6 = t.loc.T("已启用")
+	case "1":
+		ipv6 = t.loc.T("未启用")
+	}
+	fmt.Fprintln(t.out, "IPv6       :", ipv6)
+	pref := "IPv6 优先"
+	if t.manager.IPPreference() == "ipv4" {
+		pref = "IPv4 优先"
+	}
+	fmt.Fprintln(t.out, t.loc.T("地址优先级 :"), t.loc.T(pref))
+	fmt.Fprintln(t.out, "tcpfit     :", firstValue(tuning.TCPFitVersion(), t.loc.T("未安装")))
+	fmt.Fprintln(t.out, t.loc.T("保留端口   :"), sysctl("net.ipv4.ip_local_reserved_ports"))
+	g.print("", "当前 DNS：")
+	return t.manager.DNSStatus(ctx, t.out)
+}
+
 func (t tuningCLI) xanmod(ctx context.Context) error {
 	host, err := t.manager.XanmodHost(ctx)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(t.out, "%s %s x86-64-v%d, /boot %d MB available\n", host.Distro, host.Codename, host.CPU, host.FreeMB)
-	if host.FreeMB < 300 || host.SecureBoot {
-		fmt.Fprintln(t.err, "Check boot space and Secure Boot before installing an alternate kernel.")
+	g := guide{t.out, t.ui, t.loc}
+	if host.FreeMB < 300 {
+		fmt.Fprintln(t.out, t.loc.T("/boot 可用空间只有"), host.FreeMB,
+			t.loc.T("MB（建议"), "≥", t.loc.T("300 MB），装新内核可能失败，请先清理旧内核"))
+		ok, err := t.confirm("仍要继续？", false, true)
+		if err != nil || !ok {
+			return err
+		}
 	}
+	if host.SecureBoot {
+		g.print("检测到系统启用了 UEFI Secure Boot：未签名的 XanMod 内核可能导致重启无法引导")
+		ok, err := t.confirm("仍要继续安装 XanMod 内核？", false, true)
+		if err != nil || !ok {
+			return err
+		}
+	}
+	kernel, _ := t.manager.Runner.Output(ctx, "uname", "-r")
+	fmt.Fprintf(t.out, "%s%d    %s %s %s    %s %s\n", t.loc.T("CPU 指令集等级: x86-64-v"), host.CPU,
+		t.loc.T("发行版:"), host.Distro, host.Codename, t.loc.T("当前内核:"), strings.TrimSpace(string(kernel)))
+	g.print("更换内核有风险：请确认服务商面板有 VNC / 救援模式，万一新内核起不来可以回到旧内核")
 	ok, err := t.confirm("继续安装 / 更新 XanMod 内核？", false, true)
 	if err != nil || !ok {
+		g.print("已取消")
 		return err
 	}
 	name, err := t.manager.InstallXanmod(ctx, host)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(t.out, name)
+	fmt.Fprintln(t.out, t.loc.T("XanMod 内核已安装:"), name)
+	g.print("需要重启才会切换到新内核。重启后可用本菜单「8) 查看当前状态」确认，再用「1) TCP 调优」启用 BBR",
+		"软件源已保留（/etc/apt/sources.list.d/xanmod-release.list），之后 apt upgrade 或再次执行本项即可更新内核")
 	reboot, err := t.confirm("现在重启？", false, true)
 	if err != nil || !reboot {
 		return err
 	}
-	return t.manager.Runner.Run(ctx, "reboot")
+	g.print("3 秒后重启 ...")
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return t.manager.Runner.Run(ctx, "reboot")
+	}
 }
 
 func (t tuningCLI) confirm(label string, defaultYes, dangerous bool) (bool, error) {

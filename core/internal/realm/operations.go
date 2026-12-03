@@ -82,18 +82,13 @@ func Export(ctx context.Context, file string) (string, error) {
 	return file, backup.ExportRealm(file)
 }
 
-func Import(ctx context.Context, control service.Controller, archive string) error {
-	lease, err := acquireLock(ctx)
-	if err != nil {
-		return err
-	}
-	defer lease.Close()
+func Import(ctx context.Context, control service.Controller, archive string, confirmReplace func() (bool, error)) (bool, error) {
 	if err := requireInstalled(); err != nil {
-		return err
+		return false, err
 	}
 	stage, err := os.MkdirTemp("", "adam-realm-import-")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.RemoveAll(stage)
 	if err := backup.RestoreValidated(archive, stage, func(names []string) error {
@@ -104,12 +99,12 @@ func Import(ctx context.Context, control service.Controller, archive string) err
 		}
 		return nil
 	}); err != nil {
-		return err
+		return false, err
 	}
 	base := filepath.Join(stage, "etc", "adam-realm")
 	rules, err := readSavedRules(filepath.Join(base, "rules"))
 	if err != nil {
-		return err
+		return false, err
 	}
 	var ops []Change
 	for _, r := range rules {
@@ -117,13 +112,42 @@ func Import(ctx context.Context, control service.Controller, archive string) err
 	}
 	cfg, err := os.ReadFile(filepath.Join(base, "conf.d", "00-base.toml"))
 	if err != nil && !os.IsNotExist(err) {
-		return err
+		return false, err
 	}
 	if len(cfg) == 0 && len(ops) == 0 {
-		return fmt.Errorf("archive does not contain Realm configuration")
+		return false, fmt.Errorf("archive does not contain Realm configuration")
+	}
+	if confirmReplace != nil {
+		ok, err := confirmReplace()
+		if err != nil || !ok {
+			return false, err
+		}
+	}
+	lease, err := acquireLock(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer lease.Close()
+	if err := requireInstalled(); err != nil {
+		return false, err
+	}
+	if confirmReplace != nil {
+		imported := make(map[string]bool, len(ops))
+		for _, op := range ops {
+			imported[op.ID] = true
+		}
+		current, err := Rules()
+		if err != nil {
+			return false, err
+		}
+		for _, rule := range current {
+			if !imported[rule.ID] {
+				ops = append(ops, Change{Action: "delete", ID: rule.ID})
+			}
+		}
 	}
 	_, err = applyChanges(ctx, control, ops, cfg)
-	return err
+	return err == nil, err
 }
 
 // AdaptIPv6 updates managed wildcard routes and preserves explicitly bound addresses.

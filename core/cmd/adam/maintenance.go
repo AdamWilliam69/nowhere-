@@ -80,7 +80,7 @@ func handleLogCleanup(stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer
 		return 0
 	}
 	if err := runner.Run(ctx, "journalctl", "--vacuum-size=200M"); err != nil {
-		fmt.Fprintln(stderr, err)
+		fmt.Fprintln(stderr, loc.T("清理失败"), err)
 		return 1
 	}
 	_ = runner.Run(ctx, "journalctl", "--disk-usage")
