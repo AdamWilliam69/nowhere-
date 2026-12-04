@@ -64,7 +64,8 @@ func verifyTerminalQR(t *testing.T, f *fixture, transcript string, links []strin
 			saveTerminalQR(f, path, code)
 			decoded := f.command("zbarimg", "--quiet", "--raw", path)
 			f.success(decoded)
-			equal(f, decoded.text(), links[i])
+			// zbarimg appends one newline after the raw payload.
+			f.require(decoded.stdout == links[i]+"\n", "decoded QR payload differs from the printed link")
 		}
 	}
 	if !available("zbarimg") {
