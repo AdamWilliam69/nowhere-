@@ -3085,3 +3085,12 @@ IPv6 外网探测失败。请检查 IPv6 路由，或运行 adam tune prefer ipv
 未检测到已启用的防火墙。请检查云安全组是否放行服务端口。	No active firewall was detected. Check that your cloud security group allows the service ports.
 是否运行 adam fw on，先放行 SSH 和服务端口，再确认启用 ufw？	Run adam fw on to allow SSH and service ports before confirming UFW activation?
 首次安装服务：选择 1 进入 Nowhere，再选 1 安装 Portal 或选 2 安装 Egress。	Installing a service for the first time? Choose 1 for Nowhere, then 1 for Portal or 2 for Egress.
+按确认跳过端口检测；如果端口仍被占用，服务可能无法启动	You chose to skip the port check. The service may fail to start if a port is still occupied.
+准备 Nowhere 二进制	Prepare the Nowhere binary
+使用已安装的 Nowhere 二进制，无需重新下载	Using the installed Nowhere binary.
+准备运行环境与证书依赖	Prepare the runtime and certificate dependencies
+tls=1 由 Nowhere 启动时生成自签证书，无需申请或读取证书文件	In tls=1 mode, Nowhere generates its self-signed certificate at startup.
+第 6 步：准备 Nowhere 二进制	Step 6: Prepare the Nowhere binary
+第 7 步：准备运行环境与证书依赖	Step 7: Prepare the runtime and certificate dependencies
+第 8 步：申请 TLS 证书	Step 8: Request the TLS certificate
+第 8 步：配置 TLS 证书	Step 8: Configure the TLS certificate

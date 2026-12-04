@@ -104,12 +104,16 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.touch(filepath.Join(tmp, "occupied"))
 	inactiveUFW := filepath.Join(tmp, "ufw-inactive")
 	f.touch(inactiveUFW)
+	f.unsetenv("ADAM_LANG")
 	nowhere := f.terminal(strings.Join([]string{
-		"1", "public.example.test", "2", "19666", "19667", "", "", "", "", "", "", "", "",
+		"invalid", language, "9", "1", "public.example.test", "9", "2",
+		"19666", "19667", "", "", "", "", "9", "", "", "", "",
 		"3", "", "", "", "", "", "", "", "", "",
 		"4", "2", "invalid", "n", "", "", "", "", "4", "3", "", "", "y", "3", "n", "",
 	}, "\n"), adam, "nowhere", "install")
+	f.setenv("ADAM_LANG", lang)
 	for _, prompt := range [][2]string{
+		{"Step 0: Choose a language", "第 0 步：选择语言"},
 		{"Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式"},
 		{"Step 2:", "第 2 步：基础网络信息"}, {"Step 3:", "第 3 步：监听参数"},
 		{"TLS/TCP port", "TLS/TCP 端口"}, {"QUIC/UDP port", "QUIC/UDP 端口"},
@@ -121,6 +125,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		{"Re-enter SOCKS5 address?", "是否重新输入 SOCKS5 地址？"},
 		{"Config summary", "配置确认"}, {"Confirm and start installation", "确认并开始安装"},
 		{"Ignore conflict and force continue", "忽略占用强制继续"},
+		{"Nowhere generates its self-signed certificate at startup", "由 Nowhere 启动时生成自签证书"},
 		{"Operation complete!", "操作完成！"}, {"Fastest import method (QUIC/UDP)", "最快导入方式（QUIC/UDP）"},
 		{"Common commands", "常用命令"}, {"cat /etc/nowhere/config.txt", "cat /etc/nowhere/config.txt"},
 		{"Shortcuts ready:", "快捷命令已就绪："},
@@ -128,6 +133,16 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		{"Run adam fw on", "是否运行 adam fw on"},
 	} {
 		expect(nowhere, prompt[0], prompt[1])
+	}
+	stages := nowhere.stdout
+	for step := 5; step <= 13; step++ {
+		label := fmt.Sprintf("Step %d:", step)
+		if lang == "zh" {
+			label = fmt.Sprintf("第 %d 步：", step)
+		}
+		var found bool
+		_, stages, found = strings.Cut(stages, label)
+		f.require(found, "installation stages are missing or out of order at "+label)
 	}
 	f.require(!strings.Contains(f.read(os.Getenv("TEST_CALLS")), "ufw allow "), "declining must leave inactive UFW rules alone")
 	f.checkFile(inactiveUFW, "-f", true)
@@ -169,6 +184,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	migrated := f.terminal("1\nportal.example.test\nadmin@example.test\ny\ny\n1\ny\n", adam, "nowhere", "migrate-tls2")
 	expect(migrated, "currently resolves to no A/AAAA", "当前解析不到任何 A/AAAA")
 	expect(migrated, "Retry current method", "重试当前方式")
+	expect(migrated, "Step 8: Request the TLS certificate", "第 8 步：申请 TLS 证书")
 	expect(migrated, "Switch to Cloudflare DNS-01", "切换为 Cloudflare DNS-01")
 	expect(migrated, "old pin= connection strings", "旧 pin= 连接串已失效")
 	expect(migrated, "less than 15 days left", "现有证书剩余有效期不足 15 天")

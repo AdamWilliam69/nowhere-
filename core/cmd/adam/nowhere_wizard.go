@@ -599,12 +599,14 @@ func (g guide) portalProgress(stage string) {
 	switch stage {
 	case "安装前端口占用检测":
 		g.heading("第 5 步：安装前端口占用检测")
-	case "下载 Nowhere 二进制":
-		g.heading("第 6 步：下载 Nowhere 二进制")
-	case "安装系统依赖 / 申请 TLS 证书":
-		g.heading("第 7–8 步：安装系统依赖并申请 TLS 证书")
+	case "准备 Nowhere 二进制":
+		g.heading("第 6 步：准备 Nowhere 二进制")
+	case "准备运行环境与证书依赖":
+		g.heading("第 7 步：准备运行环境与证书依赖")
+	case "申请 TLS 证书":
+		g.heading("第 8 步：申请 TLS 证书")
 	case "配置 TLS 证书":
-		g.heading("第 7 步：配置 TLS 证书")
+		g.heading("第 8 步：配置 TLS 证书")
 	case "保存配置":
 		g.heading("第 9 步：保存配置并创建系统服务")
 	case "启动系统服务并检查监听端口":

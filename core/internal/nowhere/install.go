@@ -130,6 +130,8 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 				return "", &InstallFieldError{Step: "listeners", Err: err}
 			}
 			progress("目标端口空闲，可以使用")
+		} else {
+			progress("按确认跳过端口检测；如果端口仍被占用，服务可能无法启动")
 		}
 	} else {
 		file, uriKey = egressFile, "NOWHERE_EGRESS"
@@ -176,6 +178,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		installedVersion.Major() == 3 && installedVersion.Compare(minimum) < 0
 	var candidate string
 	version = current
+	if options.Role == "portal" {
+		progress("准备 Nowhere 二进制")
+	}
 	if current == "" || options.Tag != "" || upgradeEgress || options.RefreshBinary {
 		progress("下载 Nowhere 二进制")
 		work, err := os.MkdirTemp("", "adam-nowhere-install-")
@@ -201,6 +206,8 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 			return "", &netdl.DownloadError{Err: err}
 		}
 		progress("候选二进制已通过发布校验与试运行")
+	} else if options.Role == "portal" {
+		progress("使用已安装的 Nowhere 二进制，无需重新下载")
 	}
 	next, err := netdl.ParseVersion(version)
 	if err != nil || next.Major() != 3 || next.Compare(minimum) < 0 {
@@ -254,6 +261,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 			result = errors.Join(result, recoverService(restore, ctl, active, enabled))
 		}
 	}()
+	if options.Role == "portal" {
+		progress("准备运行环境与证书依赖")
+	}
 	name, gid := "root", 0
 	if group, err := service.EnsureSystemUser(ctx, "nowhere"); err == nil {
 		name, gid = "nowhere", group
@@ -269,6 +279,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 			return "", &InstallFieldError{Step: "certificate", Err: err}
 		}
 		progress("证书文件已验证并部署")
+	} else if options.Role == "portal" {
+		progress("配置 TLS 证书")
+		progress("tls=1 由 Nowhere 启动时生成自签证书，无需申请或读取证书文件")
 	}
 	if candidate != "" {
 		if err := publishRelease(candidate, current, version, saved[binary].data); err != nil {
@@ -301,8 +314,10 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	if err := writeUnit(ctl.Init, options.Adam, name, gid, uriKey); err != nil {
 		return "", err
 	}
-	if ctl.Init != "none" {
+	if options.Role == "portal" || ctl.Init != "none" {
 		progress("启动系统服务并检查监听端口")
+	}
+	if ctl.Init != "none" {
 		started = true
 		if err := activate(ctx, ctl, expected); err != nil {
 			if options.Progress != nil {
@@ -404,10 +419,6 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 		}
 	}
 	if method != "manual" && (chain == "" || key == "") {
-		progress("安装系统依赖 / 申请 TLS 证书")
-		if method == "cloudflare-dns" {
-			progress("申请证书中（Cloudflare DNS-01，约需 30-60 秒）...")
-		}
 		if method == "letsencrypt-http" || method == "cloudflare-dns" {
 			if _, err := exec.LookPath("certbot"); err != nil {
 				manager := packages.Manager{Distro: service.DetectDistro(""), Name: service.DetectPkgMgr(), Runner: ctl.Runner, Progress: ctl.Progress}
@@ -422,6 +433,10 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 					return err
 				}
 			}
+		}
+		progress("申请 TLS 证书")
+		if method == "cloudflare-dns" {
+			progress("申请证书中（Cloudflare DNS-01，约需 30-60 秒）...")
 		}
 		dns.Plugin = values["DNS_API_VALUE"]
 		material, err := issue(ctx, ctl, method, domain, values["CERT_EMAIL_VALUE"], dns)
