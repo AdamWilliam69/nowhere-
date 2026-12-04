@@ -218,7 +218,7 @@ func (w *portalWizard) outbound() {
 		choice{"egress", "egress - 目标解析/拨号在主动回连的远程出口机上，出口机无需开放入站端口，可接多台"})
 	switch w.v["OUT_TYPE_VALUE"] {
 	case "socks":
-		w.secret("SOCKS_VALUE", "SOCKS5 地址，格式 user:pass@host:port（输入不回显）:", validSOCKS, "SOCKS5 格式不合法")
+		w.outboundSOCKS()
 	case "egress":
 		w.print("out=egress 时 Portal 不能再设置 dial/dial4/dial6（与官方约束一致），目标源地址请在 Egress 端配置")
 	}
@@ -226,6 +226,32 @@ func (w *portalWizard) outbound() {
 		w.dial("", "出站源 IP dial（auto 由系统选址；指定 IP 会限定地址族，绑定失败不回退）")
 	}
 	w.rates()
+}
+
+func (w *portalWizard) outboundSOCKS() {
+	for w.err == nil {
+		var answer string
+		answer, w.err = w.ui.Secret(w.loc.T("SOCKS5 地址，格式 user:pass@host:port（输入不回显）:") + " ")
+		if w.err != nil {
+			return
+		}
+		if answer == "" && validSOCKS(w.v["SOCKS_VALUE"]) {
+			return
+		}
+		if validSOCKS(answer) {
+			w.v["SOCKS_VALUE"] = answer
+			return
+		}
+		w.v["SOCKS_VALUE"] = "none"
+		if answer == "" {
+			break
+		}
+		w.print("SOCKS5 格式不合法，已重置为 none 并改回 direct")
+		if !w.confirm("是否重新输入 SOCKS5 地址？", true) {
+			break
+		}
+	}
+	w.v["OUT_TYPE_VALUE"] = "direct"
 }
 
 func (w *portalWizard) dial(prefix, label string) {

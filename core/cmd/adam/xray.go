@@ -418,6 +418,14 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 		var certErr *xray.CertificateSetupError
 		for ctx.Err() == nil && errors.As(err, &certErr) {
 			fmt.Fprintln(x.control.Runner.Err, err)
+			switch n.Issuer {
+			case "letsencrypt-http":
+				g.print("证书申请失败：检查域名解析与 80 端口")
+			case "cloudflare-dns":
+				g.print("证书申请失败：检查 CF 凭证与域名归属")
+			case "letsencrypt-dns":
+				g.print("证书申请失败：检查 DNS 服务商的凭证与域名归属")
+			}
 			retry, promptErr := g.confirm("证书获取失败，是否重试或更换证书方式？", true)
 			if promptErr != nil || !retry {
 				return promptErr

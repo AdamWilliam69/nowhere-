@@ -3,13 +3,17 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/netip"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
@@ -126,11 +130,45 @@ func (x xrayCLI) changePublicHost(ctx context.Context) error {
 		g.print("未修改（为空或格式不合法）")
 		return nil
 	}
+	ok, err := g.confirmPublicHost(ctx, host)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		g.print("未修改")
+		return nil
+	}
 	if err := xray.SetHost(ctx, host); err != nil {
 		return err
 	}
 	g.print("已更新")
 	return nil
+}
+
+func (g guide) confirmPublicHost(ctx context.Context, host string) (bool, error) {
+	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		if netdl.IsPublicIP(ip) {
+			return true, nil
+		}
+		fmt.Fprintln(g.out, g.loc.T("该地址不是公网 IP（内网/保留地址），客户端连不上："), host)
+		return g.confirm("仍要使用这个地址？", false)
+	}
+	check, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	resolved, _ := net.DefaultResolver.LookupNetIP(check, "ip", host)
+	if len(resolved) == 0 {
+		fmt.Fprintln(g.out, g.loc.T("该域名解析不到任何 IP，请检查域名/DNS："), host)
+		return g.confirm("仍要使用这个地址？", false)
+	}
+	public := netdl.PublicIPs(check)
+	if len(public) == 0 || slices.ContainsFunc(resolved, func(ip netip.Addr) bool {
+		return slices.Contains(public, ip.Unmap())
+	}) {
+		return true, nil
+	}
+	fmt.Fprintln(g.out, g.loc.T("该域名解析到的 IP 与本机公网 IP 不一致（可能是 CDN/多线，也可能是填错）："),
+		formatIPList(resolved), g.loc.T("本机公网 IP："), formatIPList(public))
+	return g.confirm("仍要使用这个地址？", false)
 }
 
 func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {

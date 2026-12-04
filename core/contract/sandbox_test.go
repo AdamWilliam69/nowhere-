@@ -79,7 +79,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.touch(filepath.Join(tmp, "occupied"))
 	nowhere := f.terminal(strings.Join([]string{
 		"1", "public.example.test", "2", "19666", "19667", "", "", "", "", "", "", "", "",
-		"3", "", "", "", "", "", "", "", "", "", "y", "3", "",
+		"3", "", "", "", "", "", "", "", "", "",
+		"4", "2", "invalid", "n", "", "", "", "", "4", "3", "", "", "y", "3", "",
 	}, "\n"), adam, "nowhere", "install")
 	for _, prompt := range [][2]string{
 		{"Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式"},
@@ -89,6 +90,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		{"Morph traffic obfuscation", "Morph 流量乱形"}, {"Core Morph", "Core Morph"},
 		{"gradually shifts", "全 8 位渐变"}, {"Handshake timeout", "握手超时"},
 		{"Remote Egress", "远程 Egress"}, {"Upload Mbps", "上行限速 Mbps"}, {"Vector carrier", "Vector 载体"},
+		{"Re-enter SOCKS5 address?", "是否重新输入 SOCKS5 地址？"},
 		{"Config summary", "配置确认"}, {"Confirm and start installation", "确认并开始安装"},
 		{"Ignore conflict and force continue", "忽略占用强制继续"},
 		{"Operation complete!", "操作完成！"}, {"Fastest import method (QUIC/UDP)", "最快导入方式（QUIC/UDP）"},
@@ -147,9 +149,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("", adam, "nowhere", "logs"), "Live logs (Ctrl+C to exit)", "实时日志（Ctrl+C 退出）")
 	expect(f.terminal("", adam, "nowhere", "restart"), "Restarted", "已重启")
 
-	xray := f.terminal("3\n26.52.2\nxray.example.test\nn\ny\n5\n19668\n\nFixture\n", adam, "xray", "install")
+	xray := f.terminal("3\n26.52.2\nxray.example.test\ny\nn\ny\n5\n19668\n\nFixture\n", adam, "xray", "install")
 	for _, prompt := range [][2]string{
 		{"Version channel:", "版本通道："}, {"X25519MLKEM768", "X25519MLKEM768"},
+		{"Use this address anyway?", "仍要使用这个地址？"},
 		{"pin - Install a specific release", "pin - 指定一个版本"},
 		{"Public address for generating share links", "生成分享链接用的公网地址"},
 		{"Add the first node now?", "现在添加第一个节点？"},
@@ -163,6 +166,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	xrayStatus := f.terminal("", adam, "xray", "status")
 	expect(xrayStatus, "Node count :", "节点数量 :")
 	expect(xrayStatus, "pin (26.52.2)", "pin (26.52.2)")
+	expect(f.terminal("127.0.0.1\nn\n", adam, "xray", "set-host"), "Not changed", "未修改")
 	expect(f.terminal("", adam, "xray", "logs"), "Live logs (Ctrl+C to go back)", "实时日志（Ctrl+C 返回）")
 	link := findLink(xray.stdout, "ss://")
 	f.require(strings.Contains(link, "@xray.example.test:19668"), "Xray link must use configured host and port")

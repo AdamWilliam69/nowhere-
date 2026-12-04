@@ -59,9 +59,21 @@ func (x xrayCLI) guideInstall(ctx context.Context, options *xray.InstallOptions)
 	if host == "" {
 		host = netdl.PublicHost(ctx)
 	}
-	options.Host, err = g.field("生成分享链接用的公网地址（域名或 IP）", host, config.IsSafeHost, "地址格式不合法，请输入有效的域名或 IP")
-	if err != nil {
-		return err
+	if host == "" {
+		g.print("未探测到，请手动输入")
+	}
+	for {
+		options.Host, err = g.field("生成分享链接用的公网地址（域名或 IP）", host, config.IsSafeHost, "地址格式不合法，请输入有效的域名或 IP")
+		if err != nil {
+			return err
+		}
+		ok, err := g.confirmPublicHost(ctx, options.Host)
+		if err != nil {
+			return err
+		}
+		if ok {
+			break
+		}
 	}
 	if options.Channel != "pin" {
 		auto, err := g.confirm("开启自动更新？（每日检查官方发布；先校验配置，启动失败自动回滚）", true)

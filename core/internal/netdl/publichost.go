@@ -16,7 +16,9 @@ var nonPublic = []netip.Prefix{
 	netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("2001:db8::/32"),
 }
 
-func isPublic(addr netip.Addr) bool {
+// IsPublicIP reports whether an address can be used as a public endpoint.
+func IsPublicIP(addr netip.Addr) bool {
+	addr = addr.Unmap()
 	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
 		return false
 	}
@@ -41,14 +43,14 @@ func PublicHost(ctx context.Context) string {
 			continue
 		}
 		addr, err := netip.ParseAddr(strings.TrimSpace(string(body)))
-		if err == nil && addr.Zone() == "" && isPublic(addr.Unmap()) {
+		if err == nil && addr.Zone() == "" && IsPublicIP(addr) {
 			return addr.Unmap().String()
 		}
 	}
 	addresses, _ := net.InterfaceAddrs()
 	for _, address := range addresses {
 		prefix, err := netip.ParsePrefix(address.String())
-		if err == nil && isPublic(prefix.Addr().Unmap()) {
+		if err == nil && IsPublicIP(prefix.Addr()) {
 			return prefix.Addr().Unmap().String()
 		}
 	}
@@ -72,7 +74,7 @@ func PublicIPs(ctx context.Context) []netip.Addr {
 	}
 	var result []netip.Addr
 	add := func(ip netip.Addr) {
-		if ip.Zone() == "" && isPublic(ip) && !slices.Contains(result, ip) {
+		if ip.Zone() == "" && IsPublicIP(ip) && !slices.Contains(result, ip) {
 			result = append(result, ip)
 		}
 	}

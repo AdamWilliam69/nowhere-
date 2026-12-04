@@ -30,20 +30,21 @@ func (g guide) domainPrecheck(ctx context.Context, domain string) bool {
 	return g.reportDomainDNS(domain, resolved, netdl.PublicIPs(ctx))
 }
 
-func (g guide) reportDomainDNS(domain string, resolved, public []netip.Addr) bool {
-	addresses := func(ips []netip.Addr) string {
-		parts := make([]string, 0, len(ips))
-		for _, address := range ips {
-			parts = append(parts, address.Unmap().String())
-		}
-		return strings.Join(parts, " ")
+func formatIPList(ips []netip.Addr) string {
+	parts := make([]string, 0, len(ips))
+	for _, address := range ips {
+		parts = append(parts, address.Unmap().String())
 	}
+	return strings.Join(parts, " ")
+}
+
+func (g guide) reportDomainDNS(domain string, resolved, public []netip.Addr) bool {
 	label := g.loc.T("域名") + " " + domain
 	switch {
 	case len(resolved) == 0:
 		fmt.Fprintln(g.out, label, g.loc.T("当前解析不到任何 A/AAAA 记录（DNS 未生效或拼写错误），HTTP-01 很可能失败"))
 	case len(public) == 0:
-		fmt.Fprintln(g.out, g.loc.T("未能探测到本机公网 IP，无法确认域名"), domain, "("+addresses(resolved)+")", g.loc.T("是否指向本机"))
+		fmt.Fprintln(g.out, g.loc.T("未能探测到本机公网 IP，无法确认域名"), domain, "("+formatIPList(resolved)+")", g.loc.T("是否指向本机"))
 	default:
 		var mismatches []netip.Addr
 		for _, ip := range resolved {
@@ -54,15 +55,15 @@ func (g guide) reportDomainDNS(domain string, resolved, public []netip.Addr) boo
 		}
 		switch len(mismatches) {
 		case 0:
-			fmt.Fprintln(g.out, g.loc.T("DNS 预检通过："), domain, "->", addresses(resolved))
+			fmt.Fprintln(g.out, g.loc.T("DNS 预检通过："), domain, "->", formatIPList(resolved))
 			return true
 		case len(resolved):
-			fmt.Fprintf(g.out, "%s %s %s%s %s%s\n", label, g.loc.T("解析到"), addresses(resolved),
-				g.loc.T("，但本机公网 IP 为"), addresses(public), g.loc.T("：两者不一致时 HTTP-01 会失败"))
+			fmt.Fprintf(g.out, "%s %s %s%s %s%s\n", label, g.loc.T("解析到"), formatIPList(resolved),
+				g.loc.T("，但本机公网 IP 为"), formatIPList(public), g.loc.T("：两者不一致时 HTTP-01 会失败"))
 			fmt.Fprintln(g.out, g.loc.T("若刚修改 DNS，请确认已传播：dig +short"), domain, g.loc.T("（或等待 10-30 分钟后重试）"))
 		default:
 			fmt.Fprintln(g.out, label, g.loc.T("存在指向其他地址的 A/AAAA 记录（如残留旧 AAAA 或多 A 记录）："),
-				addresses(mismatches), g.loc.T(" — ACME CA 优先访问 IPv6，可能导致 HTTP-01 验证失败"))
+				formatIPList(mismatches), g.loc.T(" — ACME CA 优先访问 IPv6，可能导致 HTTP-01 验证失败"))
 		}
 	}
 	return false

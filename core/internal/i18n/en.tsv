@@ -2994,3 +2994,4 @@ Snell 恢复未完成，请根据日志排查	Snell recovery did not complete. C
 ufw 安装失败，请检查软件源和网络	UFW installation failed; check the package repositories and network.
 尚未安装 ufw，请在防火墙菜单选择「1) 安装防火墙」或运行 adam fw install	UFW is missing; select "1) Install firewall" in the firewall menu or run adam fw install.
 当前没有由本脚本管理的服务端口需要放行	No managed service ports need firewall rules.
+证书申请失败：检查 DNS 服务商的凭证与域名归属	Certificate issuance failed: check DNS provider credentials and domain ownership.
