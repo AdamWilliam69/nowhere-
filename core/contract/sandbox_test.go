@@ -288,6 +288,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	snellInstaller := f.terminal(snellInput+"y\ny\n", adam, "snell", "install")
 	f.unsetenv("SSH_CONNECTION")
 	expect(snellInstaller, "Firewall enabled", "防火墙已启用")
+	expect(snellInstaller, "Snell SHA-256 (computed locally for audit", "Snell SHA-256（本地计算")
+	expect(snellInstaller, f.hash("/usr/local/bin/snell-server"), f.hash("/usr/local/bin/snell-server"))
 	f.checkFile(inactiveUFW, "-e", false)
 	firewallCalls := f.read(os.Getenv("TEST_CALLS"))
 	allowSSH, enableUFW := strings.Index(firewallCalls, "ufw allow 2222/tcp\n"), strings.Index(firewallCalls, "ufw --force enable\n")

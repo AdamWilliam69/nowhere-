@@ -35,7 +35,6 @@ func handleSnell(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n
 			Runner: execx.Runner{Out: stdout, Err: stderr}},
 		ui: opts.prompter(stderr), opts: opts, loc: loc, out: stdout,
 	}
-	screen.control.Progress = (guide{stdout, screen.ui, loc}).serviceProgress
 	var err error
 	if len(args) == 0 || args[0] == "menu" {
 		err = screen.menu()
@@ -136,11 +135,12 @@ func (s snellCLI) newMajor(tag string) {
 }
 
 func (s snellCLI) updateUI() snell.UpdateUI {
-	if !s.interactive() {
-		return snell.UpdateUI{}
-	}
 	g := guide{s.out, s.ui, s.loc}
+	if !s.interactive() {
+		return snell.UpdateUI{Audit: g.serviceProgress}
+	}
 	return snell.UpdateUI{
+		Audit: g.serviceProgress,
 		Current: func(tag, channel string) {
 			g.heading("检查 Snell 更新")
 			fmt.Fprintln(s.out, s.loc.T("当前版本:"), tag, "("+channel+")")
@@ -230,7 +230,7 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 		}
 	}
 	if action == "install" {
-		var installUI snell.InstallUI
+		installUI := snell.InstallUI{Audit: g.serviceProgress}
 		g := guide{s.out, s.ui, s.loc}
 		if guided {
 			g.print("正在查询官方最新版本（发布页 + 下载站探测，约几秒）...")

@@ -20,6 +20,7 @@ import (
 const baseline = "v6.0.0"
 
 type InstallUI struct {
+	Audit          func(string, ...any)
 	ConfirmPreview func(string) (bool, error)
 	ManualTag      func() (string, error)
 	Resolved       func(string)
@@ -157,7 +158,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 			return "", fmt.Errorf("invalid Snell configuration directory")
 		}
 	}
-	auditDownload(control, candidate, tag, arch)
+	auditDownload(control, ui.Audit, candidate, tag, arch)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -219,6 +220,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 }
 
 type UpdateUI struct {
+	Audit   func(string, ...any)
 	Current func(tag, channel string)
 	Review  func(latest, preview, newerMajor string, newer bool) (bool, error)
 }
@@ -282,7 +284,7 @@ func updateLocked(ctx context.Context, control service.Controller, channel strin
 	if err != nil {
 		return "", err
 	}
-	auditDownload(control, candidate, newTag, arch)
+	auditDownload(control, ui.Audit, candidate, newTag, arch)
 	if err := upgrade(ctx, control, candidate, newTag); err != nil {
 		return "", err
 	}
