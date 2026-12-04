@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -105,12 +106,26 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	inactiveUFW := filepath.Join(tmp, "ufw-inactive")
 	f.touch(inactiveUFW)
 	f.unsetenv("ADAM_LANG")
-	nowhere := f.terminal(strings.Join([]string{
+	portalForm := strings.Join([]string{
 		"invalid", language, "9", "1", "public.example.test", "9", "2",
 		"19666", "19667", "", "", "", "", "9", "", "", "", "",
 		"3", "", "", "", "", "", "", "", "", "",
-		"4", "2", "invalid", "n", "", "", "", "", "4", "3", "", "", "y", "3", "n", "",
-	}, "\n"), adam, "nowhere", "install")
+		"4", "2", "invalid", "n", "", "", "", "", "4", "3", "", "", "",
+	}, "\n")
+	const draftPath = "/etc/nowhere/.install-draft.env"
+	interrupted := f.terminalWithin(8*time.Second, portalForm+"3\n\n\n2\n1\n1\n\n", adam, "nowhere", "install")
+	f.reject(interrupted, "the installer must still be waiting at the confirmation page")
+	draft := f.read(draftPath)
+	f.require(strings.Contains(draft, "MORPH_GRADE_VALUE=\"core\""), "a numbered edit must checkpoint its draft before the next confirmation")
+	exitDraft := f.terminal("invalid\n0\n", adam, "nowhere", "install")
+	expect(exitDraft, "0) Back to main menu", "0) 返回主菜单")
+	equal(f, f.read(draftPath), draft)
+	cleared := f.terminal("1\nq\nn\n", adam, "nowhere", "install")
+	expect(cleared, "Loaded", "已载入上次安装草稿")
+	expect(cleared, "Draft cleared", "草稿已清除")
+	f.checkFile(draftPath, "-e", false)
+	f.write(draftPath, draft)
+	nowhere := f.terminal("2\n"+portalForm+"y\ninvalid\n3\nn\n", adam, "nowhere", "install")
 	f.setenv("ADAM_LANG", lang)
 	for _, prompt := range [][2]string{
 		{"Step 0: Choose a language", "第 0 步：选择语言"},
@@ -125,6 +140,9 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		{"Re-enter SOCKS5 address?", "是否重新输入 SOCKS5 地址？"},
 		{"Config summary", "配置确认"}, {"Confirm and start installation", "确认并开始安装"},
 		{"Ignore conflict and force continue", "忽略占用强制继续"},
+		{"1) Change listen port now", "1) 立即更换监听端口"},
+		{"2) Re-check current port", "2) 重新检测当前端口"},
+		{"3) Ignore conflict and force continue", "3) 忽略占用强制继续"},
 		{"Nowhere generates its self-signed certificate at startup", "由 Nowhere 启动时生成自签证书"},
 		{"Operation complete!", "操作完成！"}, {"Fastest import method (QUIC/UDP)", "最快导入方式（QUIC/UDP）"},
 		{"Common commands", "常用命令"}, {"cat /etc/nowhere/config.txt", "cat /etc/nowhere/config.txt"},
@@ -146,6 +164,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	}
 	f.require(!strings.Contains(f.read(os.Getenv("TEST_CALLS")), "ufw allow "), "declining must leave inactive UFW rules alone")
 	f.checkFile(inactiveUFW, "-f", true)
+	f.checkFile(draftPath, "-e", false)
 	f.remove(inactiveUFW)
 	expect(f.terminal("", adam, "nowhere", "version"), "Querying GitHub", "正在查询 GitHub 最新版本")
 	f.success(f.grep("", "-Fq", "tls=1", "/etc/nowhere/.service.env"))
@@ -175,6 +194,15 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	const gaiFixture = "# Existing system address preferences\n"
 	f.write("/etc/gai.conf", gaiFixture)
 	f.stub(filepath.Join(tmp, "bin", "certbot"), "sandbox-certbot")
+	f.write(draftPath, "TLS_MODE_VALUE=\"2\"\nCERT_METHOD_VALUE=\"letsencrypt-http\"\nDOMAIN_VALUE=\"portal.example.test\"\nPUBLIC_HOST_VALUE=\"portal.example.test\"\nCERT_EMAIL_VALUE=\"admin@example.test\"\n")
+	f.touch(filepath.Join(tmp, "certbot-fail-once"))
+	certFailure := f.terminal("1\ny\ninvalid\n0\n", adam, "nowhere", "install")
+	expect(certFailure, "1) Retry current certificate issuance", "1) 重试当前证书申请")
+	expect(certFailure, "2) Re-enter Cloudflare / DNS credentials", "2) 重新输入 Cloudflare / DNS 凭证")
+	expect(certFailure, "3) Switch certificate method / domain", "3) 更换证书方式 / 域名")
+	expect(certFailure, "0) Pause and keep draft", "0) 暂停并保留安装草稿")
+	f.checkFile(draftPath, "-f", true)
+	f.remove(draftPath)
 	lineage := "/etc/letsencrypt/live/portal.example.test"
 	f.mkdirAll(lineage)
 	for _, pem := range []string{"fullchain.pem", "privkey.pem"} {

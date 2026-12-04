@@ -403,8 +403,8 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 		}
 		w.err = promptDNS(w.guide, values["CERT_METHOD_VALUE"], dns)
 	}
-	if w.err != nil {
-		return w.err
+	if err := w.checkpoint(action); err != nil {
+		return err
 	}
 	for {
 		w.summary()
@@ -426,22 +426,21 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 		if yes(answer) {
 			return nil
 		}
-		if strings.EqualFold(answer, "n") {
+		switch strings.ToLower(answer) {
+		case "n", "no", "0", "q":
 			if action == "install" {
 				keep, err := w.guide.confirm("是否保留已填写的配置草稿以便下次直接继续？", true)
 				if err != nil {
 					return err
 				}
 				if keep {
-					if err := portal.SaveDraft(values); err != nil {
-						return err
-					}
 					fmt.Fprintln(w.out, w.loc.T("草稿已保留："), portal.DraftPath)
 					return errWizardCanceled
 				}
 				if err := portal.ClearDraft(); err != nil {
 					return err
 				}
+				w.print("草稿已清除")
 			}
 			return errWizardCanceled
 		}
@@ -452,11 +451,18 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 			continue
 		}
 		steps[index-1]()
-		if w.err != nil {
-			return w.err
+		if err := w.checkpoint(action); err != nil {
+			return err
 		}
 		w.print("已更新安装配置，请再次核对")
 	}
+}
+
+func (w *portalWizard) checkpoint(action string) error {
+	if w.err != nil || action != "install" {
+		return w.err
+	}
+	return portal.SaveDraft(w.v)
 }
 
 func (n nowhereCLI) guidedTLSMigration(options *nowhere.InstallOptions) error {
@@ -579,6 +585,11 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, opti
 		}
 		if promptErr != nil || w.err != nil {
 			return "", errors.Join(promptErr, w.err)
+		}
+		if next == "edit" {
+			if err := w.checkpoint(action); err != nil {
+				return "", err
+			}
 		}
 		if next == "0" {
 			if action != "install" {
