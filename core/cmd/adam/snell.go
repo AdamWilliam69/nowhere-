@@ -230,8 +230,8 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 		}
 	}
 	if action == "install" {
-		installUI := snell.InstallUI{Audit: g.serviceProgress}
 		g := guide{s.out, s.ui, s.loc}
+		installUI := snell.InstallUI{Audit: g.serviceProgress}
 		if guided {
 			g.print("正在查询官方最新版本（发布页 + 下载站探测，约几秒）...")
 			installUI.ConfirmPreview = func(tag string) (bool, error) {
