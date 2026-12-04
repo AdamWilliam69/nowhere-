@@ -196,7 +196,7 @@ func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost, report func
 		}
 		return "", fmt.Errorf("XanMod has no repository suite for %s", host.Codename)
 	}
-	manager := packages.Manager{Distro: host.Distro, Name: "apt", Runner: m.Runner}
+	manager := packages.Manager{Distro: host.Distro, Name: "apt", Runner: m.Runner, SkipAPTUpdate: true}
 	if err := manager.Install(ctx, "gnupg", "ca-certificates"); err != nil {
 		if report != nil {
 			report("依赖安装失败，请检查软件源与网络")
@@ -253,7 +253,7 @@ func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost, report func
 	if report != nil {
 		report("正在更新软件包列表 ...")
 	}
-	if err := m.Runner.Run(ctx, "apt-get", "update", "-qq"); err != nil {
+	if err := m.Runner.Run(ctx, "apt-get", xanmodIndexArgs()...); err != nil {
 		return rollback(err)
 	}
 	cpu := strconv.Itoa(min(3, max(host.CPU, 1)))
@@ -279,6 +279,15 @@ func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost, report func
 		report("软件源中没有与本机指令集和发行版兼容的 XanMod 内核包")
 	}
 	return rollback(fmt.Errorf("no compatible XanMod package is available for x86-64-v%s on %s", cpu, host.Codename))
+}
+
+func xanmodIndexArgs() []string {
+	return []string{"update", "-qq",
+		"-o", "Dir::Etc::sourcelist=" + xanmodList,
+		"-o", "Dir::Etc::sourceparts=-",
+		"-o", "APT::Get::List-Cleanup=0",
+		"-o", "APT::Update::Error-Mode=any",
+	}
 }
 
 func (m Manager) InstalledKernelPackages(ctx context.Context, pattern string) []string {

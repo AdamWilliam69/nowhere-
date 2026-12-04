@@ -14,10 +14,11 @@ import (
 var packageName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.+_-]*$`)
 
 type Manager struct {
-	Distro   string
-	Name     string
-	Runner   execx.Runner
-	Progress func(string, ...any)
+	Distro        string
+	Name          string
+	Runner        execx.Runner
+	Progress      func(string, ...any)
+	SkipAPTUpdate bool
 }
 
 func (m Manager) Install(ctx context.Context, names ...string) error {
@@ -46,8 +47,10 @@ func (m Manager) change(ctx context.Context, action string, names []string) erro
 	case "apt":
 		packageArgs := []string{action, "-y", "-qq"}
 		if action == "install" || action == "upgrade" {
-			if err := runner.Run(ctx, "apt-get", "update", "-qq"); err != nil && m.Progress != nil {
-				m.Progress("apt-get update 失败，继续尝试安装")
+			if !m.SkipAPTUpdate {
+				if err := runner.Run(ctx, "apt-get", "update", "-qq"); err != nil && m.Progress != nil {
+					m.Progress("apt-get update 失败，继续尝试安装")
+				}
 			}
 			packageArgs[0] = "install"
 			if action == "upgrade" {
