@@ -75,6 +75,9 @@ func (n nowhereCLI) guidedEgress(previous string) (uri, prelude, timeout string,
 	g.heading("配置确认：")
 	fmt.Fprintf(n.out, "  Portal : %s/%s%s:%d\n  %s : ********************************\n  Morph : %t (grade=%s, cipher=%s, Prelude=%s)\n",
 		parsed.Host, parsed.Carrier, parsed.Family, parsed.Port, n.loc.T("共享密钥"), parsed.Morph, parsed.Grade, parsed.Cipher, prelude)
+	if _, endpoint, ok := strings.Cut(uri, "@"); ok {
+		fmt.Fprintln(n.out, "  Egress URL : egress://********************************@"+endpoint)
+	}
 	if !n.opts.AssumeYes {
 		ok, err := g.confirm("确认安装为 Egress 服务", false)
 		if err != nil {

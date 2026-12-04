@@ -3094,3 +3094,6 @@ tls=1 由 Nowhere 启动时生成自签证书，无需申请或读取证书文�
 第 7 步：准备运行环境与证书依赖	Step 7: Prepare the runtime and certificate dependencies
 第 8 步：申请 TLS 证书	Step 8: Request the TLS certificate
 第 8 步：配置 TLS 证书	Step 8: Configure the TLS certificate
+准备 Egress 运行环境	Prepare the Egress runtime
+保存 Egress 配置并创建系统服务	Save the Egress configuration and create the service
+启动 Egress 服务	Start the Egress service

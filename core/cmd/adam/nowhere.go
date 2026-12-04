@@ -531,7 +531,19 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	}
 	g := guide{n.out, n.ui, n.loc}
 	if interactive {
-		options.Progress = g.heading
+		g.heading("准备 Egress 运行环境")
+		options.Progress = func(stage string) {
+			switch stage {
+			case "保存配置":
+				g.heading("保存 Egress 配置并创建系统服务")
+			case "创建系统服务":
+				g.print(stage)
+			case "启动系统服务并检查监听端口":
+				g.heading("启动 Egress 服务")
+			default:
+				g.heading(stage)
+			}
+		}
 		options.RefreshBinary, err = n.refreshEgressBinary(ctx, uri, g)
 		if err != nil {
 			return err
@@ -552,9 +564,12 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	if err != nil && interactive {
 		var field *nowhere.InstallFieldError
 		var download *netdl.DownloadError
-		if errors.As(err, &field) && field.Step == "activation" && n.control.Init == "systemd" {
-			g.print("Egress 服务未能启动，日志如下：")
-			_ = n.control.Runner.Run(ctx, "journalctl", "-u", "nowhere", "-n", "30", "--no-pager")
+		if errors.As(err, &field) && field.Step == "activation" {
+			if n.control.Init == "systemd" {
+				g.print("Egress 服务未能启动，日志如下：")
+				_ = n.control.Runner.Run(ctx, "journalctl", "-u", "nowhere", "-n", "30", "--no-pager")
+			}
+			g.print("安装中止：请按日志排查（常见：密钥 / pin / 端口 / Portal 未设 out=egress / 载体与 Portal 监听不对应）")
 		} else if errors.As(err, &download) {
 			g.print("二进制下载失败，安装中止")
 		}

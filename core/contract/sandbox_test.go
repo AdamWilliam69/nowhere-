@@ -521,6 +521,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	}
 	f.require(!strings.Contains(f.read("/etc/nowhere/egress.env"), "grade=bad") && !strings.Contains(f.read("/etc/nowhere/egress.env"), "&pin=bad"), "malformed fields were persisted")
 	expect(egress, "Operation complete!", "操作完成！")
+	expect(egress, "Prepare the Egress runtime", "准备 Egress 运行环境")
+	expect(egress, "Save the Egress configuration and create the service", "保存 Egress 配置并创建系统服务")
+	expect(egress, "Start the Egress service", "启动 Egress 服务")
+	expect(egress, "Egress URL : egress://********************************@", "Egress URL : egress://********************************@")
 	expect(egress, "Paste the egress://", "粘贴 egress://")
 	expect(egress, "Handshake timeout", "握手超时")
 	expect(egress, "Morph Prelude", "Morph Prelude")
@@ -533,6 +537,23 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.require(strings.Contains(egress.stdout, f.read("/etc/nowhere/egress-config.txt")), "install should print egress-config.txt")
 	f.success(f.grep("", "-Fq", "NOWHERE_EGRESS=", "/etc/nowhere/.service.env"))
 	t.Logf("%s: installed Nowhere Egress using the Portal's printed connection string", lang)
+
+	manualEgress := strings.Join([]string{
+		"y", "", "n", "portal.example.test", "9", "2", "19666", "", key,
+		"", "9", "2", "2", "1", "", "", "", "", "", "", "3", "y", "", "",
+	}, "\n")
+	oldEgress := f.read("/etc/nowhere/egress.env")
+	f.touch(filepath.Join(tmp, "fail"))
+	failedEgress := f.terminal(manualEgress, adam, "nowhere", "install-egress")
+	checkFailure(failedEgress, "carrier does not match the Portal's listeners", "载体与 Portal 监听不对应")
+	equal(f, f.read("/etc/nowhere/egress.env"), oldEgress)
+	manual := f.terminal(manualEgress, adam, "nowhere", "install-egress")
+	expect(manual, "2) tcp / TLS", "2) tcp / TLS")
+	expect(manual, "2) core - Core Morph", "2) core - Core Morph")
+	expect(manual, "1) tls=2", "1) tls=2")
+	expect(manual, "3) low7", "3) low7")
+	expect(manual, "Operation complete!", "操作完成！")
+	f.success(f.grep("", "-Fq", "@portal.example.test/tcp:19666?cipher=aes&grade=core&morph=1", "/etc/nowhere/egress.env"))
 
 	f.success(run("proxy", "install", "--email", "admin@example.test"))
 	site := f.terminal("caddy.example.test\n3\n19671\n127.0.0.1:8080\nFixture\ny\n", adam, "proxy", "add")
