@@ -136,6 +136,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	key, _, _ := strings.Cut(strings.TrimPrefix(nowhereLinks[0], "nowhere://"), "@")
 	f.require(key != "" && !strings.Contains(probed.stdout, key), "probe exposed the Portal key")
 	f.setenv("TEST_PEMS", "/fixtures/cert-fixture")
+	const gaiFixture = "# Existing system address preferences\n"
+	f.write("/etc/gai.conf", gaiFixture)
 	f.stub(filepath.Join(tmp, "bin", "certbot"), "sandbox-certbot")
 	lineage := "/etc/letsencrypt/live/portal.example.test"
 	f.mkdirAll(lineage)
@@ -161,6 +163,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	issuedBefore := strings.Count(f.read(os.Getenv("TEST_CALLS")), "certbot certonly")
 	reused := f.terminal(strings.Repeat("\n", 45), adam, "--yes", "nowhere", "reconfig")
 	expect(reused, "has at least 15 days left", "现有证书匹配且至少剩余 15 天有效期")
+	equal(f, f.read("/etc/gai.conf"), gaiFixture)
 	equal(f, strings.Count(f.read(os.Getenv("TEST_CALLS")), "certbot certonly"), issuedBefore)
 	checked += verifyTerminalQR(t, f, reused.stdout, verifyAnywhereLinks(f, f.read("/etc/nowhere/config.txt")))
 	certStatus := f.terminal("n\n", adam, "nowhere", "cert-status")

@@ -262,6 +262,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	}
 	changed = true
 	if options.Role == "portal" && values["TLS_MODE_VALUE"] == "2" {
+		if options.Progress != nil {
+			checkPortalIPv6(ctx, progress)
+		}
 		if err := configureCertificate(ctx, ctl, values, name, options, progress); err != nil {
 			return "", &InstallFieldError{Step: "certificate", Err: err}
 		}
