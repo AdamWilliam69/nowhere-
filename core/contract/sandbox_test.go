@@ -33,7 +33,9 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.mkdir(filepath.Join(tmp, "bin"))
 	f.mkdirAll("/etc/systemd/system")
 	f.setenv("PATH", filepath.Join(tmp, "bin")+":"+os.Getenv("PATH"))
-	f.setenv("ADAM_LANG", lang)
+	f.unsetenv("ADAM_LANG")
+	langFile := filepath.Join(tmp, "lang")
+	f.setenv("ADAM_LANG_FILE", langFile)
 	f.setenv("LC_ALL", "C.UTF-8")
 	f.setenv("SVC_INIT_OVERRIDE", "systemd")
 	f.setenv("TEST_CALLS", filepath.Join(tmp, "calls"))
@@ -63,11 +65,23 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	}
 
 	bootstrap := filepath.Join(stage, "adam-bootstrap-linux-"+runtime.GOARCH)
-	main := f.terminal("0\n", bootstrap, "--from-local", "/fixtures/adam-core", "--", "menu")
+	language := "1"
+	if lang == "en" {
+		language = "2"
+	}
+	main := f.terminal("invalid\n"+language+"\n1\n1\n4\nportal.example.test\nadmin@example.test\n1\nq\n\n0\n0\n",
+		bootstrap, "--from-local", "/fixtures/adam-core", "--", "menu")
 	expect(main, "Adam Nowhere Portal Manager", "Adam Nowhere Portal 一键管理脚本")
 	expect(main, "Protocols", "协议安装")
 	expect(main, "System", "系统管理")
 	expect(main, "[0-10]:", "[0-10]:")
+	expect(main, "Choose 1 for Nowhere", "选择 1 进入 Nowhere")
+	expect(main, "Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式")
+	expect(main, "type q to cancel", "输入 q 取消")
+	expect(main, "无效选择", "无效选择")
+	equal(f, strings.Count(main.stdout, "1) 中文 (zh)"), 1)
+	equal(f, f.readText(langFile), lang)
+	f.setenv("ADAM_LANG", lang)
 	equal(f, f.readLink(adam), "adam-core")
 	f.checkFile("/etc/systemd/system/adam-maintain.timer", "-f", true)
 	expect(f.terminal("", adam, "shortcuts"), "Shortcut commands installed", "快捷命令已安装完成")

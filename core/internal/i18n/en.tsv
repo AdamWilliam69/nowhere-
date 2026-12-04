@@ -3084,3 +3084,4 @@ IPv6 外网探测失败。请检查 IPv6 路由，或运行 adam tune prefer ipv
 系统 CA 证书链验证未通过。请检查 fullchain.pem 是否包含中间证书；自签证书或 CDN 私有回源证书可能出现此提示。	System CA chain verification failed. Check that fullchain.pem includes the intermediates. Self-signed or private CDN origin certificates may produce this warning.
 未检测到已启用的防火墙。请检查云安全组是否放行服务端口。	No active firewall was detected. Check that your cloud security group allows the service ports.
 是否运行 adam fw on，先放行 SSH 和服务端口，再确认启用 ufw？	Run adam fw on to allow SSH and service ports before confirming UFW activation?
+首次安装服务：选择 1 进入 Nowhere，再选 1 安装 Portal 或选 2 安装 Egress。	Installing a service for the first time? Choose 1 for Nowhere, then 1 for Portal or 2 for Egress.

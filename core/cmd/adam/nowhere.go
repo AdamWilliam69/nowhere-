@@ -373,7 +373,7 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 		options.Values["TLS_MODE_VALUE"] = "2"
 	}
 	if interactive {
-		if action == "install" && !resumed && n.opts.Lang == "" && os.Getenv("ADAM_LANG") == "" && n.ui.IsTerminal() {
+		if action == "install" && !resumed && !n.opts.menuLanguage && n.opts.Lang == "" && os.Getenv("ADAM_LANG") == "" && n.ui.IsTerminal() {
 			g.heading("第 0 步：选择语言")
 			lang, err := g.choose("选择语言 (Language)", n.loc.Lang,
 				choice{"zh", "中文 (zh)"}, choice{"en", "English (en)"})
@@ -382,7 +382,7 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 			}
 			n.loc.Lang = lang
 			g.loc = n.loc
-			if _, err := i18n.SetLang(i18n.DefaultLangFile, lang); err != nil {
+			if _, err := i18n.SetLang(languageFile(), lang); err != nil {
 				return err
 			}
 		}
@@ -904,6 +904,10 @@ func (n nowhereCLI) menu() error {
 		action := actions[i-1].command
 		if err := n.run(action, nil); err != nil {
 			fmt.Fprintln(n.control.Runner.Err, err)
+		}
+		if action == "install" && n.opts.Lang == "" && os.Getenv("ADAM_LANG") == "" {
+			n.loc.Lang = i18n.ResolveLang("", "", languageFile())
+			g.loc = n.loc
 		}
 		if err := g.pause(); err != nil {
 			return nil
