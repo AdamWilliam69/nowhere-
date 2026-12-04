@@ -131,13 +131,33 @@ func (t tuningCLI) tcpfit(ctx context.Context, update bool, args []string) error
 				t.loc.T("），将以 root 运行并修改 sysctl / qdisc 等网络参数"))
 			g.print("它的改动只写在自己的文件里（/etc/sysctl.d/99-tcpfit.conf 等），可用 tcpfit rollback 整体回滚")
 		}
-		ok, err := t.confirm("从官方仓库拉取最新版并安装到 "+tuning.TCPFitPath+"？", true, false)
-		if err != nil || !ok {
+		var review func(string, bool) (bool, error)
+		if interactive && update && current != "" {
+			g.print("正在下载并校验 tcpfit...")
+			review = func(version string, identical bool) (bool, error) {
+				g.print("SHA256 与仓库 SHA256SUMS 一致")
+				if identical {
+					fmt.Fprintln(t.out, t.loc.T("本地已是仓库最新版本"), version)
+					return false, nil
+				}
+				fmt.Fprintln(t.out, t.loc.T("仓库版本为"), version)
+				return t.confirm("更新 tcpfit？", true, false)
+			}
+		} else {
+			ok, err := t.confirm("从官方仓库拉取最新版并安装到 "+tuning.TCPFitPath+"？", true, false)
+			if err != nil || !ok {
+				return err
+			}
+		}
+		version, err := t.manager.InstallTCPFit(ctx, review)
+		if err != nil {
+			if interactive {
+				return fmt.Errorf("%s: %w", t.loc.T("tcpfit 下载或校验失败，请检查 GitHub 网络和仓库 SHA256SUMS"), err)
+			}
 			return err
 		}
-		version, err := t.manager.InstallTCPFit(ctx)
-		if err != nil {
-			return err
+		if version == "" {
+			return nil
 		}
 		if interactive && update && current != "" {
 			fmt.Fprintln(t.out, t.loc.T("tcpfit 已更新到"), version)

@@ -3000,3 +3000,6 @@ ufw 安装失败，请检查软件源和网络	UFW installation failed; check th
 当前 SSH 会话使用 IPv6，禁用后会立即断开，之后只能用 IPv4 登录	This SSH session uses IPv6. Disabling IPv6 will immediately disconnect it, and subsequent logins require IPv4.
 第 13 步：快捷命令校验	Step 13: Check shortcut commands
 快捷命令安装失败：请检查安装目录是否可写，并确认 adam-core 存在	Shortcut installation failed. Check that the installation directory is writable and adam-core is present.
+正在下载并校验 tcpfit...	Downloading and verifying tcpfit...
+更新 tcpfit？	Update tcpfit?
+tcpfit 下载或校验失败，请检查 GitHub 网络和仓库 SHA256SUMS	Failed to download or verify tcpfit. Check connectivity to GitHub and the repository's SHA256SUMS.

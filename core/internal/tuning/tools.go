@@ -43,7 +43,7 @@ func TCPFitVersion() string {
 	return string(version[1])
 }
 
-func (m Manager) InstallTCPFit(ctx context.Context) (string, error) {
+func (m Manager) InstallTCPFit(ctx context.Context, review func(version string, identical bool) (bool, error)) (string, error) {
 	lease, err := acquire(ctx)
 	if err != nil {
 		return "", err
@@ -79,6 +79,13 @@ func (m Manager) InstallTCPFit(ctx context.Context) (string, error) {
 	defer cancel()
 	if err := (execx.Runner{Env: []string{"BASH_ENV=", "ENV="}}).Run(check, "bash", "--noprofile", "--norc", "-n", "--", staged); err != nil {
 		return "", fmt.Errorf("tcpfit syntax check: %w", err)
+	}
+	if review != nil {
+		installed, err := readOriginal(TCPFitPath)
+		ok, reviewErr := review(string(version[1]), err == nil && bytes.Equal(installed, data))
+		if reviewErr != nil || !ok {
+			return "", reviewErr
+		}
 	}
 	if err := config.WriteAtomic(TCPFitPath, data, 0o755); err != nil {
 		return "", err
