@@ -654,6 +654,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	}
 	t.Log("cancelled uninstall, then verified selective purge of Nowhere, Realm, both proxies and shortcuts")
 	f.success(f.terminal("", "/usr/local/bin/adam-core", "shortcuts"))
+	f.removeAll(filepath.Join(tmp, "occupied"))
 	f.success(run("nowhere", "install", "--host", "public.example.test", "--port-mode", "split", "--tcp-port", "19666", "--udp-port", "19667"))
 	f.success(run("realm", "install"))
 	f.success(f.terminal("Fixture\n2\n0.0.0.0\n19670\ntarget.example.test\n8443\nn\nn\nn\ny\n", adam, "realm", "add"))
@@ -685,7 +686,6 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	cronPath := filepath.Join(tmp, "root-crontab")
 	f.write(cronPath, "7 4 * * * certbot renew --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh # Adam ACME\n"+
 		"0 4 * * * '/usr/local/bin/adam-nowhere-manager.sh' maintain --scheduled\n"+unrelatedCron+"\n")
-	f.removeAll(filepath.Join(tmp, "occupied"))
 	refuse := f.terminal("11\ny\ny\ny\ny\nn\n0\n", adam)
 	expect(refuse, "Confirm and perform the uninstall?", "确认执行以上卸载？")
 	expect(refuse, "Cancelled", "已取消")
