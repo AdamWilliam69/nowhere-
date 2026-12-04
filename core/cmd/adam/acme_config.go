@@ -70,7 +70,7 @@ func promptDNS(g guide, method string, result *acme.DNSOptions) error {
 		if err != nil {
 			return err
 		}
-		key, err := requiredSecret(g, keyLabel)
+		key, err := requiredSecret(g, keyLabel, false)
 		if err != nil {
 			return err
 		}
@@ -87,22 +87,41 @@ func promptCloudflare(g guide, result *acme.DNSOptions) error {
 		return err
 	}
 	if auth == "key" {
-		result.CFEmail, err = g.field("Cloudflare 邮箱", "", nonempty, "Cloudflare 邮箱不能为空")
-		if err == nil {
-			result.CFGlobalKey, err = requiredSecret(g, "Cloudflare Global API Key（输入不回显）:")
+		label := g.loc.T("Cloudflare 邮箱") + " (" + g.loc.T("输入 q 取消") + ")"
+		email, err := g.field(label, "", nonempty, "Cloudflare 邮箱不能为空")
+		if err != nil {
+			return err
 		}
-	} else {
-		result.CFToken, err = requiredSecret(g, "Cloudflare API Token（输入不回显）:")
+		if email == "q" {
+			return errWizardCanceled
+		}
+		result.CFGlobalKey, err = requiredSecret(g, "Cloudflare Global API Key（输入不回显）:", true)
+		if err == nil {
+			result.CFEmail = email
+		}
+		return err
 	}
+	result.CFToken, err = requiredSecret(g, "Cloudflare API Token（输入不回显）:", true)
 	return err
 }
 
-func requiredSecret(g guide, label string) (string, error) {
+func requiredSecret(g guide, label string, canCancel bool) (string, error) {
+	message := g.loc.T(label)
+	if canCancel {
+		message += " (" + g.loc.T("输入 q 取消") + ")"
+	}
 	for {
-		secret, err := g.ui.Secret(g.loc.T(label) + " ")
+		secret, err := g.ui.Secret(message + " ")
+		if err == nil && canCancel && secret == "q" {
+			return "", errWizardCanceled
+		}
 		if err != nil || secret != "" {
 			return secret, err
 		}
-		g.print("DNS 凭证不能为空")
+		if canCancel {
+			g.print("Cloudflare 凭证不能为空")
+		} else {
+			g.print("DNS 凭证不能为空")
+		}
 	}
 }

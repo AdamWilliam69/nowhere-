@@ -301,7 +301,12 @@ func (x xrayCLI) nodeCertificate(ctx context.Context, n *xray.NodeOptions) error
 			return err
 		}
 	}
-	return promptDNS(g, n.Issuer, &n.DNS)
+	if err := promptDNS(g, n.Issuer, &n.DNS); err != errWizardCanceled {
+		return err
+	}
+	g.print("已取消")
+	n.Type = ""
+	return nil
 }
 
 func (x xrayCLI) realitySNI(ctx context.Context) (string, error) {

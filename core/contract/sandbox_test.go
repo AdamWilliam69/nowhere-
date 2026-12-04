@@ -77,6 +77,16 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	run := func(args ...string) result {
 		return f.command(append([]string{adam, "--yes", "--non-interactive"}, args...)...)
 	}
+	for _, input := range []string{
+		"4\nportal.example.test\nadmin@example.test\n1\nq\n",
+		"4\nportal.example.test\nadmin@example.test\n2\nq\n",
+	} {
+		cancelled := f.terminal(input, adam, "nowhere", "install")
+		expect(cancelled, "type q to cancel", "输入 q 取消")
+		expect(cancelled, "Cancelled", "已取消")
+		f.checkFile("/etc/cloudflare/credentials.ini", "-e", false)
+		f.checkFile("/usr/local/bin/nowhere", "-e", false)
+	}
 	f.touch(filepath.Join(tmp, "occupied"))
 	nowhere := f.terminal(strings.Join([]string{
 		"1", "public.example.test", "2", "19666", "19667", "", "", "", "", "", "", "", "",
