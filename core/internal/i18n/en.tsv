@@ -3081,3 +3081,4 @@ Snell SHA-256（本地计算，官方未提供摘要）: %s	Snell SHA-256 (compu
 现有证书的续期方式不同，将重新签发以切换续期方式	Reissuing the existing certificate to switch renewal methods.
 检测到匹配域名且至少剩余 15 天的证书，是否复用？	Reuse the matching certificate with at least 15 days left?
 IPv6 外网探测失败。请检查 IPv6 路由，或运行 adam tune prefer ipv4 手动优先使用 IPv4。	The IPv6 internet probe failed. Check IPv6 routing or run adam tune prefer ipv4 to prefer IPv4 manually.
+系统 CA 证书链验证未通过。请检查 fullchain.pem 是否包含中间证书；自签证书或 CDN 私有回源证书可能出现此提示。	System CA chain verification failed. Check that fullchain.pem includes the intermediates. Self-signed or private CDN origin certificates may produce this warning.

@@ -445,6 +445,11 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 	}
 	values["CRT_VALUE"], values["KEY_PEM_VALUE"] = chain, key
 	_, err = cert.SyncCertCopy(chain, key, activeCrt, activeKey, serviceUser)
+	if err == nil && ctl.Progress != nil {
+		if chainPEM, readErr := os.ReadFile(chain); readErr == nil {
+			cert.ReportSystemChain(chainPEM, ctl.Report)
+		}
+	}
 	return err
 }
 

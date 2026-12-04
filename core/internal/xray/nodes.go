@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
@@ -143,6 +144,9 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 				return &CertificateSetupError{err}
 			}
 			return err
+		}
+		if len(changes) > 0 && ctl.Progress != nil {
+			cert.ReportSystemChain(changes[0].after, ctl.Report)
 		}
 		return publishNode(ctx, ctl, n, gid, document, changes)
 	})
