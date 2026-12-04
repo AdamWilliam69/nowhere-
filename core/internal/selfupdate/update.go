@@ -39,6 +39,15 @@ func Identity() string {
 }
 
 func Update(ctx context.Context, executable, currentVersion, tag string) (string, error) {
+	return update(ctx, executable, currentVersion, tag, false)
+}
+
+// Reinstall permits an explicitly requested update to the currently installed version.
+func Reinstall(ctx context.Context, executable, currentVersion, tag string) (string, error) {
+	return update(ctx, executable, currentVersion, tag, true)
+}
+
+func update(ctx context.Context, executable, currentVersion, tag string, force bool) (string, error) {
 	if filepath.Base(executable) != "adam-core" {
 		return "", fmt.Errorf("install adam-core before updating it")
 	}
@@ -69,7 +78,7 @@ func Update(ctx context.Context, executable, currentVersion, tag string) (string
 		return "", err
 	}
 	switch comparison := current.Compare(next); {
-	case comparison == 0:
+	case comparison == 0 && !force:
 		return "", nil
 	case comparison > 0:
 		return "", fmt.Errorf("Adam updates cannot downgrade the installed version")
@@ -108,7 +117,7 @@ func Update(ctx context.Context, executable, currentVersion, tag string) (string
 	if err != nil {
 		return "", err
 	}
-	if err := install(ctx, candidate, filepath.Dir(executable), release.Tag, true); errors.Is(err, errAlreadyCurrent) {
+	if err := install(ctx, candidate, filepath.Dir(executable), release.Tag, !force); errors.Is(err, errAlreadyCurrent) {
 		return "", nil
 	} else if err != nil {
 		return "", err
@@ -120,7 +129,7 @@ func Install(ctx context.Context, source, dir, tag string) error {
 	return install(ctx, source, dir, tag, false)
 }
 
-func install(ctx context.Context, source, dir, tag string, update bool) error {
+func install(ctx context.Context, source, dir, tag string, skipCurrent bool) error {
 	if !filepath.IsAbs(dir) || tag != "" && !ValidReleaseTag(tag) {
 		return fmt.Errorf("use an absolute installation directory and valid release tag")
 	}
@@ -150,7 +159,7 @@ func install(ctx context.Context, source, dir, tag string, update bool) error {
 		switch compare := before.Compare(after); {
 		case compare > 0:
 			return fmt.Errorf("Adam updates cannot downgrade the installed version")
-		case compare == 0 && update:
+		case compare == 0 && skipCurrent:
 			return errAlreadyCurrent
 		}
 	}

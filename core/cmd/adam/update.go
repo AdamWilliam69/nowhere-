@@ -25,8 +25,11 @@ func handleCoreUpdate(action string, args []string, out, stderr io.Writer, opts 
 	flags.SetOutput(stderr)
 	tag := flags.String("tag", "", "official Adam release tag")
 	var directory *string
+	var force bool
 	if action == "install-core" {
 		directory = flags.String("dir", "/usr/local/bin", "installation directory")
+	} else {
+		flags.BoolVar(&force, "force", false, "allow reinstalling the current official version")
 	}
 	if err := flags.Parse(args); err == flag.ErrHelp {
 		return 0
@@ -52,6 +55,8 @@ func handleCoreUpdate(action string, args []string, out, stderr io.Writer, opts 
 				*tag = selfupdate.ReleaseTag
 			}
 			err = selfupdate.Install(ctx, source, *directory, *tag)
+		} else if force {
+			version, err = selfupdate.Reinstall(ctx, source, strings.TrimSuffix(CoreVersion, "-core"), *tag)
 		} else {
 			version, err = selfupdate.Update(ctx, source, strings.TrimSuffix(CoreVersion, "-core"), *tag)
 		}
