@@ -706,6 +706,13 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.require(!strings.Contains(failedStop.stdout, "Nowhere uninstalled") && !strings.Contains(failedStop.stdout, "Nowhere 已卸载"), failedStop.stdout)
 	f.checkFile("/etc/systemd/system/nowhere.service", "-e", true)
 	f.checkFile("/usr/local/bin/nowhere", "-e", true)
+	failedSelf := f.terminal("y\ny\ny\ny\ny\n", adam, "uninstall-script")
+	f.reject(failedSelf, "self-uninstall claimed success with a listener still open")
+	f.require(strings.Contains(failedSelf.stdout, "listener 19666/tcp is still open"), failedSelf.stdout)
+	f.require(!strings.Contains(failedSelf.stdout, "Adam uninstalled") && !strings.Contains(failedSelf.stdout, "Adam 脚本已卸载"), failedSelf.stdout)
+	f.checkFile("/usr/local/bin/adam-core", "-e", true)
+	f.checkFile("/usr/local/bin/adam-nowhere-manager.sh", "-e", true)
+	f.checkFile("/etc/systemd/system/adam-maintain.timer", "-e", true)
 	f.removeAll(stuck)
 	f.success(run("nowhere", "restart"))
 
@@ -723,6 +730,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	purge := "n"
 	if lang == "zh" {
 		purge = "y"
+		f.stub(filepath.Join(tmp, "bin", "firewall-cmd"), "sandbox-firewalld")
 	}
 	complete := f.terminal("y\ny\ny\n"+purge+"\ny\n", adam, "uninstall-script")
 	expect(complete, "Adam uninstalled", "Adam 脚本已卸载")
@@ -745,6 +753,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	equal(f, f.readText(cronPath), unrelatedCron)
 	f.success(f.grep("", "-Fqx", "ufw delete allow 19666/tcp", os.Getenv("TEST_CALLS")))
 	f.reject(f.grep("", "-Fqx", "ufw delete allow 22/tcp", os.Getenv("TEST_CALLS")), "uninstall removed the SSH rule")
+	if lang == "zh" {
+		for _, cmd := range []string{"firewall-cmd --permanent --remove-port=19666/tcp", "firewall-cmd --remove-port=19666/tcp"} {
+			f.success(f.grep("", "-Fqx", cmd, os.Getenv("TEST_CALLS")))
+		}
+		f.reject(f.grep("", "-Fq", "--", "--remove-port=22/tcp", os.Getenv("TEST_CALLS")), "uninstall removed a firewalld SSH rule")
+	}
 
 	for _, path := range []string{
 		"/usr/local/bin/snell-server", "/etc/snell", "/etc/systemd/system/snell.service",
@@ -775,6 +789,13 @@ func init() {
 			f.remove(inactive)
 		}
 		return stubApplyLiveUfw(f, program, args)
+	}
+	stubHandlers["sandbox-firewalld"] = func(f *fixture, _ string, args []string) int {
+		f.append(os.Getenv("TEST_CALLS"), "firewall-cmd "+strings.Join(args, " ")+"\n")
+		if argument(args, 0) == "--state" {
+			fmt.Println("running")
+		}
+		return 0
 	}
 	stubHandlers["sandbox-root-cron"] = func(f *fixture, _ string, args []string) int {
 		cron := filepath.Join(os.Getenv("TEST_STATUS"), "root-crontab")
