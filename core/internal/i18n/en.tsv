@@ -3079,3 +3079,4 @@ Snell SHA-256（本地计算，官方未提供摘要）: %s	Snell SHA-256 (compu
 现有证书匹配且至少剩余 15 天有效期，跳过重新签发	The existing certificate matches and has at least 15 days left. Skipping reissuance.
 现有证书剩余有效期不足 15 天，将重新签发	The existing certificate has less than 15 days left. Reissuing it.
 现有证书的续期方式不同，将重新签发以切换续期方式	Reissuing the existing certificate to switch renewal methods.
+检测到匹配域名且至少剩余 15 天的证书，是否复用？	Reuse the matching certificate with at least 15 days left?

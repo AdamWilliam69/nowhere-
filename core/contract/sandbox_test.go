@@ -157,10 +157,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(migrated, "Renewal dry run passed", "续期演练通过")
 	f.success(f.grep("", "-Fxq", "certbot renew --cert-name portal.example.test --non-interactive --dry-run", os.Getenv("TEST_CALLS")))
 	f.checkFile("/run/nowhere-certbot-renewing", "-e", false)
+	checked += verifyTerminalQR(t, f, migrated.stdout, verifyAnywhereLinks(f, f.read("/etc/nowhere/config.txt")))
 	issuedBefore := strings.Count(f.read(os.Getenv("TEST_CALLS")), "certbot certonly")
 	reused := f.terminal(strings.Repeat("\n", 45), adam, "--yes", "nowhere", "reconfig")
 	expect(reused, "has at least 15 days left", "现有证书匹配且至少剩余 15 天有效期")
 	equal(f, strings.Count(f.read(os.Getenv("TEST_CALLS")), "certbot certonly"), issuedBefore)
+	checked += verifyTerminalQR(t, f, reused.stdout, verifyAnywhereLinks(f, f.read("/etc/nowhere/config.txt")))
 	certStatus := f.terminal("n\n", adam, "nowhere", "cert-status")
 	expect(certStatus, "Certificate status & renewal", "证书状态与续期")
 	expect(certStatus, "Trigger a manual renewal check", "是否立即手动触发一次续期检查")
@@ -195,23 +197,29 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	link := findLink(xray.stdout, "ss://")
 	f.require(strings.Contains(link, "@xray.example.test:19668"), "Xray link must use configured host and port")
 	checked += verifyTerminalQR(t, f, xray.stdout, []string{link}, "-m", "1")
-	if checked > 0 {
-		t.Logf("%s: decoded %d terminal QR codes and matched all printed links byte for byte", lang, checked)
-	}
 	expect(f.terminal("", adam, "xray", "list"), "Xray node list", "Xray 节点列表")
 	xrayLinks := f.terminal("", adam, "xray", "links")
 	expect(xrayLinks, "Xray node configs and share links", "Xray 节点配置与分享链接")
 	expect(xrayLinks, link, link)
 	expect(f.terminal("1\nn\n", adam, "xray", "delete"), "Confirm deleting the node", "确认删除节点")
 	tlsNode := f.terminal(strings.Join([]string{
-		"6", "portal.example.test", "4", "/no-such-cert.pem", "/no-such-key.pem",
-		"19718", "", "n", "TLS fixture", "y", "4", "/fixtures/cert-fixture/fullchain.pem",
-		"/fixtures/cert-fixture/privkey.pem", "",
+		"6", "portal.example.test", "n", "4", "/no-such-cert.pem", "/no-such-key.pem",
+		"19718", "", "n", "TLS fixture", "y", "y", "",
 	}, "\n"), adam, "xray", "add")
+	expect(tlsNode, "Reuse the matching certificate with at least 15 days left?", "检测到匹配域名且至少剩余 15 天的证书，是否复用？")
 	expect(tlsNode, "Certificate acquisition failed", "证书获取失败")
 	expect(tlsNode, "Node added and active", "节点已添加并生效")
+	equal(f, strings.Count(f.read(os.Getenv("TEST_CALLS")), "certbot certonly"), issuedBefore)
+	tlsLink := findLink(tlsNode.stdout, "vless://")
+	f.require(strings.Contains(tlsLink, "sni=portal.example.test"), "Xray TLS link has the wrong SNI")
+	checked += verifyTerminalQR(t, f, tlsNode.stdout, []string{tlsLink}, "-m", "1")
+	if checked > 0 {
+		t.Logf("%s: decoded %d terminal QR codes and matched all printed links byte for byte", lang, checked)
+	}
 	tlsFragments := glob("/etc/adam-xray/conf.d/10-in-xhttp-tls-*.json")
 	equal(f, len(tlsFragments), 1)
+	tlsTag := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(tlsFragments[0]), "10-in-"), ".json")
+	f.success(f.grep("", "-Fxq", "N_CERT_SRC=\""+lineage+"/fullchain.pem\"", "/etc/adam-xray/nodes/"+tlsTag+".env"))
 	f.success(f.grep("", "-Fq", "19718", tlsFragments[0]))
 	beforeRotation := f.read(tlsFragments[0])
 	rotated := f.terminal("2\n5\n", adam, "xray", "edit")

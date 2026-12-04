@@ -31,6 +31,7 @@ type NodeOptions struct {
 	Tag, Type, Name, Listen, SNI, Fingerprint, Domain, Path, Padding string
 	Method, Origin, Certificate, Key, Issuer, Email, Encryption      string
 	DNS                                                              acme.DNSOptions
+	ReuseCertificate                                                 bool
 	Port, ClientPort                                                 int
 }
 
@@ -119,6 +120,18 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 				return &CertificateSetupError{err}
 			}
 			n.settings["N_CERT_SRC"], n.settings["N_KEY_SRC"], n.settings["N_CERT_METHOD"] = cert.Chain, cert.Key, options.Issuer
+		}
+		if options.ReuseCertificate {
+			existing := acme.Certificate{Chain: options.Certificate, Key: options.Key}
+			if remaining, matches := existing.RemainingValidity(options.Domain, time.Now()); !matches || remaining < acme.MinimumReuseValidity {
+				return &CertificateSetupError{fmt.Errorf("the selected certificate no longer matches or has less than 15 days left")}
+			}
+			switch existing {
+			case acme.ManagedCertificate("letsencrypt-http", options.Domain):
+				n.settings["N_CERT_METHOD"] = acme.CertbotMethod(options.Domain)
+			case acme.ManagedCertificate("letsencrypt-dns", options.Domain):
+				n.settings["N_CERT_METHOD"] = "letsencrypt-dns"
+			}
 		}
 		document, err := newNodeFragment(ctx, &n, options)
 		if err != nil {
