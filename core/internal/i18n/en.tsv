@@ -2983,3 +2983,9 @@ Snell 恢复未完成，请根据日志排查	Snell recovery did not complete. C
 请检查服务状态：	Check service status:
 将下载最新版	Downloading the latest release
 停用 Fail2ban 失败	Failed to stop Fail2ban
+已修复	Repaired
+修复失败，请查看日志：	Repair failed; check the logs:
+修复失败，请检查服务状态：	Repair failed; check the service status:
+未检测到已安装的服务组件，已刷新共享维护配置	No installed service components detected; refreshed shared maintenance configuration
+个组件已修复	component(s) repaired
+已添加配置，未启动服务	Configuration added; service not started

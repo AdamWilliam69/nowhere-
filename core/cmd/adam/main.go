@@ -258,6 +258,9 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		return 0
 
 	case "watchdog", "repair", "nowhere-repair":
+		if !opts.NonInteractive && opts.prompter(stderr).IsTerminal() {
+			return runMaintenanceJob(action, stdout, stderr, &loc)
+		}
 		return handleMaintenanceJob(action, stdout, stderr)
 
 	case "export":

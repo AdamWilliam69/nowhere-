@@ -168,6 +168,10 @@ func handleMaintenanceAlerts(action string, stdout, stderr io.Writer) int {
 }
 
 func handleMaintenanceJob(action string, stdout, stderr io.Writer) int {
+	return runMaintenanceJob(action, stdout, stderr, nil)
+}
+
+func runMaintenanceJob(action string, stdout, stderr io.Writer, loc *i18n.Localizer) int {
 	if os.Getenv("ADAM_ROOT_PREFIX") != "" || os.Geteuid() != 0 {
 		fmt.Fprintln(stderr, "maintenance requires root on the live host")
 		return 1
@@ -184,6 +188,41 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	manager := maintenanceManager(binary, stdout, stderr)
+	if loc != nil {
+		if action == "repair" {
+			fmt.Fprintln(stdout, loc.T("全局一键修复（全部已安装组件）"))
+		}
+		manager.RepairStatus = func(c maintenance.Component, err error) {
+			if err == nil {
+				fmt.Fprintln(stdout, c.Unit, loc.T("已修复"))
+				return
+			}
+			switch manager.Control.Init {
+			case "systemd":
+				fmt.Fprintln(stderr, c.Unit, loc.T("修复失败，请查看日志："), "journalctl -u", c.Unit, "-n 30 --no-pager")
+			case "openrc":
+				fmt.Fprintln(stderr, c.Unit, loc.T("修复失败，请检查服务状态："), "rc-service", c.Unit, "status")
+			}
+		}
+		manager.RepairSummary = func(repaired, failed int) {
+			if repaired+failed == 0 {
+				fmt.Fprintln(stdout, loc.T("未检测到已安装的服务组件，已刷新共享维护配置"))
+				return
+			}
+			fmt.Fprintf(stdout, "%s %d/%d %s", loc.T("全局修复完成："), repaired, repaired+failed, loc.T("个组件已修复"))
+			if failed > 0 {
+				fmt.Fprintf(stdout, ", %d %s", failed, loc.T("个仍异常"))
+			}
+			fmt.Fprintln(stdout)
+		}
+		manager.WatchdogPassed = func(checked int) {
+			if checked == 0 {
+				fmt.Fprintln(stdout, loc.T("暂无已启用的受管服务需要巡检"))
+				return
+			}
+			fmt.Fprintln(stdout, loc.T("保活巡检通过：全部"), checked, loc.T("个已启用服务运行正常"))
+		}
+	}
 	switch action {
 	case "watchdog":
 		err = manager.Watchdog(ctx)

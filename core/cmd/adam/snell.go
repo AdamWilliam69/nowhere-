@@ -314,7 +314,11 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 			return err
 		}
 		if len(args) == 0 && s.interactive() {
-			fmt.Fprintln(s.out, s.loc.T("端口"), changes.Port, s.loc.T("已添加并监听"))
+			message := "已添加并监听"
+			if s.control.Init == "none" {
+				message = "已添加配置，未启动服务"
+			}
+			fmt.Fprintln(s.out, s.loc.T("端口"), changes.Port, s.loc.T(message))
 			guide{s.out, s.ui, s.loc}.print("查看配置 / Surge 节点配置行（全部端口）")
 			return s.run("config", nil)
 		}

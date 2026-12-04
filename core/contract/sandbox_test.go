@@ -70,6 +70,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(main, "[0-10]:", "[0-10]:")
 	equal(f, f.readLink(adam), "adam-core")
 	f.checkFile("/etc/systemd/system/adam-maintain.timer", "-f", true)
+	expect(f.terminal("", adam, "watchdog"), "No enabled managed services to check", "暂无已启用的受管服务需要巡检")
 	t.Log("installed Adam and opened its menu in the clean container")
 
 	run := func(args ...string) result {
@@ -324,7 +325,9 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.require(strings.Contains(snellUpdate.stdout, "v7.0.0"), "missing unsupported major version")
 	f.success(run("maintain"))
 	f.success(run("maintain-log"))
-	expect(f.terminal("", adam, "maintain", "run-now"), "Running one keepalive check now", "立即执行一次保活巡检")
+	runNow := f.terminal("", adam, "maintain", "run-now")
+	expect(runNow, "Running one keepalive check now", "立即执行一次保活巡检")
+	expect(runNow, "Watchdog passed: all", "保活巡检通过：全部")
 	expect(f.terminal("", adam, "tune", "status"), "Current system and network status", "当前系统与网络状态")
 	expect(f.terminal("3\n19711/tcp\n\n0\n", adam, "fw", "menu"), "443/tcp,51820/udp", "443/tcp,51820/udp")
 	t.Log("ran daily maintenance and opened its activity log")

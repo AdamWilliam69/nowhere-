@@ -59,7 +59,11 @@ func (m maintenanceUI) runNow() int {
 	if interactive {
 		g.print("", "立即执行一次保活巡检...")
 	}
-	watchdog := handleMaintenanceJob("watchdog", m.out, m.err)
+	var loc *i18n.Localizer
+	if interactive {
+		loc = &m.loc
+	}
+	watchdog := runMaintenanceJob("watchdog", m.out, m.err, loc)
 	status := max(daily, watchdog)
 	if interactive && status == 0 {
 		g.print("执行完毕")
