@@ -343,3 +343,24 @@ func UFWInstalled() bool {
 	_, err := exec.LookPath("ufw")
 	return err == nil
 }
+
+// CloseManaged removes approved rules from installed UFW and active firewalld.
+// It preserves SSH and avoids reloading or altering an inactive firewalld.
+func (f Firewall) CloseManaged(ctx context.Context, ranges []PortRange, ssh []int) error {
+	var result error
+	if UFWInstalled() {
+		result = f.Close(ctx, ranges, ssh, func(string) bool { return false })
+	}
+	_, firewalld := ActiveFirewallBackends(ctx)
+	if firewalld {
+		for _, r := range ranges {
+			if r.Protocol != "udp" && slices.ContainsFunc(ssh, func(port int) bool { return r.First <= port && port <= r.Last }) {
+				continue
+			}
+			arg := "--remove-port=" + r.String()
+			result = errors.Join(result, f.Runner.Run(ctx, "firewall-cmd", "--permanent", arg))
+			result = errors.Join(result, f.Runner.Run(ctx, "firewall-cmd", arg))
+		}
+	}
+	return result
+}

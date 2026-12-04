@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/service"
 )
 
 // SSHPorts gathers valid SSH listen ports from the session, configuration and sockets.
@@ -195,4 +196,25 @@ func procListening(path, proto string, port int) (bool, error) {
 		}
 	}
 	return false, scanner.Err()
+}
+
+// StopManaged verifies the daemon is gone and its configured sockets are closed.
+func StopManaged(ctx context.Context, ctl service.Controller, owner, executable string, units ...string) error {
+	r := CollectListeners(Discover(ctx, ""))
+	if err := ctl.StopManaged(ctx, executable, units...); err != nil {
+		return err
+	}
+	for _, entry := range r.Entries {
+		if entry.Service != owner {
+			continue
+		}
+		listening, err := Listening(ctx, "", entry.Port, entry.Proto)
+		if err != nil {
+			return fmt.Errorf("verify %s listener %s: %w", owner, entry.Spec(), err)
+		}
+		if listening {
+			return fmt.Errorf("%s listener %s is still open", owner, entry.Spec())
+		}
+	}
+	return nil
 }

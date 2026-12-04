@@ -38,8 +38,11 @@ func (n nowhereCLI) uninstall(ctx context.Context, adam string, purge bool) erro
 		return err
 	}
 	xrayACME, xrayCF := xrayRenewalUsers(n.control.Init)
-	if err := n.removeRenewalCron(ctx, hadRenewal || values["CERT_METHOD_VALUE"] == "letsencrypt-http" ||
-		values["CERT_METHOD_VALUE"] == "cloudflare-dns", xrayACME, xrayCF || hasXrayHTTPPort(before)); err != nil {
+	if err := n.removeRenewalCron(ctx, renewalCronCleanup{
+		removeCertbot: (hadRenewal || values["CERT_METHOD_VALUE"] == "letsencrypt-http" ||
+			values["CERT_METHOD_VALUE"] == "cloudflare-dns") && !xrayCF && !hasXrayHTTPPort(before),
+		removeACME: !xrayACME, keepForXray: xrayACME,
+	}); err != nil {
 		return err
 	}
 	if err := g.removeFirewall(ctx, n.control, before, "nowhere", "同时删除防火墙里 Nowhere 端口的放行规则（"); err != nil {
@@ -260,7 +263,11 @@ func (g guide) confirmRemoval(label string, defaultYes bool) (bool, error) {
 	return remove, err
 }
 
-func (n nowhereCLI) removeRenewalCron(ctx context.Context, hadCertbot, keepACME, keepCertbot bool) error {
+type renewalCronCleanup struct {
+	removeCertbot, removeACME, keepForXray, removeScheduledAdam bool
+}
+
+func (n nowhereCLI) removeRenewalCron(ctx context.Context, cleanup renewalCronCleanup) error {
 	g := guide{n.out, n.ui, n.loc}
 	home := firstValue(os.Getenv("ACME_HOME"), "/root/.acme.sh")
 	if exists(home) {
@@ -270,6 +277,7 @@ func (n nowhereCLI) removeRenewalCron(ctx context.Context, hadCertbot, keepACME,
 		return nil
 	}
 	runner := n.control.Runner
+	runner.Env = append(runner.Env, "LC_ALL=C")
 	data, err := runner.CombinedOutput(ctx, "crontab", "-l")
 	if err != nil {
 		if strings.Contains(string(data), "no crontab") {
@@ -278,25 +286,30 @@ func (n nowhereCLI) removeRenewalCron(ctx context.Context, hadCertbot, keepACME,
 		return err
 	}
 	var lines []string
-	var removedCertbot, removedACME bool
+	var removedCertbot, removedACME, removedAdam bool
 	for line := range strings.SplitSeq(string(data), "\n") {
+		if cleanup.removeScheduledAdam && legacyAdamSchedule(line) {
+			removedAdam = true
+			continue
+		}
 		if strings.Contains(line, "certbot renew") &&
 			(strings.Contains(line, "--deploy-hook") && strings.Contains(line, "restart-nowhere.sh") ||
-				hadCertbot && !keepCertbot && strings.HasSuffix(line, "# Adam ACME")) {
+				cleanup.removeCertbot && strings.HasSuffix(line, "# Adam ACME")) {
 			removedCertbot = true
 			continue
 		}
 		if strings.Contains(line, filepath.Join(home, "acme.sh")) && strings.Contains(line, "--cron") {
-			if keepACME {
-				g.print("Xray 仍在使用 acme.sh 续期，已保留 acme.sh 的 cron 任务")
-			} else {
+			if cleanup.removeACME {
 				removedACME = true
 				continue
+			}
+			if cleanup.keepForXray {
+				g.print("Xray 仍在使用 acme.sh 续期，已保留 acme.sh 的 cron 任务")
 			}
 		}
 		lines = append(lines, line)
 	}
-	if !removedCertbot && !removedACME {
+	if !removedCertbot && !removedACME && !removedAdam {
 		return nil
 	}
 	runner.In = strings.NewReader(strings.Join(lines, "\n"))
@@ -310,4 +323,29 @@ func (n nowhereCLI) removeRenewalCron(ctx context.Context, hadCertbot, keepACME,
 		g.print("已移除 acme.sh 的 cron 续期任务")
 	}
 	return nil
+}
+
+// legacyAdamSchedule recognizes only root cron commands that invoke Adam's
+// installed entrypoints with a scheduled management action.
+func legacyAdamSchedule(line string) bool {
+	fields := strings.Fields(line)
+	if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
+		return false
+	}
+	offset := 5
+	if strings.HasPrefix(fields[0], "@") {
+		offset = 1
+	}
+	if len(fields) < offset+2 {
+		return false
+	}
+	program := strings.Trim(fields[offset], "'\"")
+	switch program {
+	case "/usr/local/bin/adam", "/usr/local/bin/adam-core", "/usr/local/bin/adam-nowhere-manager.sh", "/usr/local/bin/nowhere-install.sh":
+		switch fields[offset+1] {
+		case "maintain", "watchdog", "update-script", "snell-autoupdate":
+			return true
+		}
+	}
+	return false
 }

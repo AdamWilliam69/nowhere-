@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
@@ -158,17 +159,15 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 		return err
 	}
 	defer lease.Close()
+	if err := ports.StopManaged(ctx, ctl, "xray", binary, unit); err != nil {
+		return err
+	}
 	if ctl.Init != "none" {
 		file, err := unitFile(ctl)
 		if err != nil {
 			return err
 		}
 		if file.before != nil {
-			if ctl.Control(ctx, "is-active", unit) == nil || ctl.Control(ctx, "is-enabled", unit) == nil {
-				if err := ctl.Control(ctx, "disable", unit); err != nil {
-					return err
-				}
-			}
 			if err := file.write(nil); err != nil {
 				return err
 			}

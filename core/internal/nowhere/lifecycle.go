@@ -266,10 +266,13 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 		return err
 	}
 	defer lease.Close()
-	if ctl.Init != "none" && (ctl.Control(ctx, "is-enabled", "nowhere") == nil || ctl.Control(ctx, "is-active", "nowhere") == nil) {
-		if err := ctl.Control(ctx, "disable", "nowhere"); err != nil {
-			return err
-		}
+	return UninstallLocked(ctx, ctl, purge)
+}
+
+// UninstallLocked removes the module while the caller holds the host maintenance lock.
+func UninstallLocked(ctx context.Context, ctl service.Controller, purge bool) error {
+	if err := ports.StopManaged(ctx, ctl, "nowhere", binary, "nowhere"); err != nil {
+		return err
 	}
 	const hooks = "/etc/letsencrypt/renewal-hooks/"
 	files := []string{

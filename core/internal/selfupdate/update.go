@@ -129,6 +129,13 @@ func Install(ctx context.Context, source, dir, tag string) error {
 	return install(ctx, source, dir, tag, false)
 }
 
+// AcquireInstallLock serializes changes to the installed manager and shortcuts.
+func AcquireInstallLock(ctx context.Context, dir string) (*os.File, error) {
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return lock.Acquire(wait, filepath.Join(dir, ".adam-core-install.lock"))
+}
+
 func install(ctx context.Context, source, dir, tag string, skipCurrent bool) error {
 	if !filepath.IsAbs(dir) || tag != "" && !ValidReleaseTag(tag) {
 		return fmt.Errorf("use an absolute installation directory and valid release tag")
@@ -140,9 +147,7 @@ func install(ctx context.Context, source, dir, tag string, skipCurrent bool) err
 	if err := netdl.VerifyELF(source); err != nil {
 		return err
 	}
-	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	lease, err := lock.Acquire(wait, filepath.Join(dir, ".adam-core-install.lock"))
+	lease, err := AcquireInstallLock(ctx, dir)
 	if err != nil {
 		return err
 	}

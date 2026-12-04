@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/siyep/nowhere-/core/internal/execx"
 )
@@ -78,6 +79,10 @@ func TestDistroInitUnitsAndRollback(t *testing.T) {
 func TestMain(m *testing.M) {
 	name := filepath.Base(os.Args[0])
 	switch name {
+	case "managed-test-daemon", "unrelated-test-daemon":
+		fmt.Println("ready")
+		time.Sleep(time.Minute)
+		os.Exit(0)
 	case "systemctl", "rc-service", "rc-update", "dnf", "rpm":
 		log, err := os.OpenFile(os.Getenv("MOCK_COMMAND_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -88,6 +93,15 @@ func TestMain(m *testing.M) {
 		if err := errors.Join(err, log.Close()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
+		}
+		if os.Getenv("MOCK_RC_STOP_FAILURE") == "1" {
+			if name == "rc-service" && len(os.Args) == 3 && os.Args[2] == "stop" {
+				fmt.Fprintln(os.Stderr, "No launcher found running")
+				os.Exit(1)
+			}
+			if name == "rc-update" && len(os.Args) > 1 && os.Args[1] == "show" {
+				fmt.Println("managed-test-unit | default")
+			}
 		}
 		if name == "rpm" {
 			os.Exit(1)

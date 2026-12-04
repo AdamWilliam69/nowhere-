@@ -924,6 +924,9 @@ func (n nowhereCLI) menu() error {
 		}
 		action := actions[i-1].command
 		if err := n.run(action, nil); err != nil {
+			if action == "uninstall" {
+				return err
+			}
 			fmt.Fprintln(n.control.Runner.Err, err)
 		}
 		if action == "install" && n.opts.Lang == "" && os.Getenv("ADAM_LANG") == "" {
