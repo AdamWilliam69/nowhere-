@@ -70,6 +70,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(main, "[0-10]:", "[0-10]:")
 	equal(f, f.readLink(adam), "adam-core")
 	f.checkFile("/etc/systemd/system/adam-maintain.timer", "-f", true)
+	expect(f.terminal("", adam, "shortcuts"), "Shortcut commands installed", "快捷命令已安装完成")
 	expect(f.terminal("", adam, "watchdog"), "No enabled managed services to check", "暂无已启用的受管服务需要巡检")
 	t.Log("installed Adam and opened its menu in the clean container")
 
@@ -95,6 +96,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		{"Ignore conflict and force continue", "忽略占用强制继续"},
 		{"Operation complete!", "操作完成！"}, {"Fastest import method (QUIC/UDP)", "最快导入方式（QUIC/UDP）"},
 		{"Common commands", "常用命令"}, {"cat /etc/nowhere/config.txt", "cat /etc/nowhere/config.txt"},
+		{"Shortcuts ready:", "快捷命令已就绪："},
 	} {
 		expect(nowhere, prompt[0], prompt[1])
 	}

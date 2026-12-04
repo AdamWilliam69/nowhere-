@@ -24,6 +24,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
+	"github.com/siyep/nowhere-/core/internal/selfupdate"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
@@ -426,6 +427,14 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 		g.heading("第 12 步：生成连接信息")
 		if err := n.portalReport(ctx, version, true); err != nil {
 			fmt.Fprintln(n.control.Runner.Err, err)
+		}
+		if action == "install" {
+			g.heading("第 13 步：快捷命令校验")
+			if selfupdate.ShortcutsReady(adam) {
+				g.print("快捷命令已就绪：输入 adam 打开菜单")
+			} else {
+				g.print("安装完成，但快捷命令校验未通过（服务本身不受影响），请稍后执行 adam shortcuts 重新安装")
+			}
 		}
 		if action == "migrate-tls2" {
 			g.print("请把上面新的连接串同步到全部 Vector / Egress / Anywhere 对端，旧 pin= 连接串已失效")

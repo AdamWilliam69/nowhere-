@@ -12,6 +12,21 @@ import (
 
 var aliases = []string{"adam", "zt", "pz", "cxpz", "cq"}
 
+// ShortcutsReady reports whether the installed command names invoke this executable.
+func ShortcutsReady(executable string) bool {
+	program, err := os.Stat(executable)
+	if err != nil || !program.Mode().IsRegular() || program.Mode().Perm()&0o111 == 0 {
+		return false
+	}
+	for _, name := range aliases {
+		shortcut, err := os.Stat(filepath.Join(filepath.Dir(executable), name))
+		if err != nil || !os.SameFile(program, shortcut) {
+			return false
+		}
+	}
+	return true
+}
+
 type oldAlias struct {
 	name, target string
 	mode         os.FileMode

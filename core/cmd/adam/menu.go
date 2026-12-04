@@ -316,20 +316,39 @@ func shortcutAction(name string) string {
 	}
 }
 
-func installShortcuts(args []string, out, stderr io.Writer) int {
+func installShortcuts(args []string, out, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	if len(args) > 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
 		fmt.Fprintln(stderr, "usage: adam shortcuts")
 		return 1
+	}
+	ui := opts.prompter(stderr)
+	interactive := ui.IsTerminal() && !opts.NonInteractive
+	g := guide{out, ui, loc}
+	if interactive {
+		g.heading("安装快捷命令")
 	}
 	path, err := os.Executable()
 	if err == nil {
 		err = selfupdate.Shortcuts(path)
 	}
 	if err != nil {
+		if interactive {
+			fmt.Fprintln(stderr, loc.T("快捷命令安装失败：请检查安装目录是否可写，并确认 adam-core 存在"), path)
+		}
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	fmt.Fprintln(out, "adam / zt / pz / cxpz / cq")
+	if interactive {
+		g.print("快捷命令已安装完成")
+		for _, command := range []struct{ name, label string }{
+			{"adam", "— 打开管理菜单"}, {"zt", "— 查看服务状态"}, {"pz", "— 查看节点/连接信息"},
+			{"cxpz", "— 重新修改配置"}, {"cq", "— 快速重启服务"},
+		} {
+			fmt.Fprintln(out, " ", command.name, loc.T(command.label))
+		}
+	} else {
+		fmt.Fprintln(out, "adam / zt / pz / cxpz / cq")
+	}
 	return 0
 }
 
