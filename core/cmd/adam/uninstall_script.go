@@ -30,6 +30,9 @@ const managerBinDir = "/usr/local/bin"
 func handleUninstallScript(args []string, opts cliOpts, loc i18n.Localizer, out, stderr io.Writer) (removed bool, code int) {
 	if len(args) != 0 {
 		fmt.Fprintln(stderr, loc.T("用法"), "adam uninstall-script")
+		if len(args) == 1 && args[0] == "--help" {
+			return false, 0
+		}
 		return false, 1
 	}
 	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
