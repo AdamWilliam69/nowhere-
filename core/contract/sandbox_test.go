@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -33,7 +34,9 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.mkdir(filepath.Join(tmp, "bin"))
 	f.mkdirAll("/etc/systemd/system")
 	f.setenv("PATH", filepath.Join(tmp, "bin")+":"+os.Getenv("PATH"))
-	f.setenv("ADAM_LANG", lang)
+	f.unsetenv("ADAM_LANG")
+	langFile := filepath.Join(tmp, "lang")
+	f.setenv("ADAM_LANG_FILE", langFile)
 	f.setenv("LC_ALL", "C.UTF-8")
 	f.setenv("SVC_INIT_OVERRIDE", "systemd")
 	f.setenv("TEST_CALLS", filepath.Join(tmp, "calls"))
@@ -63,11 +66,23 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	}
 
 	bootstrap := filepath.Join(stage, "adam-bootstrap-linux-"+runtime.GOARCH)
-	main := f.terminal("0\n", bootstrap, "--from-local", "/fixtures/adam-core", "--", "menu")
+	language := "1"
+	if lang == "en" {
+		language = "2"
+	}
+	main := f.terminal("invalid\n"+language+"\n1\n1\n4\nportal.example.test\nadmin@example.test\n1\nq\n\n0\n0\n",
+		bootstrap, "--from-local", "/fixtures/adam-core", "--", "menu")
 	expect(main, "Adam Nowhere Portal Manager", "Adam Nowhere Portal 一键管理脚本")
 	expect(main, "Protocols", "协议安装")
 	expect(main, "System", "系统管理")
 	expect(main, "[0-10]:", "[0-10]:")
+	expect(main, "Choose 1 for Nowhere", "选择 1 进入 Nowhere")
+	expect(main, "Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式")
+	expect(main, "type q to cancel", "输入 q 取消")
+	expect(main, "无效选择", "无效选择")
+	equal(f, strings.Count(main.stdout, "1) 中文 (zh)"), 1)
+	equal(f, f.readText(langFile), lang)
+	f.setenv("ADAM_LANG", lang)
 	equal(f, f.readLink(adam), "adam-core")
 	f.checkFile("/etc/systemd/system/adam-maintain.timer", "-f", true)
 	expect(f.terminal("", adam, "shortcuts"), "Shortcut commands installed", "快捷命令已安装完成")
@@ -90,12 +105,30 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.touch(filepath.Join(tmp, "occupied"))
 	inactiveUFW := filepath.Join(tmp, "ufw-inactive")
 	f.touch(inactiveUFW)
-	nowhere := f.terminal(strings.Join([]string{
-		"1", "public.example.test", "2", "19666", "19667", "", "", "", "", "", "", "", "",
+	f.unsetenv("ADAM_LANG")
+	portalForm := strings.Join([]string{
+		"invalid", language, "9", "1", "public.example.test", "9", "2",
+		"19666", "19667", "", "", "", "", "9", "", "", "", "",
 		"3", "", "", "", "", "", "", "", "", "",
-		"4", "2", "invalid", "n", "", "", "", "", "4", "3", "", "", "y", "3", "n", "",
-	}, "\n"), adam, "nowhere", "install")
+		"4", "2", "invalid", "n", "", "", "", "", "4", "3", "", "", "",
+	}, "\n")
+	const draftPath = "/etc/nowhere/.install-draft.env"
+	interrupted := f.terminalWithin(8*time.Second, portalForm+"3\n\n\n2\n1\n1\n\n", adam, "nowhere", "install")
+	f.reject(interrupted, "the installer must still be waiting at the confirmation page")
+	draft := f.read(draftPath)
+	f.require(strings.Contains(draft, "MORPH_GRADE_VALUE=\"core\""), "a numbered edit must checkpoint its draft before the next confirmation")
+	exitDraft := f.terminal("invalid\n0\n", adam, "nowhere", "install")
+	expect(exitDraft, "0) Back to main menu", "0) 返回主菜单")
+	equal(f, f.read(draftPath), draft)
+	cleared := f.terminal("1\nq\nn\n", adam, "nowhere", "install")
+	expect(cleared, "Loaded", "已载入上次安装草稿")
+	expect(cleared, "Draft cleared", "草稿已清除")
+	f.checkFile(draftPath, "-e", false)
+	f.write(draftPath, draft)
+	nowhere := f.terminal("2\n"+portalForm+"y\ninvalid\n3\nn\n", adam, "nowhere", "install")
+	f.setenv("ADAM_LANG", lang)
 	for _, prompt := range [][2]string{
+		{"Step 0: Choose a language", "第 0 步：选择语言"},
 		{"Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式"},
 		{"Step 2:", "第 2 步：基础网络信息"}, {"Step 3:", "第 3 步：监听参数"},
 		{"TLS/TCP port", "TLS/TCP 端口"}, {"QUIC/UDP port", "QUIC/UDP 端口"},
@@ -107,6 +140,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		{"Re-enter SOCKS5 address?", "是否重新输入 SOCKS5 地址？"},
 		{"Config summary", "配置确认"}, {"Confirm and start installation", "确认并开始安装"},
 		{"Ignore conflict and force continue", "忽略占用强制继续"},
+		{"1) Change listen port now", "1) 立即更换监听端口"},
+		{"2) Re-check current port", "2) 重新检测当前端口"},
+		{"3) Ignore conflict and force continue", "3) 忽略占用强制继续"},
+		{"Nowhere generates its self-signed certificate at startup", "由 Nowhere 启动时生成自签证书"},
 		{"Operation complete!", "操作完成！"}, {"Fastest import method (QUIC/UDP)", "最快导入方式（QUIC/UDP）"},
 		{"Common commands", "常用命令"}, {"cat /etc/nowhere/config.txt", "cat /etc/nowhere/config.txt"},
 		{"Shortcuts ready:", "快捷命令已就绪："},
@@ -115,8 +152,19 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	} {
 		expect(nowhere, prompt[0], prompt[1])
 	}
+	stages := nowhere.stdout
+	for step := 5; step <= 13; step++ {
+		label := fmt.Sprintf("Step %d:", step)
+		if lang == "zh" {
+			label = fmt.Sprintf("第 %d 步：", step)
+		}
+		var found bool
+		_, stages, found = strings.Cut(stages, label)
+		f.require(found, "installation stages are missing or out of order at "+label)
+	}
 	f.require(!strings.Contains(f.read(os.Getenv("TEST_CALLS")), "ufw allow "), "declining must leave inactive UFW rules alone")
 	f.checkFile(inactiveUFW, "-f", true)
+	f.checkFile(draftPath, "-e", false)
 	f.remove(inactiveUFW)
 	expect(f.terminal("", adam, "nowhere", "version"), "Querying GitHub", "正在查询 GitHub 最新版本")
 	f.success(f.grep("", "-Fq", "tls=1", "/etc/nowhere/.service.env"))
@@ -146,6 +194,30 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	const gaiFixture = "# Existing system address preferences\n"
 	f.write("/etc/gai.conf", gaiFixture)
 	f.stub(filepath.Join(tmp, "bin", "certbot"), "sandbox-certbot")
+	f.write(draftPath, "TLS_MODE_VALUE=\"2\"\nCERT_METHOD_VALUE=\"letsencrypt-http\"\nDOMAIN_VALUE=\"portal.example.test\"\nPUBLIC_HOST_VALUE=\"portal.example.test\"\nCERT_EMAIL_VALUE=\"admin@example.test\"\n")
+	f.touch(filepath.Join(tmp, "certbot-fail-once"))
+	certFailure := f.terminal("1\ny\ninvalid\n0\n", adam, "nowhere", "install")
+	expect(certFailure, "1) Retry current certificate issuance", "1) 重试当前证书申请")
+	expect(certFailure, "2) Re-enter Cloudflare / DNS credentials", "2) 重新输入 Cloudflare / DNS 凭证")
+	expect(certFailure, "3) Switch certificate method / domain", "3) 更换证书方式 / 域名")
+	expect(certFailure, "0) Pause and keep draft", "0) 暂停并保留安装草稿")
+	f.checkFile(draftPath, "-f", true)
+	f.touch(filepath.Join(tmp, "certbot-fail-once"))
+	recoverCert := f.terminal("1\ny\n2\n4\nportal.example.test\nadmin@example.test\n1\nq\n", adam, "nowhere", "install")
+	expect(recoverCert, "This certificate method needs no DNS credentials", "当前证书方式无需 DNS 凭证")
+	expect(recoverCert, "Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式")
+	expect(recoverCert, "Cancelled", "已取消")
+	f.checkFile(draftPath, "-f", true)
+	f.remove(draftPath)
+	f.copy("/etc/nowhere/nowhere.env", draftPath)
+	f.touch(filepath.Join(tmp, "fail"))
+	failedPortal := f.terminal("1\ny\n", adam, "nowhere", "install")
+	f.reject(failedPortal, "the simulated Portal activation failure should return an error")
+	f.require(strings.Contains(failedPortal.stdout, "journalctl -u nowhere") ||
+		strings.Contains(failedPortal.stdout, "证书路径错误") || strings.Contains(failedPortal.stdout, "wrong certificate path"),
+		"the failed Portal activation should show the troubleshooting guidance")
+	f.checkFile(draftPath, "-f", true)
+	f.remove(draftPath)
 	lineage := "/etc/letsencrypt/live/portal.example.test"
 	f.mkdirAll(lineage)
 	for _, pem := range []string{"fullchain.pem", "privkey.pem"} {
@@ -155,6 +227,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	migrated := f.terminal("1\nportal.example.test\nadmin@example.test\ny\ny\n1\ny\n", adam, "nowhere", "migrate-tls2")
 	expect(migrated, "currently resolves to no A/AAAA", "当前解析不到任何 A/AAAA")
 	expect(migrated, "Retry current method", "重试当前方式")
+	expect(migrated, "Step 8: Request the TLS certificate", "第 8 步：申请 TLS 证书")
 	expect(migrated, "Switch to Cloudflare DNS-01", "切换为 Cloudflare DNS-01")
 	expect(migrated, "old pin= connection strings", "旧 pin= 连接串已失效")
 	expect(migrated, "less than 15 days left", "现有证书剩余有效期不足 15 天")
@@ -186,11 +259,24 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("", adam, "nowhere", "logs"), "Live logs (Ctrl+C to exit)", "实时日志（Ctrl+C 退出）")
 	expect(f.terminal("", adam, "nowhere", "restart"), "Restarted", "已重启")
 
-	xray := f.terminal("3\n26.52.2\nxray.example.test\ny\nn\ny\n5\n19668\n\nFixture\n", adam, "xray", "install")
+	expect(f.terminal("3\n\n", adam, "xray", "install"), "Cancelled", "已取消")
+	f.checkFile("/opt/adam-xray/xray", "-e", false)
+	xrayLookup := f.terminal("3\n99.99.99\nxray.example.test\ny\n", adam, "xray", "install")
+	f.reject(xrayLookup, "the fixture does not have the requested Xray release")
+	f.require(strings.Contains(xrayLookup.stdout, "Could not fetch official Xray release info") ||
+		strings.Contains(xrayLookup.stdout, "未能获取 Xray 官方发布信息"), "Xray release lookup must show recovery guidance")
+	occupiedXrayDefault := filepath.Join(tmp, "xray-default-occupied")
+	f.touch(occupiedXrayDefault)
+	xray := f.terminal("9\n3\ninvalid\n26.52.2\nxray.example.test\ny\nn\ny\n9\n5\n19666\n19668\n\nFixture\n", adam, "xray", "install")
+	f.remove(occupiedXrayDefault)
 	for _, prompt := range [][2]string{
 		{"Version channel:", "版本通道："}, {"X25519MLKEM768", "X25519MLKEM768"},
 		{"Use this address anyway?", "仍要使用这个地址？"},
 		{"pin - Install a specific release", "pin - 指定一个版本"},
+		{"2) stable", "2) stable"},
+		{"no such release recently", "近期没有这样的发布时会提示"},
+		{"v26.52.2 (Xray-linux-", "v26.52.2 (Xray-linux-"},
+		{"Choose another Xray listen port", "请重新选择 Xray 监听端口"},
 		{"Public address for generating share links", "生成分享链接用的公网地址"},
 		{"Add the first node now?", "现在添加第一个节点？"},
 		{"Shadowsocks 2022 (TCP + UDP)", "Shadowsocks 2022（TCP + UDP）"},
@@ -199,6 +285,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	} {
 		expect(xray, prompt[0], prompt[1])
 	}
+	f.success(f.grep(xray.stdout, "-Eq", `\[[0-9]{5}\]`))
+	f.require(!strings.Contains(xray.stdout, "[8388]"), "occupied Xray default remained the suggested port")
 	expect(f.terminal("", adam, "xray", "update"), "Pinned to", "已固定在")
 	xrayStatus := f.terminal("", adam, "xray", "status")
 	expect(xrayStatus, "Node count :", "节点数量 :")
@@ -238,7 +326,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(rotated, "Hot-rotate / edit Xray node", "热更新 / 编辑 Xray 节点")
 	expect(rotated, "Node hot-updated", "节点已热更新")
 	f.require(beforeRotation != f.read(tlsFragments[0]), "XHTTP rotation did not update the fragment")
-	decoy := f.terminal("1\n3\napple.invalid\nn\nsafe.invalid\n19668\n5\nn\nDecoy test\n", adam, "xray", "add")
+	decoy := f.terminalWithin(5*time.Second, "1\n3\napple.invalid\nn\nsafe.invalid\n19729\n5\nn\n", adam, "xray", "add")
 	warned := "Domain contains apple/icloud/microsoft"
 	if lang == "zh" {
 		warned = "该域名含 apple/icloud/microsoft"
@@ -270,7 +358,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("1\ny\n", adam, "xray", "fwd", "delete"), "Deleted rule", "已删除规则")
 	f.checkFile("/etc/adam-xray/forward/f01.env", "-e", false)
 
-	snellInput := "1\n19669\n\n\n\nsnell.example.test\n测试节点\nn\n"
+	snellInput := "9\n1\n19668\n19669\n\n9\n3\nn\n9\n2\nsnell.example.test\n测试节点\nn\n"
 	checkFailure := func(r result, english, chinese string) {
 		t.Helper()
 		want := english
@@ -289,6 +377,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.unsetenv("SSH_CONNECTION")
 	expect(snellInstaller, "Firewall enabled", "防火墙已启用")
 	expect(snellInstaller, "Snell SHA-256 (computed locally for audit", "Snell SHA-256（本地计算")
+	expect(snellInstaller, "Choose another Snell listen port", "请重新选择 Snell 监听端口")
+	expect(snellInstaller, "Continuing with the default encrypted mode", "继续使用默认加密模式")
+	expect(snellInstaller, "2) prefer-ipv4 - Prefer IPv4", "2) prefer-ipv4 - 优先使用 IPv4")
+	expect(snellInstaller, "(linux-", "(linux-")
+	f.success(f.grep(snellInstaller.stdout, "-Eq", `\[[2-5][0-9]{4}\]`))
+	f.success(f.grep("", "-Fxq", "dns-ip-preference = prefer-ipv4", "/etc/snell/snell-server.conf"))
 	expect(snellInstaller, f.hash("/usr/local/bin/snell-server"), f.hash("/usr/local/bin/snell-server"))
 	f.checkFile(inactiveUFW, "-e", false)
 	firewallCalls := f.read(os.Getenv("TEST_CALLS"))
@@ -463,6 +557,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	}
 	f.require(!strings.Contains(f.read("/etc/nowhere/egress.env"), "grade=bad") && !strings.Contains(f.read("/etc/nowhere/egress.env"), "&pin=bad"), "malformed fields were persisted")
 	expect(egress, "Operation complete!", "操作完成！")
+	expect(egress, "Prepare the Egress runtime", "准备 Egress 运行环境")
+	expect(egress, "Save the Egress configuration and create the service", "保存 Egress 配置并创建系统服务")
+	expect(egress, "Start the Egress service", "启动 Egress 服务")
+	expect(egress, "Egress URL : egress://********************************@", "Egress URL : egress://********************************@")
 	expect(egress, "Paste the egress://", "粘贴 egress://")
 	expect(egress, "Handshake timeout", "握手超时")
 	expect(egress, "Morph Prelude", "Morph Prelude")
@@ -475,6 +573,23 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.require(strings.Contains(egress.stdout, f.read("/etc/nowhere/egress-config.txt")), "install should print egress-config.txt")
 	f.success(f.grep("", "-Fq", "NOWHERE_EGRESS=", "/etc/nowhere/.service.env"))
 	t.Logf("%s: installed Nowhere Egress using the Portal's printed connection string", lang)
+
+	manualEgress := strings.Join([]string{
+		"y", "", "n", "portal.example.test", "9", "2", "19666", "", key,
+		"", "9", "2", "2", "1", "", "", "", "", "", "", "3", "y", "", "",
+	}, "\n")
+	oldEgress := f.read("/etc/nowhere/egress.env")
+	f.touch(filepath.Join(tmp, "fail"))
+	failedEgress := f.terminal(manualEgress, adam, "nowhere", "install-egress")
+	checkFailure(failedEgress, "carrier does not match the Portal's listeners", "载体与 Portal 监听不对应")
+	equal(f, f.read("/etc/nowhere/egress.env"), oldEgress)
+	manual := f.terminal(manualEgress, adam, "nowhere", "install-egress")
+	expect(manual, "2) tcp / TLS", "2) tcp / TLS")
+	expect(manual, "2) core - Core Morph", "2) core - Core Morph")
+	expect(manual, "1) tls=2", "1) tls=2")
+	expect(manual, "3) low7", "3) low7")
+	expect(manual, "Operation complete!", "操作完成！")
+	f.success(f.grep("", "-Fq", "@portal.example.test/tcp:19666?cipher=aes&grade=core&morph=1", "/etc/nowhere/egress.env"))
 
 	f.success(run("proxy", "install", "--email", "admin@example.test"))
 	site := f.terminal("caddy.example.test\n3\n19671\n127.0.0.1:8080\nFixture\ny\n", adam, "proxy", "add")
@@ -604,6 +719,9 @@ func init() {
 		}
 		if !strings.Contains(flags, "-tln") {
 			return 0
+		}
+		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "xray-default-occupied"), "-f") {
+			fmt.Println("LISTEN 0 50 0.0.0.0:8388 0.0.0.0:* users:((\"other\",pid=555,fd=4))")
 		}
 		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "occupied"), "-f") &&
 			!fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "nowhere.active"), "-f") {

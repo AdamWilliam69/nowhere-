@@ -36,6 +36,7 @@ type cliOpts struct {
 	NonInteractive bool
 	Args           []string
 	ui             *prompt.Prompter
+	menuLanguage   bool
 }
 
 func parseGlobalFlags(argv []string) (cliOpts, error) {
@@ -71,16 +72,17 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	langFile := os.Getenv("ADAM_LANG_FILE")
-	if langFile == "" {
-		langFile = i18n.DefaultLangFile
-	}
+	langFile := languageFile()
 	loc := i18n.Localizer{
 		Lang: i18n.ResolveLang(opts.Lang, os.Getenv("ADAM_LANG"), langFile),
 	}
 
 	opts.ui = prompt.New(os.Stdin, stderr)
 	return dispatch(opts, langFile, loc, stdout, stderr)
+}
+
+func languageFile() string {
+	return firstValue(os.Getenv("ADAM_LANG_FILE"), i18n.DefaultLangFile)
 }
 
 func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr io.Writer) int {

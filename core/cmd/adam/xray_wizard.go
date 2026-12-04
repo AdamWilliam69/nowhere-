@@ -35,19 +35,19 @@ func (x xrayCLI) guideInstall(ctx context.Context, options *xray.InstallOptions)
 	var err error
 	options.Channel, err = g.choose("版本通道：", "prerelease",
 		choice{"prerelease", "prerelease - 跟随官方最新版（含预发布，默认）"},
-		choice{"stable", "stable - 只跟随官方正式版"},
+		choice{"stable", "stable     - 只跟官方标记为正式版的发布（官方近期没有这样的发布时会提示）"},
 		choice{"pin", "pin - 指定一个版本并固定，不自动更新"})
 	if err != nil {
 		return err
 	}
 	if options.Channel == "pin" {
-		options.Tag, err = g.field("输入版本号（如 v26.3.27；q 取消）", "", func(s string) bool {
-			return s == "q" || xrayReleaseTag.MatchString(s)
+		options.Tag, err = g.field("输入版本号（如 v26.3.27，回车或 q 取消）", "", func(s string) bool {
+			return s == "" || s == "q" || xrayReleaseTag.MatchString(s)
 		}, "版本号格式不正确")
 		if err != nil {
 			return err
 		}
-		if options.Tag == "q" {
+		if options.Tag == "" || options.Tag == "q" {
 			return errWizardCanceled
 		}
 	}
@@ -86,8 +86,8 @@ func (x xrayCLI) guideInstall(ctx context.Context, options *xray.InstallOptions)
 			return g.confirm("确认继续", true)
 		}
 	}
-	options.Resolved = func(tag string) {
-		fmt.Fprintf(x.out, "%s %s\n", x.loc.T("将安装:"), tag)
+	options.Resolved = func(tag, asset string) {
+		fmt.Fprintf(x.out, "%s %s (%s)\n", x.loc.T("将安装:"), tag, asset)
 	}
 	g.print("正在查询官方发布 ...")
 	return nil
@@ -164,11 +164,25 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 			return err
 		}
 	}
-	port, err := g.port("本机监听端口（1–65535）", defaultPort)
-	if err != nil {
-		return err
+	preferred, _ := strconv.Atoi(defaultPort)
+	if suggested, err := xray.SuggestNodePort(ctx, n.Type, preferred); err == nil && suggested != preferred {
+		defaultPort = strconv.Itoa(suggested)
 	}
-	n.Port, _ = strconv.Atoi(port)
+	for {
+		port, err := g.port("本机监听端口（1–65535）", defaultPort)
+		if err != nil {
+			return err
+		}
+		n.Port, _ = strconv.Atoi(port)
+		if err := xray.CheckNodePort(ctx, n.Type, n.Port); err == nil {
+			break
+		} else if ctx.Err() != nil {
+			return ctx.Err()
+		} else {
+			fmt.Fprintln(g.out, err)
+			g.print("请重新选择 Xray 监听端口")
+		}
+	}
 	switch n.Type {
 	case "ss2022":
 		n.Method, err = g.choose("Shadowsocks 2022 加密方式：", "2022-blake3-aes-128-gcm",

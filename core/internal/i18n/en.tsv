@@ -3084,3 +3084,26 @@ IPv6 外网探测失败。请检查 IPv6 路由，或运行 adam tune prefer ipv
 系统 CA 证书链验证未通过。请检查 fullchain.pem 是否包含中间证书；自签证书或 CDN 私有回源证书可能出现此提示。	System CA chain verification failed. Check that fullchain.pem includes the intermediates. Self-signed or private CDN origin certificates may produce this warning.
 未检测到已启用的防火墙。请检查云安全组是否放行服务端口。	No active firewall was detected. Check that your cloud security group allows the service ports.
 是否运行 adam fw on，先放行 SSH 和服务端口，再确认启用 ufw？	Run adam fw on to allow SSH and service ports before confirming UFW activation?
+首次安装服务：选择 1 进入 Nowhere，再选 1 安装 Portal 或选 2 安装 Egress。	Installing a service for the first time? Choose 1 for Nowhere, then 1 for Portal or 2 for Egress.
+按确认跳过端口检测；如果端口仍被占用，服务可能无法启动	You chose to skip the port check. The service may fail to start if a port is still occupied.
+准备 Nowhere 二进制	Prepare the Nowhere binary
+使用已安装的 Nowhere 二进制，无需重新下载	Using the installed Nowhere binary.
+准备运行环境与证书依赖	Prepare the runtime and certificate dependencies
+tls=1 由 Nowhere 启动时生成自签证书，无需申请或读取证书文件	In tls=1 mode, Nowhere generates its self-signed certificate at startup.
+第 6 步：准备 Nowhere 二进制	Step 6: Prepare the Nowhere binary
+第 7 步：准备运行环境与证书依赖	Step 7: Prepare the runtime and certificate dependencies
+第 8 步：申请 TLS 证书	Step 8: Request the TLS certificate
+第 8 步：配置 TLS 证书	Step 8: Configure the TLS certificate
+准备 Egress 运行环境	Prepare the Egress runtime
+保存 Egress 配置并创建系统服务	Save the Egress configuration and create the service
+启动 Egress 服务	Start the Egress service
+请重新选择 Snell 监听端口	Choose another Snell listen port
+继续使用默认加密模式	Continuing with the default encrypted mode
+default - 使用 Snell 的默认地址族策略	default - Use the Snell default address-family policy
+prefer-ipv4 - 优先使用 IPv4	prefer-ipv4 - Prefer IPv4
+prefer-ipv6 - 优先使用 IPv6	prefer-ipv6 - Prefer IPv6
+ipv4-only - 仅使用 IPv4	ipv4-only - Use only IPv4
+ipv6-only - 仅使用 IPv6	ipv6-only - Use only IPv6
+输入版本号（如 v26.3.27，回车或 q 取消）	Enter a release version such as v26.3.27 (Enter or q cancels)
+请重新选择 Xray 监听端口	Choose another Xray listen port
+当前证书方式无需 DNS 凭证，请重新选择证书方式	This certificate method needs no DNS credentials. Choose a certificate method to continue.

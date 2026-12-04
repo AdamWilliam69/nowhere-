@@ -39,13 +39,28 @@ func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[
 		}
 	}
 	if !keep {
-		port, err := g.field("本机监听端口（1–65535；首次安装留空会自动选取可用端口）", "", func(s string) bool {
-			return validPort(s) || s == ""
-		}, "端口不合法（1-65535）")
+		suggested, err := snell.ChoosePort(ctx)
 		if err != nil {
 			return err
 		}
-		cfg.Port, _ = strconv.Atoi(port)
+		for {
+			port, err := g.port("本机监听端口（1–65535）", strconv.Itoa(suggested))
+			if err != nil {
+				return err
+			}
+			cfg.Port, _ = strconv.Atoi(port)
+			if cfg.Port == prior.Port {
+				break
+			}
+			if err := snell.CheckPort(ctx, cfg.Port); err == nil {
+				break
+			} else if ctx.Err() != nil {
+				return ctx.Err()
+			} else {
+				fmt.Fprintln(g.out, err)
+				g.print("请重新选择 Snell 监听端口")
+			}
+		}
 		w := portalWizard{guide: g, v: make(map[string]string)}
 		w.secret("psk", "PSK（回车自动生成 32-48 位随机串；自定义需 12-255 位，仅限字母、数字、- 和 _）:", func(value string) bool {
 			return value == "" || snell.ValidPSK(value)
@@ -62,9 +77,23 @@ func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[
 		if err != nil {
 			return err
 		}
+		if cfg.Mode == "unsafe-raw" {
+			g.print("unsafe-raw 下所有流量明文传输，公网使用等于裸奔")
+			use, err := g.confirm("确认使用 unsafe-raw？", false)
+			if err != nil {
+				return err
+			}
+			if !use {
+				cfg.Mode = "default"
+				g.print("继续使用默认加密模式")
+			}
+		}
 		cfg.DNS, err = g.choose("出站 DNS 地址族偏好 dns-ip-preference：", "default",
-			choice{"default", "default"}, choice{"prefer-ipv4", "prefer-ipv4"}, choice{"prefer-ipv6", "prefer-ipv6"},
-			choice{"ipv4-only", "ipv4-only"}, choice{"ipv6-only", "ipv6-only"})
+			choice{"default", "default - 使用 Snell 的默认地址族策略"},
+			choice{"prefer-ipv4", "prefer-ipv4 - 优先使用 IPv4"},
+			choice{"prefer-ipv6", "prefer-ipv6 - 优先使用 IPv6"},
+			choice{"ipv4-only", "ipv4-only - 仅使用 IPv4"},
+			choice{"ipv6-only", "ipv6-only - 仅使用 IPv6"})
 		if err != nil {
 			return err
 		}

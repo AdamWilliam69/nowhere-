@@ -127,6 +127,11 @@ func execute(cmd *exec.Cmd, combined bool) result {
 // or EOF, so they cannot consume answers reserved for a later confirmation.
 func (f *fixture) terminal(input string, args ...string) result {
 	f.t.Helper()
+	return f.terminalWithin(45*time.Second, input, args...)
+}
+
+func (f *fixture) terminalWithin(timeout time.Duration, input string, args ...string) result {
+	f.t.Helper()
 	primary, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
 	f.check(err)
 	defer primary.Close()
@@ -144,7 +149,7 @@ func (f *fixture) terminal(input string, args ...string) result {
 	defer slave.Close()
 	_, err = io.WriteString(primary, input)
 	f.check(err)
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Stdin = slave

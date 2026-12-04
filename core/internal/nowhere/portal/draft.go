@@ -1,7 +1,9 @@
 package portal
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/siyep/nowhere-/core/internal/config"
@@ -31,6 +33,13 @@ func ReadDraft() (map[string]string, error) {
 }
 
 func SaveDraft(values map[string]string) error {
+	info, err := os.Lstat(filepath.Dir(DraftPath))
+	if err == nil && !info.IsDir() {
+		return fmt.Errorf("Nowhere configuration path must be a directory")
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	return config.WriteSafeEnvAtomic(DraftPath, values, 0o750, 0o600)
 }
 

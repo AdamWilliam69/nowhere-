@@ -373,7 +373,7 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 		options.Values["TLS_MODE_VALUE"] = "2"
 	}
 	if interactive {
-		if action == "install" && !resumed && n.opts.Lang == "" && os.Getenv("ADAM_LANG") == "" && n.ui.IsTerminal() {
+		if action == "install" && !resumed && !n.opts.menuLanguage && n.opts.Lang == "" && os.Getenv("ADAM_LANG") == "" && n.ui.IsTerminal() {
 			g.heading("第 0 步：选择语言")
 			lang, err := g.choose("选择语言 (Language)", n.loc.Lang,
 				choice{"zh", "中文 (zh)"}, choice{"en", "English (en)"})
@@ -382,7 +382,8 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 			}
 			n.loc.Lang = lang
 			g.loc = n.loc
-			if _, err := i18n.SetLang(i18n.DefaultLangFile, lang); err != nil {
+			n.control.Progress = g.serviceProgress
+			if _, err := i18n.SetLang(languageFile(), lang); err != nil {
 				return err
 			}
 		}
@@ -430,7 +431,7 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	var err error
 	if interactive {
 		version, err = n.installGuidedPortal(ctx, action, &options, install)
-		if err == errWizardCanceled {
+		if errors.Is(err, errWizardCanceled) {
 			return nil
 		}
 	} else {
@@ -443,6 +444,11 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 			}
 			var field *nowhere.InstallFieldError
 			if errors.As(err, &field) && field.Step == "activation" {
+				g.print("常见原因：证书路径错误、端口被抢占、密钥格式不合 v3 规范（必须 32 位小写十六进制）")
+				if n.control.Init == "systemd" {
+					g.print("服务未能启动，查看日志排查：")
+					_ = n.control.Runner.Run(ctx, "journalctl", "-u", "nowhere", "-n", "30", "--no-pager")
+				}
 				g.print("服务启动失败，已保留安装草稿；排查后重新运行安装可直接续装")
 			}
 		}
@@ -531,7 +537,19 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	}
 	g := guide{n.out, n.ui, n.loc}
 	if interactive {
-		options.Progress = g.heading
+		g.heading("准备 Egress 运行环境")
+		options.Progress = func(stage string) {
+			switch stage {
+			case "保存配置":
+				g.heading("保存 Egress 配置并创建系统服务")
+			case "创建系统服务":
+				g.print(stage)
+			case "启动系统服务并检查监听端口":
+				g.heading("启动 Egress 服务")
+			default:
+				g.heading(stage)
+			}
+		}
 		options.RefreshBinary, err = n.refreshEgressBinary(ctx, uri, g)
 		if err != nil {
 			return err
@@ -552,9 +570,12 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	if err != nil && interactive {
 		var field *nowhere.InstallFieldError
 		var download *netdl.DownloadError
-		if errors.As(err, &field) && field.Step == "activation" && n.control.Init == "systemd" {
-			g.print("Egress 服务未能启动，日志如下：")
-			_ = n.control.Runner.Run(ctx, "journalctl", "-u", "nowhere", "-n", "30", "--no-pager")
+		if errors.As(err, &field) && field.Step == "activation" {
+			if n.control.Init == "systemd" {
+				g.print("Egress 服务未能启动，日志如下：")
+				_ = n.control.Runner.Run(ctx, "journalctl", "-u", "nowhere", "-n", "30", "--no-pager")
+			}
+			g.print("安装中止：请按日志排查（常见：密钥 / pin / 端口 / Portal 未设 out=egress / 载体与 Portal 监听不对应）")
 		} else if errors.As(err, &download) {
 			g.print("二进制下载失败，安装中止")
 		}
@@ -904,6 +925,10 @@ func (n nowhereCLI) menu() error {
 		action := actions[i-1].command
 		if err := n.run(action, nil); err != nil {
 			fmt.Fprintln(n.control.Runner.Err, err)
+		}
+		if action == "install" && n.opts.Lang == "" && os.Getenv("ADAM_LANG") == "" {
+			n.loc.Lang = i18n.ResolveLang("", "", languageFile())
+			g.loc = n.loc
 		}
 		if err := g.pause(); err != nil {
 			return nil

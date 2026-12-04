@@ -403,8 +403,8 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 		}
 		w.err = promptDNS(w.guide, values["CERT_METHOD_VALUE"], dns)
 	}
-	if w.err != nil {
-		return w.err
+	if err := w.checkpoint(action); err != nil {
+		return err
 	}
 	for {
 		w.summary()
@@ -426,22 +426,21 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 		if yes(answer) {
 			return nil
 		}
-		if strings.EqualFold(answer, "n") {
+		switch strings.ToLower(answer) {
+		case "n", "no", "0", "q":
 			if action == "install" {
 				keep, err := w.guide.confirm("是否保留已填写的配置草稿以便下次直接继续？", true)
 				if err != nil {
 					return err
 				}
 				if keep {
-					if err := portal.SaveDraft(values); err != nil {
-						return err
-					}
 					fmt.Fprintln(w.out, w.loc.T("草稿已保留："), portal.DraftPath)
 					return errWizardCanceled
 				}
 				if err := portal.ClearDraft(); err != nil {
 					return err
 				}
+				w.print("草稿已清除")
 			}
 			return errWizardCanceled
 		}
@@ -452,11 +451,18 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 			continue
 		}
 		steps[index-1]()
-		if w.err != nil {
-			return w.err
+		if err := w.checkpoint(action); err != nil {
+			return err
 		}
 		w.print("已更新安装配置，请再次核对")
 	}
+}
+
+func (w *portalWizard) checkpoint(action string) error {
+	if w.err != nil || action != "install" {
+		return w.err
+	}
+	return portal.SaveDraft(w.v)
 }
 
 func (n nowhereCLI) guidedTLSMigration(options *nowhere.InstallOptions) error {
@@ -573,12 +579,28 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, opti
 			case "edit":
 				w.certificate()
 			case "credentials":
-				*w.dns = acme.DNSOptions{Plugin: w.v["DNS_API_VALUE"]}
-				w.err = promptDNS(g, w.v["CERT_METHOD_VALUE"], w.dns)
+				method := w.v["CERT_METHOD_VALUE"]
+				if method == "cloudflare-dns" || method == "letsencrypt-dns" {
+					*w.dns = acme.DNSOptions{Plugin: w.v["DNS_API_VALUE"]}
+					w.err = promptDNS(g, method, w.dns)
+				} else {
+					g.print("当前证书方式无需 DNS 凭证，请重新选择证书方式")
+					next = "edit"
+					w.certificate()
+				}
 			}
+		}
+		if errors.Is(w.err, errWizardCanceled) {
+			g.print("已取消")
+			return "", errWizardCanceled
 		}
 		if promptErr != nil || w.err != nil {
 			return "", errors.Join(promptErr, w.err)
+		}
+		if next == "edit" {
+			if err := w.checkpoint(action); err != nil {
+				return "", err
+			}
 		}
 		if next == "0" {
 			if action != "install" {
@@ -599,12 +621,14 @@ func (g guide) portalProgress(stage string) {
 	switch stage {
 	case "安装前端口占用检测":
 		g.heading("第 5 步：安装前端口占用检测")
-	case "下载 Nowhere 二进制":
-		g.heading("第 6 步：下载 Nowhere 二进制")
-	case "安装系统依赖 / 申请 TLS 证书":
-		g.heading("第 7–8 步：安装系统依赖并申请 TLS 证书")
+	case "准备 Nowhere 二进制":
+		g.heading("第 6 步：准备 Nowhere 二进制")
+	case "准备运行环境与证书依赖":
+		g.heading("第 7 步：准备运行环境与证书依赖")
+	case "申请 TLS 证书":
+		g.heading("第 8 步：申请 TLS 证书")
 	case "配置 TLS 证书":
-		g.heading("第 7 步：配置 TLS 证书")
+		g.heading("第 8 步：配置 TLS 证书")
 	case "保存配置":
 		g.heading("第 9 步：保存配置并创建系统服务")
 	case "启动系统服务并检查监听端口":

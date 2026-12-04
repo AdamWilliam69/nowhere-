@@ -85,6 +85,33 @@ func readNode(tag string) (node, error) {
 	return node{tag, values}, nil
 }
 
+// CheckNodePort checks the listeners a new node would need.
+func CheckNodePort(ctx context.Context, kind string, port int) error {
+	n := node{settings: map[string]string{"N_TYPE": kind, "N_PORT": strconv.Itoa(port)}}
+	return checkListeners(ctx, listeners([]node{n}, nil), nil, nil)
+}
+
+// SuggestNodePort keeps the preferred port when free, otherwise checks temporary ports.
+func SuggestNodePort(ctx context.Context, kind string, preferred int) (int, error) {
+	if CheckNodePort(ctx, kind, preferred) == nil {
+		return preferred, nil
+	}
+	for range 8 {
+		socket, err := net.ListenTCP("tcp", &net.TCPAddr{})
+		if err != nil {
+			return 0, err
+		}
+		port := socket.Addr().(*net.TCPAddr).Port
+		if err := socket.Close(); err != nil {
+			return 0, err
+		}
+		if CheckNodePort(ctx, kind, port) == nil {
+			return port, nil
+		}
+	}
+	return 0, fmt.Errorf("could not suggest an available Xray port")
+}
+
 func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (string, error) {
 	if (options.Type == "vision" || options.Type == "xhttp-reality") && (options.SNI == "" || options.SNI == "auto") {
 		options.SNI = selectRealitySite(ctx)
@@ -112,7 +139,7 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 		if n.settings["N_NAME"] == "" {
 			n.settings["N_NAME"] = n.tag
 		}
-		if err := checkListeners(ctx, listeners([]node{n}, nil), nil, nil); err != nil {
+		if err := CheckNodePort(ctx, options.Type, options.Port); err != nil {
 			return err
 		}
 		if options.Type == "xhttp-tls" && options.Certificate == "" {

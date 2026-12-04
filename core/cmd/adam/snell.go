@@ -223,7 +223,7 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 			return err
 		}
 	}
-	if changes.Mode == "unsafe-raw" && s.interactive() {
+	if !guided && changes.Mode == "unsafe-raw" && s.interactive() {
 		ok, err := s.ask("unsafe-raw 为明文传输，确认？")
 		if err != nil || !ok {
 			return err
@@ -265,8 +265,8 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 				}
 			}
 			installUI.NewMajor = s.newMajor
-			installUI.Resolved = func(tag string) {
-				fmt.Fprintf(s.out, "%s %s\n", s.loc.T("将安装:"), tag)
+			installUI.Resolved = func(tag, arch string) {
+				fmt.Fprintf(s.out, "%s %s (linux-%s)\n", s.loc.T("将安装:"), tag, arch)
 			}
 		}
 		install := func() (string, error) {

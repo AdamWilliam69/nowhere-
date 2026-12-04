@@ -30,9 +30,15 @@ type InstallOptions struct {
 	Auto               *bool
 	Reinstall          bool
 	ConfirmPrerelease  func(tag string) (bool, error)
-	Resolved           func(tag string)
+	Resolved           func(tag, asset string)
 	ReviewUpdate       func(current, latest string, prerelease bool) (bool, error)
 }
+
+// ReleaseLookupError identifies a failure to resolve the selected upstream release.
+type ReleaseLookupError struct{ Err error }
+
+func (e *ReleaseLookupError) Error() string { return e.Err.Error() }
+func (e *ReleaseLookupError) Unwrap() error { return e.Err }
 
 // LatestVersion reports the newest release in the requested update channel.
 func LatestVersion(ctx context.Context, channel string) (string, error) {
@@ -111,10 +117,10 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 		}
 	}
 	if err != nil {
-		return "", err
+		return "", &ReleaseLookupError{Err: err}
 	}
 	if options.Resolved != nil {
-		options.Resolved(release.Tag)
+		options.Resolved(release.Tag, releaseAssetName())
 	}
 	next, err := netdl.ParseVersion(release.Tag)
 	if err != nil {
@@ -322,10 +328,14 @@ func versionTag(ctx context.Context, path string) (string, error) {
 	return fields[1], nil
 }
 
-func fetchCandidate(ctx context.Context, client *netdl.Client, release netdl.Release, work string, expected netdl.Version) (string, []fileChange, error) {
-	name := map[string]string{
+func releaseAssetName() string {
+	return map[string]string{
 		"amd64": "Xray-linux-64.zip", "arm64": "Xray-linux-arm64-v8a.zip", "386": "Xray-linux-32.zip", "arm": "Xray-linux-arm32-v7a.zip",
 	}[runtime.GOARCH]
+}
+
+func fetchCandidate(ctx context.Context, client *netdl.Client, release netdl.Release, work string, expected netdl.Version) (string, []fileChange, error) {
+	name := releaseAssetName()
 	if name == "" {
 		return "", nil, fmt.Errorf("Xray releases are unsupported on %s", runtime.GOARCH)
 	}

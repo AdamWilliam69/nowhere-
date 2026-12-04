@@ -68,6 +68,7 @@ func topMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.W
 			return 1
 		}
 		loc.Lang = lang
+		opts.menuLanguage = true
 		if _, err := i18n.SetLang(langFile, lang); err != nil {
 			fmt.Fprintln(stderr, err)
 		}
@@ -80,6 +81,9 @@ func topMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.W
 	}
 	return selectMenu(opts, langFile, &loc, out, stderr, "请选择操作", func(g guide) {
 		renderMainMenu(g, host)
+		if opts.menuLanguage {
+			g.print("首次安装服务：选择 1 进入 Nowhere，再选 1 安装 Portal 或选 2 安装 Egress。")
+		}
 	}, []menuEntry{
 		{"Nowhere（Portal / Egress：安装、配置、连接信息、证书、版本）", []string{"nowhere"}},
 		{"Snell v6（安装、跟随测试版更新、健康检查、配置）", []string{"snell"}},
