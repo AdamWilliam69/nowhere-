@@ -35,6 +35,7 @@ func handleSnell(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n
 			Runner: execx.Runner{Out: stdout, Err: stderr}},
 		ui: opts.prompter(stderr), opts: opts, loc: loc, out: stdout,
 	}
+	screen.control.Progress = (guide{stdout, screen.ui, loc}).serviceProgress
 	var err error
 	if len(args) == 0 || args[0] == "menu" {
 		err = screen.menu()

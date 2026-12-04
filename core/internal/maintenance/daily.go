@@ -48,7 +48,10 @@ func (m Manager) Daily(ctx context.Context) error {
 		run        func(context.Context, service.Controller) (string, error)
 	}{
 		{"Nowhere", "MAINT_NOWHERE_AUTO", nowhere.AutoUpdate},
-		{"Snell", "", snell.AutoUpdate},
+		{"Snell", "", func(ctx context.Context, control service.Controller) (string, error) {
+			control.Runner.Out = m.Output
+			return snell.AutoUpdate(ctx, control)
+		}},
 		{"Xray", "", xray.AutoUpdate},
 		{"Realm", "MAINT_REALM_AUTO", realm.AutoUpdate},
 		{"Caddy", "MAINT_CADDY_AUTO", proxy.AutoUpdateCaddy},

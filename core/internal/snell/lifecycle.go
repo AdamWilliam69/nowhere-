@@ -157,6 +157,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 			return "", fmt.Errorf("invalid Snell configuration directory")
 		}
 	}
+	auditDownload(control, candidate, tag, arch)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -281,6 +282,7 @@ func updateLocked(ctx context.Context, control service.Controller, channel strin
 	if err != nil {
 		return "", err
 	}
+	auditDownload(control, candidate, newTag, arch)
 	if err := upgrade(ctx, control, candidate, newTag); err != nil {
 		return "", err
 	}

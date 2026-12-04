@@ -2,8 +2,10 @@ package snell
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,6 +21,7 @@ import (
 
 const statePath = configDir + "/adam-snell.env"
 const versionPath = configDir + "/version.txt"
+const downloadAuditPath = configDir + "/download-sha256.txt"
 const supportedMajor = 6
 
 func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
@@ -171,4 +174,31 @@ func fetch(ctx context.Context, client *netdl.Client, tag, arch, dir string) (st
 		return "", fmt.Errorf("downloaded Snell %s reported %s", tag, actual)
 	}
 	return candidate, nil
+}
+
+// auditDownload records the verified candidate before activation, including
+// candidates whose service activation later rolls back.
+func auditDownload(control service.Controller, path, tag, arch string) {
+	report := func(label string, value any) {
+		if control.Progress != nil {
+			control.Report(label, value)
+		} else if control.Runner.Out != nil {
+			fmt.Fprintf(control.Runner.Out, label+"\n", value)
+		}
+	}
+	binary, err := os.Open(path)
+	if err == nil {
+		hash := sha256.New()
+		_, err = io.Copy(hash, binary)
+		err = errors.Join(err, binary.Close())
+		if err == nil {
+			sum := fmt.Sprintf("%x", hash.Sum(nil))
+			report("Snell SHA-256（本地计算，官方未提供摘要）: %s", sum)
+			record := fmt.Sprintf("%s %s %s\n", tag, arch, sum)
+			err = config.WriteAtomic(downloadAuditPath, []byte(record), 0o600)
+		}
+	}
+	if err != nil {
+		report("无法记录 Snell SHA-256: %v", err)
+	}
 }
