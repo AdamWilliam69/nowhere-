@@ -30,6 +30,7 @@ func (c Controller) StopManaged(ctx context.Context, executable string, units ..
 		return err
 	}
 	var stopErr error
+	var failedStops []string
 	for _, unit := range units {
 		if len(processes) == 0 && !managedUnitExists(c.Init, unit) {
 			continue
@@ -45,6 +46,7 @@ func (c Controller) StopManaged(ctx context.Context, executable string, units ..
 			if c.Control(ctx, "is-active", unit) == nil {
 				if err := c.Control(ctx, "stop", unit); err != nil {
 					stopErr = errors.Join(stopErr, fmt.Errorf("stop %s: %w", unit, err))
+					failedStops = append(failedStops, unit)
 				}
 			}
 			if c.Control(ctx, "is-enabled", unit) == nil {
@@ -96,6 +98,11 @@ func (c Controller) StopManaged(ctx context.Context, executable string, units ..
 		}
 		if sig == syscall.SIGKILL || ctx.Err() != nil {
 			return errors.Join(stopErr, err)
+		}
+	}
+	for _, unit := range failedStops {
+		if err := c.Control(ctx, "reset-failed", unit); err != nil {
+			return fmt.Errorf("clear OpenRC state for %s: %w", unit, err)
 		}
 	}
 	for _, unit := range units {
@@ -164,7 +171,7 @@ func managedProcesses(executable string, tracked map[int]bool) ([]int, error) {
 	var pids []int
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
-		if err != nil || pid <= 1 || pid == os.Getpid() {
+		if err != nil || pid <= 0 || pid == os.Getpid() {
 			continue
 		}
 		matches, err := managedExecutable(pid, executable, tracked[pid])
@@ -172,6 +179,9 @@ func managedProcesses(executable string, tracked map[int]bool) ([]int, error) {
 			return nil, err
 		}
 		if matches {
+			if pid == 1 {
+				return nil, fmt.Errorf("%s is running as PID 1; stop it through its host init first", executable)
+			}
 			pids = append(pids, pid)
 		}
 	}

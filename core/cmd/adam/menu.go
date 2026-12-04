@@ -95,6 +95,7 @@ func topMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.W
 		{"自动维护（保活巡检 / 脚本与内核自动更新）", []string{"maintain", "menu"}},
 		{"Realm 端口转发（TCP / UDP 转发、负载均衡、WS / TLS 隧道）", []string{"realm"}},
 		{"域名反代（Caddy 多域名自动 HTTPS / Cloudflare Tunnel）", []string{"proxy"}},
+		{"脚本卸载", []string{"uninstall-script"}},
 	})
 }
 
@@ -292,7 +293,16 @@ func selectMenu(opts cliOpts, langFile string, loc *i18n.Localizer, out, stderr 
 			}
 			opts.Args = append([]string{"lang"}, lang)
 		}
+		if opts.Args[0] == "uninstall-script" {
+			if removed, code := handleUninstallScript(nil, opts, *loc, out, stderr); removed || code != 0 {
+				return code
+			}
+			continue
+		}
 		code := dispatch(opts, langFile, *loc, out, stderr)
+		if mainMenu && opts.Args[0] == "nowhere" && code != 0 {
+			return code
+		}
 		if opts.Args[0] == "lang" && code == 0 {
 			loc.Lang = i18n.ResolveLang("", "", langFile)
 		} else if mainMenu && opts.Lang == "" && os.Getenv("ADAM_LANG") == "" {

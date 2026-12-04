@@ -92,24 +92,31 @@ func (t Timers) Remove(ctx context.Context) error {
 	if err := clearCron(); err != nil {
 		return err
 	}
-	if t.Init != "systemd" {
-		return nil
-	}
 	control := service.Controller{Init: t.Init, Runner: t.Runner}
-	for _, unit := range []string{"adam-watchdog", "adam-maintain"} {
+	for _, unit := range []string{"adam-watchdog", "adam-maintain", "adam-snell-update"} {
 		path := "/etc/systemd/system/" + unit
-		if _, err := os.Lstat(path + ".timer"); err == nil {
-			if err := control.Control(ctx, "disable", unit+".timer"); err != nil {
-				return err
+		if t.Init == "systemd" {
+			if _, err := os.Lstat(path + ".timer"); err == nil {
+				if err := control.Control(ctx, "disable", unit+".timer"); err != nil {
+					return err
+				}
+			}
+			if control.Control(ctx, "is-active", unit+".service") == nil {
+				if err := control.Control(ctx, "stop", unit+".service"); err != nil {
+					return err
+				}
 			}
 		}
-		for _, ext := range []string{".timer", ".service"} {
-			if err := removeIfPresent(path + ext); err != nil {
+		for _, file := range []string{path + ".timer", path + ".service", "/etc/systemd/system/timers.target.wants/" + unit + ".timer"} {
+			if err := removeIfPresent(file); err != nil {
 				return err
 			}
 		}
 	}
-	return t.Runner.Run(ctx, "systemctl", "daemon-reload")
+	if t.Init == "systemd" {
+		return t.Runner.Run(ctx, "systemctl", "daemon-reload")
+	}
+	return nil
 }
 
 func (t Timers) installCron(watchdog bool) error {

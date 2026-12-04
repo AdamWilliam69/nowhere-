@@ -132,3 +132,33 @@ func RemoveShortcuts(dir string) error {
 	}
 	return result
 }
+
+// RemoveManager unlinks Adam's installed entrypoints and legacy copies.
+// The caller holds AcquireInstallLock. Unlink the running manager last.
+func RemoveManager(dir string) ([]string, error) {
+	var installed []string
+	for _, name := range aliases {
+		path := filepath.Join(dir, name)
+		if _, err := os.Lstat(path); err == nil {
+			installed = append(installed, path)
+		}
+	}
+	if err := RemoveShortcuts(dir); err != nil {
+		return nil, err
+	}
+	var removed []string
+	for _, path := range installed {
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			removed = append(removed, path)
+		}
+	}
+	for _, name := range []string{"adam-nowhere-manager.sh", "adam-nowhere-manager.sh.bak", "nowhere-install.sh", "adam-core.previous", "adam-core"} {
+		path := filepath.Join(dir, name)
+		if err := os.Remove(path); err == nil {
+			removed = append(removed, path)
+		} else if !os.IsNotExist(err) {
+			return removed, err
+		}
+	}
+	return removed, nil
+}

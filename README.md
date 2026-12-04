@@ -9,6 +9,10 @@ Adam is a static Go VPS manager for Linux with an interactive menu, CLI subcomma
 
 The interactive UI and CLI support both **Simplified Chinese** and **English** (`adam lang zh` / `adam lang en`, `adam --lang en ...`, or `ADAM_LANG=en adam`).
 
+### Uninstall Adam
+
+Run `sudo adam uninstall-script` in a terminal or choose **11) Uninstall Adam**. Review the firewall and credential cleanup choices, choose whether to purge `/etc/nowhere`, and confirm. Adam stops and removes its managed services before removing its own commands and timers. Nowhere menu option 16 removes the Nowhere service and keeps Adam.
+
 ---
 
 ## Quick Start & Upgrade
@@ -130,6 +134,7 @@ The following describes the published v8.9 release.
 8) Maintenance Two-stage watchdog / auto-updates / encrypted backup & restore / doctor / repair-all / notify / export
 9) Realm       TCP/UDP/WS/WSS port forwarding, batch rules, TOML validation, export/import, repair
 10) Proxy      Domain reverse proxy (Caddy auto-HTTPS multi-site & Cloudflare Tunnel)
+11) Uninstall Adam
 ```
 
 ---

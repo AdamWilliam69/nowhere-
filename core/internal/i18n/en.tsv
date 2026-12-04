@@ -3107,3 +3107,19 @@ ipv6-only - 仅使用 IPv6	ipv6-only - Use only IPv6
 输入版本号（如 v26.3.27，回车或 q 取消）	Enter a release version such as v26.3.27 (Enter or q cancels)
 请重新选择 Xray 监听端口	Choose another Xray listen port
 当前证书方式无需 DNS 凭证，请重新选择证书方式	This certificate method needs no DNS credentials. Choose a certificate method to continue.
+脚本卸载	Uninstall Adam
+交互式卸载 Adam 和受管服务	Interactively uninstall Adam and its managed services
+此操作会停止并删除 Adam 安装的 Nowhere、Snell、Xray、Realm、Caddy 和 Cloudflare Tunnel，并卸载 Adam 自身。	This stops and removes Adam-managed Nowhere, Snell, Xray, Realm, Caddy, and Cloudflare Tunnel, then removes Adam itself.
+继续卸载脚本？	Continue with Adam uninstall?
+可清理以下受管端口的防火墙放行规则（SSH 规则保留）：	Firewall allow rules for these managed ports can be removed. SSH rules are kept.
+同时删除这些防火墙放行规则？	Also remove these firewall allow rules?
+彻底清除 /etc/nowhere（含密钥与证书文件）？	Completely purge /etc/nowhere, including keys and certificate files?
+确认执行以上卸载？	Confirm and perform the uninstall?
+已停止并清理	Stopped and cleaned up
+已清理所选防火墙规则（SSH 规则保留）	Removed the selected firewall rules. SSH rules were kept.
+已保留防火墙规则	Kept firewall rules
+已保留 Cloudflare 凭证	Kept Cloudflare credentials
+已删除 Adam 的定时器和维护计划	Removed Adam timers and maintenance schedules
+已保留非 Adam 安装的命令	Kept a command from another installation
+Adam 脚本已卸载	Adam uninstalled
+此操作需要 root 权限	This operation requires root privileges

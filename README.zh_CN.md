@@ -9,6 +9,10 @@ Adam 是面向 Linux VPS 的静态 Go 管理工具，提供交互菜单、命令
 
 内置中英双语界面与命令行（`adam lang zh` / `adam lang en`、`adam --lang en ...` 或 `ADAM_LANG=en adam`），自动化部署支持 `--yes` / `-y`、`--non-interactive`、`ADAM_ASSUME_YES=1` 与 `adam apply`。
 
+### 卸载 Adam
+
+在终端运行 `sudo adam uninstall-script`，或从主菜单选择 **11) 脚本卸载**。选择是否清理防火墙规则、Cloudflare 凭证和 `/etc/nowhere`，然后确认执行。Adam 会先停止并卸载受管服务，再删除自己的命令和定时任务。Nowhere 菜单第 16 项卸载 Nowhere 服务，并保留 Adam。
+
 ---
 
 ## 快速开始与升级
@@ -127,6 +131,7 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
 8) 自动维护    两段式保活 / 自动更新 / 加密备份恢复 / 诊断 / 全局修复 / 告警推送 / 客户端导出
 9) Realm       TCP/UDP/WS/WSS 端口转发、批量建规、TOML 校验、导入导出、一键修复
 10) 域名反代   Caddy 多域名自动 HTTPS 反代与 Cloudflare Tunnel
+11) 脚本卸载
 ```
 
 ---

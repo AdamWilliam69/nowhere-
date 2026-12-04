@@ -1,7 +1,10 @@
 package contract
 
 import (
+	"context"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/lock"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -75,7 +78,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(main, "Adam Nowhere Portal Manager", "Adam Nowhere Portal 一键管理脚本")
 	expect(main, "Protocols", "协议安装")
 	expect(main, "System", "系统管理")
-	expect(main, "[0-10]:", "[0-10]:")
+	expect(main, "[0-11]:", "[0-11]:")
+	expect(main, "11) Uninstall Adam", "11) 脚本卸载")
 	expect(main, "Choose 1 for Nowhere", "选择 1 进入 Nowhere")
 	expect(main, "Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式")
 	expect(main, "type q to cancel", "输入 q 取消")
@@ -649,9 +653,99 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		f.checkFile(path, "-e", true)
 	}
 	t.Log("cancelled uninstall, then verified selective purge of Nowhere, Realm, both proxies and shortcuts")
-	core := "/usr/local/bin/adam-core"
-	expect(f.terminal("y\ny\ny\n", core, "snell", "uninstall"), "Snell uninstalled", "Snell 已卸载")
-	expect(f.terminal("y\ny\ny\n", core, "xray", "uninstall"), "Xray uninstalled", "Xray 已卸载")
+	f.success(f.terminal("", "/usr/local/bin/adam-core", "shortcuts"))
+	f.success(run("nowhere", "install", "--host", "public.example.test", "--port-mode", "split", "--tcp-port", "19666", "--udp-port", "19667"))
+	f.success(run("realm", "install"))
+	f.success(f.terminal("Fixture\n2\n0.0.0.0\n19670\ntarget.example.test\n8443\nn\nn\nn\ny\n", adam, "realm", "add"))
+	f.success(run("proxy", "install", "--email", "admin@example.test"))
+	f.success(f.terminal("caddy.example.test\n3\n19671\n127.0.0.1:8080\nFixture\ny\n", adam, "proxy", "add"))
+	f.success(run("proxy", "tunnel", "install"))
+	f.success(f.terminal("Fixture_token_value\n", adam, "tunnel", "token"))
+	const credential = "/etc/cloudflare/credentials.ini"
+	f.mkdirAll(filepath.Dir(credential))
+	f.write(credential, "dns_cloudflare_api_token = fixture\n")
+	f.write(legacyHook, "#!/bin/sh\n")
+	managerPaths := []string{
+		"/usr/local/bin/adam-core", "/usr/local/bin/adam", "/usr/local/bin/zt", "/usr/local/bin/pz", "/usr/local/bin/cxpz", "/usr/local/bin/cq",
+		"/usr/local/bin/adam-core.previous", "/usr/local/bin/adam-nowhere-manager.sh", "/usr/local/bin/adam-nowhere-manager.sh.bak",
+		"/usr/local/bin/nowhere-install.sh",
+	}
+	for _, path := range managerPaths[6:] {
+		f.write(path, "legacy fixture\n")
+	}
+	for _, unit := range []string{"adam-snell-update.timer", "adam-snell-update.service"} {
+		f.write("/etc/systemd/system/"+unit, "legacy fixture\n")
+		f.touch(filepath.Join(tmp, unit+".active"))
+	}
+	for _, unit := range []string{"nowhere", "snell", "adam-realm", "adam-caddy", "adam-cloudflared", "adam-xray"} {
+		f.write("/run/"+unit+".pid", "999999999\n")
+	}
+	f.stub(filepath.Join(tmp, "bin", "crontab"), "sandbox-root-cron")
+	const unrelatedCron = "2 0 * * * /bin/true # unrelated"
+	cronPath := filepath.Join(tmp, "root-crontab")
+	f.write(cronPath, "7 4 * * * certbot renew --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/restart-nowhere.sh # Adam ACME\n"+
+		"0 4 * * * '/usr/local/bin/adam-nowhere-manager.sh' maintain --scheduled\n"+unrelatedCron+"\n")
+	f.removeAll(filepath.Join(tmp, "occupied"))
+	refuse := f.terminal("11\ny\ny\ny\ny\nn\n0\n", adam)
+	expect(refuse, "Confirm and perform the uninstall?", "确认执行以上卸载？")
+	expect(refuse, "Cancelled", "已取消")
+	for _, path := range append(append([]string{}, managerPaths...), credential, legacyHook, "/etc/systemd/system/nowhere.service") {
+		f.checkFile(path, "-e", true)
+	}
+	f.checkFile(filepath.Join(tmp, "nowhere.active"), "-e", true)
+	f.require(strings.Contains(f.read(cronPath), "maintain --scheduled"), "cancellation modified the crontab")
+	f.reject(f.command(adam, "--yes", "--non-interactive", "uninstall-script"), "uninstall must require an interactive confirmation")
+
+	// If a listener survives disable, option 16 must keep its deployment files
+	// and propagate failure through the top menu.
+	stuck := filepath.Join(tmp, "occupied")
+	f.touch(stuck)
+	failedStop := f.terminal("1\n16\ny\n", adam)
+	f.reject(failedStop, "uninstall claimed success with a listener still open")
+	f.require(strings.Contains(failedStop.stdout, "listener 19666/tcp is still open"), failedStop.stdout)
+	f.require(!strings.Contains(failedStop.stdout, "Nowhere uninstalled") && !strings.Contains(failedStop.stdout, "Nowhere 已卸载"), failedStop.stdout)
+	f.checkFile("/etc/systemd/system/nowhere.service", "-e", true)
+	f.checkFile("/usr/local/bin/nowhere", "-e", true)
+	f.removeAll(stuck)
+	f.success(run("nowhere", "restart"))
+
+	if lang == "en" {
+		lease, err := lock.Acquire(context.Background(), "/run/adam-maintain.lock")
+		f.check(err)
+		busy := f.terminal("y\ny\ny\nn\ny\n", adam, "uninstall-script")
+		f.check(lease.Close())
+		f.reject(busy, "uninstall must honor the maintenance lock")
+		f.require(strings.Contains(busy.stdout, "context deadline exceeded"), busy.stdout)
+		f.checkFile(filepath.Join(tmp, "nowhere.active"), "-e", true)
+		f.checkFile("/usr/local/bin/adam-core", "-e", true)
+	}
+
+	purge := "n"
+	if lang == "zh" {
+		purge = "y"
+	}
+	complete := f.terminal("y\ny\ny\n"+purge+"\ny\n", adam, "uninstall-script")
+	expect(complete, "Adam uninstalled", "Adam 脚本已卸载")
+	f.require(strings.Count(complete.stdout, "Also remove these firewall allow rules?")+strings.Count(complete.stdout, "同时删除这些防火墙放行规则？") == 1, complete.stdout)
+	for _, path := range append(managerPaths, credential, legacyHook, "/etc/systemd/system/adam-maintain.timer", "/etc/systemd/system/adam-snell-update.timer") {
+		f.checkFile(path, "-e", false)
+	}
+	f.reject(f.command("sh", "-c", "command -v adam"), "Adam remained on PATH")
+	for _, unit := range []string{"nowhere", "snell", "adam-realm", "adam-caddy", "adam-cloudflared", "adam-xray"} {
+		f.checkFile("/etc/systemd/system/"+unit+".service", "-e", false)
+		f.checkFile("/run/"+unit+".pid", "-e", false)
+		f.checkFile(filepath.Join(tmp, unit+".active"), "-e", false)
+		f.checkFile(filepath.Join(tmp, unit+".enabled"), "-e", false)
+	}
+	f.checkFile("/etc/nowhere/nowhere.env", "-e", lang == "en")
+	f.checkFile("/etc/nowhere/.service.env", "-e", false)
+	if lang == "en" {
+		expect(complete, "rm -rf /etc/nowhere", "rm -rf /etc/nowhere")
+	}
+	equal(f, f.readText(cronPath), unrelatedCron)
+	f.success(f.grep("", "-Fqx", "ufw delete allow 19666/tcp", os.Getenv("TEST_CALLS")))
+	f.reject(f.grep("", "-Fqx", "ufw delete allow 22/tcp", os.Getenv("TEST_CALLS")), "uninstall removed the SSH rule")
+
 	for _, path := range []string{
 		"/usr/local/bin/snell-server", "/etc/snell", "/etc/systemd/system/snell.service",
 		"/opt/adam-xray", "/etc/adam-xray", "/etc/systemd/system/adam-xray.service",
@@ -681,6 +775,17 @@ func init() {
 			f.remove(inactive)
 		}
 		return stubApplyLiveUfw(f, program, args)
+	}
+	stubHandlers["sandbox-root-cron"] = func(f *fixture, _ string, args []string) int {
+		cron := filepath.Join(os.Getenv("TEST_STATUS"), "root-crontab")
+		if argument(args, 0) == "-l" {
+			fmt.Print(f.read(cron))
+		} else {
+			data, err := io.ReadAll(os.Stdin)
+			f.check(err)
+			f.write(cron, string(data))
+		}
+		return 0
 	}
 	stubHandlers["sandbox-certbot"] = func(f *fixture, program string, args []string) int {
 		fail := filepath.Join(os.Getenv("TEST_STATUS"), "certbot-fail-once")

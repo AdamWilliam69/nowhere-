@@ -110,6 +110,9 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 
 	case "menu":
 		return topMenu(opts, langFile, loc, stdout, stderr)
+	case "uninstall-script":
+		_, code := handleUninstallScript(rest, opts, loc, stdout, stderr)
+		return code
 	case "script":
 		return scriptMenu(opts, langFile, &loc, stdout, stderr)
 	case "update-script", "install-core", "internal-release":
@@ -516,6 +519,7 @@ func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "  %-26s %s\n", "--version | -V", loc.T("打印 adam-core 版本号"))
 	fmt.Fprintf(w, "\n%s\n", loc.T("命令:"))
 	fmt.Fprintf(w, "  %-46s %s\n", "menu", loc.T("打开交互式主菜单（直接输入 adam 也可打开）"))
+	fmt.Fprintf(w, "  %-46s %s\n", "uninstall-script", loc.T("交互式卸载 Adam 和受管服务"))
 	fmt.Fprintf(w, "  %-46s %s\n", "caps [--json]", loc.T("检测发行版、init 后端、防火墙与内核能力"))
 	fmt.Fprintf(w, "  %-46s %s\n", "certs [list|check|sync|renew|issue]", loc.T("统一证书注册表与状态巡检"))
 	fmt.Fprintf(w, "  %-46s %s\n", "cert-status [--json]", loc.T("证书状态与续期"))
