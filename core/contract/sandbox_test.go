@@ -101,6 +101,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		{"Morph traffic obfuscation", "Morph 流量乱形"}, {"Core Morph", "Core Morph"},
 		{"gradually shifts", "全 8 位渐变"}, {"Handshake timeout", "握手超时"},
 		{"Remote Egress", "远程 Egress"}, {"Upload Mbps", "上行限速 Mbps"}, {"Vector carrier", "Vector 载体"},
+		{"Use it when UDP is restricted", "UDP 受限时可用"},
 		{"Re-enter SOCKS5 address?", "是否重新输入 SOCKS5 地址？"},
 		{"Config summary", "配置确认"}, {"Confirm and start installation", "确认并开始安装"},
 		{"Ignore conflict and force continue", "忽略占用强制继续"},

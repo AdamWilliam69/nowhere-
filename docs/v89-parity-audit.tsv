@@ -488,7 +488,7 @@
 487		30-modules/01-nowhere.sh	3677	do_install_egress_service	Portal 公网地址（域名或 IP，Egress 回连用）:	已有同义交互或诊断		上轮核对记录。Portal 公网地址（域名或 IP，Egress 回连用）
 488		30-modules/01-nowhere.sh	3683	do_install_egress_service	回连载体（须与 Portal 已开放的监听对应；v3.3.0 起两种都可用）：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
 489		30-modules/01-nowhere.sh	3684	do_install_egress_service	udp / QUIC（默认）- 一条连接承载多条 Flow	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
-490	222	30-modules/01-nowhere.sh	3685	do_install_egress_service	tcp / TLS        - 每条 Flow 独占一条 TLS 连接，自动维护预建连接池（Hydra）；UDP 被限制的网络选这个	已恢复交互		core/cmd/adam/nowhere_egress_ui.go connection templates and manual key guidance。Egress 载体菜单已说明每 Flow 独占 TLS、预建连接池和最低版本。
+490	222	30-modules/01-nowhere.sh	3685	do_install_egress_service	tcp / TLS        - 每条 Flow 独占一条 TLS 连接，自动维护预建连接池（Hydra）；UDP 被限制的网络选这个	已恢复交互		core/cmd/adam/nowhere_wizard.go 与 core/cmd/adam/nowhere_egress_ui.go 共用 TLS 载体说明，补出 UDP 受限时的选择指引。
 491		30-modules/01-nowhere.sh	3688	do_install_egress_service	端口（回车默认 443）:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
 492		30-modules/01-nowhere.sh	3691	do_install_egress_service	地址族（回车=不限；4=仅 IPv4；6=仅 IPv6）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
 493	223	30-modules/01-nowhere.sh	3698	do_install_egress_service	密钥不符合 v3 规范：必须是恰好 32 位小写十六进制字符，不能回车自动生成（必须与 Portal 一致）	已恢复交互		core/cmd/adam/nowhere_egress_ui.go connection templates and manual key guidance。手工 Egress 密钥不合法时说明长度、与 Portal 一致及不能自动生成。

@@ -3073,3 +3073,4 @@ Xray 节点变更失败	Xray node change failed
 新版本未能生效，正在回滚到上一版本	The new version could not be activated. Rolling back to the previous version.
 XanMod 仓库没有当前发行版的软件包，未写入软件源	The XanMod repository has no package for this distribution. No repository configuration was written.
 软件源中没有与本机指令集和发行版兼容的 XanMod 内核包	The repository has no XanMod kernel package compatible with this CPU instruction set and distribution.
+tcp / TLS - UDP 受限时可用。每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）	tcp / TLS - Use it when UDP is restricted. Each flow uses its own TLS connection, and Egress maintains a warm connection pool (requires ≥ v3.3.0).

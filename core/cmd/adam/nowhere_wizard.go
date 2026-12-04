@@ -175,6 +175,7 @@ func (w *portalWizard) listeners() {
 
 const preludeInfo = "Morph Prelude 策略（只在发起端 Vector / Egress 生效，写入启动命令。Portal 接收三种策略，两端可分别设置，此值不写入分享链接）："
 const timeoutInfo = "握手超时（NOW_HANDSHAKE_TIMEOUT；auto 按 Shared Key 派生 3s–30s。也可填 10s / 500ms / 1m / 1h）"
+const egressTLSCarrier = "tcp / TLS - UDP 受限时可用。每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）"
 
 var preludeChoices = []choice{
 	{"fade", "fade - ASCII → 低 7 位 → 全 8 位渐变（默认，推荐）"},
@@ -310,7 +311,7 @@ func (w *portalWizard) carrier(prefix, label, fallback string) {
 		return
 	}
 	w.choose(key, label, fallback, choice{"udp", "udp / QUIC - 一条连接承载多条 Flow（推荐）"},
-		choice{"tcp", "tcp / TLS - 每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）"})
+		choice{"tcp", egressTLSCarrier})
 }
 
 func nonempty(s string) bool { return s != "" }

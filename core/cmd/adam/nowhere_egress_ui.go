@@ -92,7 +92,7 @@ func egressFields(g guide) (string, error) {
 	w.field("host", "Portal 公网地址（域名或 IP，Egress 回连用）", "", config.IsSafeHost, "地址格式不合法，请输入有效的域名或 IP")
 	w.choose("carrier", "回连载体（须与 Portal 已开放的监听对应）：", "udp",
 		choice{"udp", "udp / QUIC - 一条连接承载多条 Flow（推荐）"},
-		choice{"tcp", "tcp / TLS - 每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）"})
+		choice{"tcp", egressTLSCarrier})
 	w.field("port", "Portal 载体监听端口", "443", validPort, "端口不合法（1-65535）")
 	w.field("family", "地址族（auto=不限；4=仅 IPv4；6=仅 IPv6）", "auto",
 		func(s string) bool { return s == "auto" || s == "4" || s == "6" }, "无效选择")
