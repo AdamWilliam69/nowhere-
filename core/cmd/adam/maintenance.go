@@ -171,6 +171,15 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer) int {
 	return runMaintenanceJob(action, stdout, stderr, nil)
 }
 
+func handleModuleRepair(action, title string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
+	ui := opts.prompter(stderr)
+	if opts.NonInteractive || !ui.IsTerminal() {
+		return handleMaintenanceJob(action, stdout, stderr)
+	}
+	guide{stdout, ui, loc}.heading(title)
+	return runMaintenanceJob(action, stdout, stderr, &loc)
+}
+
 func runMaintenanceJob(action string, stdout, stderr io.Writer, loc *i18n.Localizer) int {
 	if os.Getenv("ADAM_ROOT_PREFIX") != "" || os.Geteuid() != 0 {
 		fmt.Fprintln(stderr, "maintenance requires root on the live host")

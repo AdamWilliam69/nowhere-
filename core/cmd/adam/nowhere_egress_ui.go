@@ -48,6 +48,7 @@ func (n nowhereCLI) guidedEgress(previous string) (uri, prelude, timeout string,
 	uri, parsed, parseErr := g.repairEgressPaste(uri)
 	if pasted && parseErr != nil {
 		g.print("连接串格式不合法，请逐项填写")
+		g.print("连接串格式：", "  egress://KEY@HOST/udp:PORT?PARAMS", "  egress://KEY@HOST/tcp:PORT?PARAMS")
 	}
 	if parseErr == nil {
 		fmt.Fprintf(n.out, "%s %s/%s%s:%d\n", n.loc.T("连接串解析通过："), parsed.Host, parsed.Carrier, parsed.Family, parsed.Port)
@@ -95,7 +96,8 @@ func egressFields(g guide) (string, error) {
 	w.field("port", "Portal 载体监听端口", "443", validPort, "端口不合法（1-65535）")
 	w.field("family", "地址族（auto=不限；4=仅 IPv4；6=仅 IPv6）", "auto",
 		func(s string) bool { return s == "auto" || s == "4" || s == "6" }, "无效选择")
-	w.secret("key", "共享密钥（必须与 Portal 完全一致，32 位小写十六进制，输入不回显）:", config.IsValidKey, "共享密钥必须是 32 位小写十六进制字符")
+	w.secret("key", "共享密钥（必须与 Portal 完全一致，32 位小写十六进制，输入不回显）:", config.IsValidKey,
+		"密钥不符合 v3 规范：必须是恰好 32 位小写十六进制字符，不能回车自动生成（必须与 Portal 一致）")
 	w.v["MORPH_VALUE"] = "0"
 	if w.confirm("Morph 是否开启（须与 Portal 一致）", true) {
 		w.v["MORPH_VALUE"] = "1"

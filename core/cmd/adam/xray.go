@@ -31,7 +31,7 @@ type xrayCLI struct {
 
 func handleXray(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	if len(args) > 0 && args[0] == "repair" {
-		return handleMaintenanceJob("xray-repair", stdout, stderr)
+		return handleModuleRepair("xray-repair", "Xray 一键修复", stdout, stderr, opts, loc)
 	}
 	screen := xrayCLI{
 		control: service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: stdout, Err: stderr}},
@@ -148,7 +148,19 @@ func (x xrayCLI) run(action string, args []string) error {
 		}
 		return err
 	case "repair":
-		return xray.Repair(ctx, x.control)
+		g := guide{x.out, x.ui, x.loc}
+		interactive := x.ui.IsTerminal() && !x.opts.NonInteractive
+		if interactive {
+			g.heading("Xray 一键修复")
+		}
+		err := xray.Repair(ctx, x.control)
+		if interactive {
+			if err == nil {
+				g.print("已修复")
+			}
+			return g.serviceFailure(err, x.control, "adam-xray", "Xray 修复失败")
+		}
+		return err
 	case "cnblock":
 		if len(args) == 0 {
 			values, err := xray.Settings()
@@ -412,9 +424,21 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	tag, err := xray.AddNode(ctx, x.control, n)
-	if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
-		g := guide{x.out, x.ui, x.loc}
+	g := guide{x.out, x.ui, x.loc}
+	guided := len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive
+	add := func() (string, error) {
+		if guided && n.Type == "xhttp-tls" && n.Certificate == "" {
+			switch n.Issuer {
+			case "cloudflare-dns":
+				g.print("证书申请中（Cloudflare DNS-01，约需 30-60 秒）...")
+			case "letsencrypt-http":
+				g.print("证书申请中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...")
+			}
+		}
+		return xray.AddNode(ctx, x.control, n)
+	}
+	tag, err := add()
+	if guided {
 		var certErr *xray.CertificateSetupError
 		for ctx.Err() == nil && errors.As(err, &certErr) {
 			fmt.Fprintln(x.control.Runner.Err, err)
@@ -433,16 +457,23 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 			if promptErr := x.nodeCertificate(ctx, &n); promptErr != nil || n.Type == "" {
 				return promptErr
 			}
-			tag, err = xray.AddNode(ctx, x.control, n)
+			tag, err = add()
 		}
 	}
 	if err == nil {
 		fmt.Fprintln(x.out, tag)
-		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
-			g := guide{x.out, x.ui, x.loc}
+		if guided {
+			if n.Type == "xhttp-tls" {
+				g.print("证书文件已验证并部署")
+			}
 			g.print("节点已添加并生效")
 			x.printNode(ctx, tag, n)
+			if n.Type == "xhttp-cdn" {
+				g.print("请在 CDN 将回源端口指向节点监听端口（Cloudflare 可用 Origin Rules），并开启 gRPC / HTTP/2 回源")
+			}
 		}
+	} else if guided {
+		return g.serviceFailure(err, x.control, "adam-xray", "未能添加 Xray 节点")
 	}
 	return err
 }

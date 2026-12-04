@@ -42,7 +42,7 @@ func handleRealm(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n
 		return handleMaintenanceSettings([]string{"setting", "realm", "toggle"}, stdout, stderr, opts, loc)
 	}
 	if len(args) > 0 && args[0] == "repair" {
-		return handleMaintenanceJob("realm-repair", stdout, stderr)
+		return handleModuleRepair("realm-repair", "Realm 一键修复", stdout, stderr, opts, loc)
 	}
 	var err error
 	if len(args) == 0 || args[0] == "menu" {
@@ -150,6 +150,9 @@ func (r realmCLI) run(action string, args []string) error {
 				if current != "" {
 					fmt.Fprintf(r.output, "%s %s\n", r.loc.T("当前版本:"), current)
 				}
+				if !same {
+					fmt.Fprintln(r.output, r.loc.T("下载 Realm"), latest)
+				}
 				if same && !r.opts.AssumeYes {
 					return g.confirm("已是最新版本，仍要重新安装？", false)
 				}
@@ -181,9 +184,19 @@ func (r realmCLI) run(action string, args []string) error {
 	case "toggle", "delete":
 		return r.toggleOrDelete(ctx, action, args)
 	case "restart", "repair":
+		if interactive && action == "repair" {
+			g.heading("Realm 一键修复")
+		}
 		err := realm.Repair(ctx, r.control)
-		if err == nil && interactive && action == "restart" {
-			g.print("Realm 已重启")
+		if interactive {
+			if err == nil {
+				if action == "restart" {
+					g.print("Realm 已重启")
+				} else {
+					g.print("已修复")
+				}
+			}
+			return g.serviceFailure(err, r.control, "adam-realm", "Realm 服务操作失败")
 		}
 		return err
 	case "auto":

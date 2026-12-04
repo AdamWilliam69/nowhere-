@@ -142,6 +142,8 @@ func (x xrayCLI) addForward(ctx context.Context, args []string) error {
 			fmt.Fprintf(x.out, "%s%s%s%s → %s\n", x.loc.T("转发规则 "), id, x.loc.T(" 已生效："),
 				net.JoinHostPort(rule.Listen, strconv.Itoa(rule.Port)), net.JoinHostPort(rule.Target, strconv.Itoa(rule.Remote)))
 		}
+	} else if confirm != nil {
+		return (guide{x.out, x.ui, x.loc}).serviceFailure(err, x.control, "adam-xray", "转发规则未能应用，请检查 Xray 配置")
 	}
 	return err
 }

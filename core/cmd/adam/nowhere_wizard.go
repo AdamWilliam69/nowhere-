@@ -435,6 +435,7 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 					if err := portal.SaveDraft(values); err != nil {
 						return err
 					}
+					fmt.Fprintln(w.out, w.loc.T("草稿已保留："), portal.DraftPath)
 					return errWizardCanceled
 				}
 				if err := portal.ClearDraft(); err != nil {
@@ -453,6 +454,7 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 		if w.err != nil {
 			return w.err
 		}
+		w.print("已更新安装配置，请再次核对")
 	}
 }
 
@@ -505,6 +507,14 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, opti
 			return version, err
 		}
 		fmt.Fprintln(n.control.Runner.Err, err)
+		if field.Step == "certificate" {
+			switch options.Values["CERT_METHOD_VALUE"] {
+			case "cloudflare-dns":
+				g.print("签发失败，请检查 Cloudflare 凭证、域名归属和 Token 的 Zone:DNS:Edit 权限")
+			case "letsencrypt-dns":
+				g.print("证书签发失败：请检查 DNS API 凭证是否正确、域名 DNS 是否由所选服务商托管")
+			}
+		}
 		w := portalWizard{guide: g, ctx: ctx, v: options.Values, dns: &options.DNS}
 		var next string
 		var promptErr error

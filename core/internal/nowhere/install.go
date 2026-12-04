@@ -255,17 +255,23 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	name, gid := "root", 0
 	if group, err := service.EnsureSystemUser(ctx, "nowhere"); err == nil {
 		name, gid = "nowhere", group
+	} else {
+		progress("创建专用低权用户失败，继续以 root 运行")
 	}
 	changed = true
 	if options.Role == "portal" && values["TLS_MODE_VALUE"] == "2" {
 		if method := values["CERT_METHOD_VALUE"]; method != "" && method != "manual" && values["CRT_VALUE"] == "" {
 			progress("安装系统依赖 / 申请 TLS 证书")
+			if method == "cloudflare-dns" {
+				progress("申请证书中（Cloudflare DNS-01，约需 30-60 秒）...")
+			}
 		} else {
 			progress("配置 TLS 证书")
 		}
 		if err := configureCertificate(ctx, ctl, values, name, options.DNS); err != nil {
 			return "", &InstallFieldError{Step: "certificate", Err: err}
 		}
+		progress("证书文件已验证并部署")
 	}
 	if candidate != "" {
 		if err := publishRelease(candidate, current, version, saved[binary].data); err != nil {
@@ -307,13 +313,20 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 			}
 			return "", err
 		}
+		if options.Role == "portal" {
+			progress("服务启动成功，且已确认端口正在监听")
+		}
+	} else {
+		progress("当前为无 init 容器环境（无 systemd/OpenRC），仅生成配置文件，不启动守护进程")
 	}
 	if err := os.Remove(probe.PinPath); err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
 	if ctl.Init != "none" && options.Role == "portal" && values["TLS_MODE_VALUE"] == "1" {
-		if _, err := probe.RefreshPin(ctx, ctl.Init); err != nil && ctl.Runner.Err != nil {
+		if pin, err := probe.RefreshPin(ctx, ctl.Init); err != nil && ctl.Runner.Err != nil {
 			fmt.Fprintln(ctl.Runner.Err, err)
+		} else if pin != "" {
+			progress("自签指纹已写入 /etc/nowhere/tls-pin.txt，请同步更新 Vector/Egress 的 pin=")
 		}
 	}
 	if options.SyncPorts {

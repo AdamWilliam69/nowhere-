@@ -22,6 +22,12 @@ type Site struct {
 	Values map[string]string `json:"values"`
 }
 
+type DuplicateSiteError struct{ ID string }
+
+func (e *DuplicateSiteError) Error() string {
+	return fmt.Sprintf("Caddy site %s already uses the selected domain and port", e.ID)
+}
+
 func Sites() ([]Site, error) {
 	return sitesIn(caddySites)
 }
@@ -184,7 +190,7 @@ func checkSite(ctx context.Context, id string, sites []Site, values map[string]s
 				continue
 			}
 		}
-		return fmt.Errorf("Caddy site %s already uses the selected domain and port", site.ID)
+		return &DuplicateSiteError{ID: site.ID}
 	}
 	if values["SITE_ENABLED"] != "1" {
 		return nil

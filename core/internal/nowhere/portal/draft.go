@@ -7,10 +7,10 @@ import (
 	"github.com/siyep/nowhere-/core/internal/config"
 )
 
-const draftPath = "/etc/nowhere/.install-draft.env"
+const DraftPath = "/etc/nowhere/.install-draft.env"
 
 func ReadDraft() (map[string]string, error) {
-	draft, err := config.ParseSafeEnvFile(draftPath, nil)
+	draft, err := config.ParseSafeEnvFile(DraftPath, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -31,11 +31,11 @@ func ReadDraft() (map[string]string, error) {
 }
 
 func SaveDraft(values map[string]string) error {
-	return config.WriteSafeEnvAtomic(draftPath, values, 0o750, 0o600)
+	return config.WriteSafeEnvAtomic(DraftPath, values, 0o750, 0o600)
 }
 
 func ClearDraft() error {
-	err := os.Remove(draftPath)
+	err := os.Remove(DraftPath)
 	if os.IsNotExist(err) {
 		return nil
 	}

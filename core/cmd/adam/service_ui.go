@@ -39,6 +39,19 @@ func (g guide) serviceLogs(follow bool, message string, logs func(context.Contex
 	return err
 }
 
+func (g guide) serviceFailure(err error, control service.Controller, unit, message string) error {
+	if err == nil {
+		return nil
+	}
+	switch control.Init {
+	case "systemd":
+		fmt.Fprintln(g.out, g.loc.T("查看服务日志："), "journalctl -u", unit, "-n 30 --no-pager")
+	case "openrc":
+		fmt.Fprintln(g.out, g.loc.T("查看服务状态："), "rc-service", unit, "status")
+	}
+	return fmt.Errorf("%s: %w", g.loc.T(message), err)
+}
+
 func (n nowhereCLI) status(ctx context.Context) error {
 	g := guide{n.out, n.ui, n.loc}
 	g.heading("服务状态")

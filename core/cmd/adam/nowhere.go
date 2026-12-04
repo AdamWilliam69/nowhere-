@@ -40,7 +40,7 @@ func handleNowhere(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	if len(args) > 0 {
 		switch args[0] {
 		case "repair":
-			return handleMaintenanceJob("nowhere-repair", stdout, stderr)
+			return handleModuleRepair("nowhere-repair", "Nowhere 一键修复", stdout, stderr, opts, loc)
 		case "cert-status":
 			if len(args) > 1 {
 				return handleCerts("cert-status", args[1:], stdout, stderr, loc)
@@ -94,13 +94,21 @@ func (n nowhereCLI) run(action string, args []string) error {
 	case "config", "links":
 		return n.showConfig(ctx, args)
 	case "fingerprint":
+		g := guide{n.out, n.ui, n.loc}
+		interactive := n.ui.IsTerminal() && !n.opts.NonInteractive
 		if n.ui.IsTerminal() && !n.opts.NonInteractive && nowhere.Role() == "egress" {
 			guide{n.out, n.ui, n.loc}.print("本机是 Egress 角色，没有监听证书；Portal 的证书指纹请在 Portal 机上查看")
 			return nil
 		}
+		if interactive {
+			g.print("正在获取证书 SHA-256 指纹...")
+		}
 		fp, err := nowhere.Fingerprint(ctx, n.control.Init)
 		if err == nil {
 			fmt.Fprintln(n.out, fp)
+		}
+		if err != nil && interactive {
+			return g.serviceFailure(err, n.control, "nowhere", "未能获取指纹，请检查 Portal 是否已启动")
 		}
 		return err
 	case "probe":
@@ -174,7 +182,19 @@ func (n nowhereCLI) run(action string, args []string) error {
 	case "restart":
 		return n.restart(ctx)
 	case "repair":
-		return nowhere.Repair(ctx, n.control, adam)
+		g := guide{n.out, n.ui, n.loc}
+		interactive := n.ui.IsTerminal() && !n.opts.NonInteractive
+		if interactive {
+			g.heading("Nowhere 一键修复")
+		}
+		err := nowhere.Repair(ctx, n.control, adam)
+		if interactive && err == nil {
+			g.print("已修复")
+		}
+		if interactive {
+			return g.serviceFailure(err, n.control, "nowhere", "Nowhere 修复失败")
+		}
+		return err
 	case "auto":
 		if handleMaintenanceSettings([]string{"setting", "nowhere", "toggle"}, n.out, n.control.Runner.Err, n.opts, n.loc) != 0 {
 			return fmt.Errorf("could not change scheduled Nowhere updates")
@@ -294,7 +314,14 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 				maps.Copy(options.Values, draft)
 			}
 		case *resume || !os.IsNotExist(err):
-			return err
+			if !interactive || *resume {
+				return err
+			}
+			g.print("安装草稿无法安全读取，已忽略")
+			fmt.Fprintln(n.control.Runner.Err, err)
+			if ok, promptErr := g.confirm("从头填写安装配置？", false); promptErr != nil || !ok {
+				return promptErr
+			}
 		}
 	}
 	for _, field := range portalFields {
@@ -544,6 +571,12 @@ func (n nowhereCLI) showVersion(ctx context.Context) error {
 	g.heading("查看当前版本 / 检查更新")
 	current, _ := nowhere.Version(ctx)
 	fmt.Fprintln(n.out, n.loc.T("当前版本:"), firstValue(current, n.loc.T("未安装")))
+	if recorded := menuVersion("/etc/nowhere/version.txt"); recorded != "" {
+		fmt.Fprintln(n.out, n.loc.T("记录的版本 tag    :"), recorded)
+	}
+	if role := nowhere.Role(); role != "" {
+		fmt.Fprintln(n.out, n.loc.T("本机角色          :"), role)
+	}
 	fmt.Fprintln(n.out, n.loc.T("脚本版本:"), CoreVersion)
 	previous := firstValue(menuVersion("/etc/nowhere/version.previous.txt"), menuVersion("/etc/nowhere/prev-version.txt"))
 	if previous != "" {
@@ -564,6 +597,7 @@ func (n nowhereCLI) showVersion(ctx context.Context) error {
 		fmt.Fprintln(n.out, n.loc.T("最新版本:"), latest)
 	case target.Compare(have) > 0:
 		fmt.Fprintln(n.out, n.loc.T("有新版本可用:"), latest)
+		g.print("可用 Nowhere 菜单 13 或 adam nowhere update 升级")
 	default:
 		fmt.Fprintln(n.out, n.loc.T("已是最新版本"), current)
 	}

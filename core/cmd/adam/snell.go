@@ -56,6 +56,9 @@ func (s snellCLI) run(action string, args []string) error {
 		return s.showPorts()
 	case "config", "info":
 		lines, err := snell.ClientLines(ctx)
+		if s.interactive() && err == nil {
+			fmt.Fprintln(s.out, s.loc.T("配置文件 :"), snellConfigPath)
+		}
 		for _, line := range lines {
 			fmt.Fprintln(s.out, line)
 		}
@@ -91,7 +94,7 @@ func (s snellCLI) run(action string, args []string) error {
 	case "auto":
 		return s.auto(ctx, args)
 	case "repair":
-		if handleMaintenanceJob("snell-repair", s.out, s.control.Runner.Err) != 0 {
+		if handleModuleRepair("snell-repair", "Snell 一键修复", s.out, s.control.Runner.Err, s.opts, s.loc) != 0 {
 			return fmt.Errorf("Snell repair failed")
 		}
 		return nil
@@ -401,12 +404,18 @@ func (s snellCLI) auto(ctx context.Context, args []string) error {
 	if len(args) == 1 {
 		action = args[0]
 	} else if s.interactive() {
-		ans, err := s.ui.Line("Snell auto [on/off/beta/stable]: ")
+		g := guide{s.out, s.ui, s.loc}
+		state, err := snell.Settings()
 		if err != nil {
 			return err
 		}
-		if ans != "" {
-			action = ans
+		fmt.Fprintln(s.out, s.loc.T("自动更新 :"), menuState(s.loc, onOff(state["SNELL_AUTO_UPDATE"] == "1")),
+			s.loc.T("版本通道 :"), firstValue(state["SNELL_CHANNEL"], "beta"))
+		action, err = g.choose("自动更新", "0",
+			choice{"on", "开启自动更新"}, choice{"off", "关闭自动更新"},
+			choice{"beta", "beta - 跟随测试版和正式版"}, choice{"stable", "stable - 仅跟随正式版"}, choice{"0", "返回"})
+		if err != nil || action == "0" {
+			return err
 		}
 	}
 	switch action {
@@ -415,6 +424,18 @@ func (s snellCLI) auto(ctx context.Context, args []string) error {
 	case "on", "off", "toggle":
 		if handleMaintenanceSettings([]string{"setting", "snell", action}, s.out, s.control.Runner.Err, s.opts, s.loc) != 0 {
 			return fmt.Errorf("could not change scheduled Snell updates")
+		}
+		if s.interactive() {
+			state, err := snell.Settings()
+			if err != nil {
+				return err
+			}
+			g := guide{s.out, s.ui, s.loc}
+			if state["SNELL_AUTO_UPDATE"] == "1" {
+				g.print("Snell 每日检查所选通道的新版本，启动失败会自动回滚", "查看更新记录：adam maintain-log")
+			} else {
+				g.print("已关闭 Snell 自动更新（保活巡检不受影响）")
+			}
 		}
 		return nil
 	default:

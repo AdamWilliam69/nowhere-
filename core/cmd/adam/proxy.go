@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -145,7 +146,11 @@ func (p proxyCLI) run(action string, args []string) error {
 			return nil
 		}
 		if action == "repair" {
-			if handleMaintenanceJob(serviceID+"-repair", p.output, p.control.Runner.Err) != 0 {
+			title := "Caddy 一键修复"
+			if p.tunnel {
+				title = "Cloudflare Tunnel 一键修复"
+			}
+			if handleModuleRepair(serviceID+"-repair", title, p.output, p.control.Runner.Err, p.opts, p.loc) != 0 {
 				return fmt.Errorf("%s repair failed", serviceID)
 			}
 			return nil
@@ -219,6 +224,9 @@ func (p proxyCLI) token(ctx context.Context, args []string) error {
 		if _, err := proxy.Install(ctx, p.control, true, "", "", p.adam); err != nil {
 			return err
 		}
+	}
+	if p.interactive() {
+		fmt.Fprintln(p.output, p.loc.T("按 Ctrl+C 停止临时隧道 ..."))
 	}
 	if err := proxy.ConfigureTunnel(ctx, p.control, p.adam, token); err != nil {
 		if len(args) == 0 && p.control.Init == "systemd" {
@@ -367,12 +375,23 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 	if err == errWizardCanceled {
 		return nil
 	}
+	if err != nil && guided && (action == "add" || action == "edit") {
+		var duplicate *proxy.DuplicateSiteError
+		if errors.As(err, &duplicate) {
+			return fmt.Errorf("%s (%s)", p.loc.T("该域名与端口组合已存在反代配置，请改用「编辑反代站点」"), duplicate.ID)
+		}
+		return (guide{p.output, p.ui, p.loc}).serviceFailure(err, p.control, "adam-caddy", "反代站点变更失败，请检查 Caddy 配置")
+	}
 	if err == nil {
 		fmt.Fprintln(p.output, id)
 		if guided {
 			switch action {
 			case "add", "edit":
-				fmt.Fprintf(p.output, "%s %s → %s\n", p.loc.T("反代站点已生效："), cfg["SITE_DOMAIN"], cfg["SITE_UPSTREAM"])
+				if p.control.Init == "none" {
+					fmt.Fprintln(p.output, p.loc.T("未检测到 systemd 运行环境，已通过 Caddy 配置校验但跳过启动服务"))
+				} else {
+					fmt.Fprintf(p.output, "%s %s → %s\n", p.loc.T("反代站点已生效："), cfg["SITE_DOMAIN"], cfg["SITE_UPSTREAM"])
+				}
 			case "delete":
 				fmt.Fprint(p.output, p.loc.T("已删除反代站点 "), id, "\n")
 			case "toggle":

@@ -3003,3 +3003,30 @@ ufw 安装失败，请检查软件源和网络	UFW installation failed; check th
 正在下载并校验 tcpfit...	Downloading and verifying tcpfit...
 更新 tcpfit？	Update tcpfit?
 tcpfit 下载或校验失败，请检查 GitHub 网络和仓库 SHA256SUMS	Failed to download or verify tcpfit. Check connectivity to GitHub and the repository's SHA256SUMS.
+证书文件已验证并部署	Certificate files verified and deployed.
+自签指纹已写入 /etc/nowhere/tls-pin.txt，请同步更新 Vector/Egress 的 pin=	Self-signed fingerprint saved to /etc/nowhere/tls-pin.txt. Update pin= on Vector/Egress.
+签发失败，请检查 Cloudflare 凭证、域名归属和 Token 的 Zone:DNS:Edit 权限	Issuance failed. Check Cloudflare credentials, domain ownership and the token's Zone:DNS:Edit permission.
+连接串格式：	Connection URL formats:
+安装草稿无法安全读取，已忽略	The installer could not safely read the draft and skipped it.
+从头填写安装配置？	Enter the installation settings from scratch?
+查看服务日志：	Check the service logs:
+查看服务状态：	Check the service status:
+正在获取证书 SHA-256 指纹...	Reading the certificate SHA-256 fingerprint...
+未能获取指纹，请检查 Portal 是否已启动	Fingerprint unavailable. Check whether the Portal is running.
+Nowhere 修复失败	Nowhere repair failed
+可用 Nowhere 菜单 13 或 adam nowhere update 升级	To upgrade, use Nowhere menu 13 or run adam nowhere update.
+开启自动更新	Enable automatic updates
+beta - 跟随测试版和正式版	beta - Follow previews and stable releases
+stable - 仅跟随正式版	stable - Follow stable releases only
+Snell 每日检查所选通道的新版本，启动失败会自动回滚	Snell checks the selected channel daily and rolls back if the service fails to start.
+查看更新记录：adam maintain-log	View update history with adam maintain-log.
+Realm 一键修复	Realm one-click repair
+下载 Realm	Downloading Realm
+Realm 服务操作失败	Realm service operation failed
+Xray 修复失败	Xray repair failed
+未能添加 Xray 节点	Could not add the Xray node
+请在 CDN 将回源端口指向节点监听端口（Cloudflare 可用 Origin Rules），并开启 gRPC / HTTP/2 回源	Point the CDN origin port at the node listener (use Origin Rules in Cloudflare) and enable gRPC / HTTP/2 to the origin.
+转发规则未能应用，请检查 Xray 配置	Could not apply the forwarding rule. Check the Xray configuration.
+Caddy 一键修复	Caddy one-click repair
+Cloudflare Tunnel 一键修复	Cloudflare Tunnel one-click repair
+反代站点变更失败，请检查 Caddy 配置	Could not apply the site change. Check the Caddy configuration.
