@@ -43,13 +43,16 @@ func handleNowhere(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 			return handleModuleRepair("nowhere-repair", "Nowhere 一键修复", stdout, stderr, opts, loc)
 		case "cert-status":
 			if len(args) > 1 {
-				return handleCerts("cert-status", args[1:], stdout, stderr, loc)
+				return handleCerts("cert-status", args[1:], stdout, stderr, opts, loc)
 			}
 		}
 	}
 	screen := nowhereCLI{
 		control: service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: stdout, Err: stderr}},
 		ui:      opts.prompter(stderr), opts: opts, loc: loc, out: stdout,
+	}
+	if screen.ui.IsTerminal() && !opts.NonInteractive {
+		screen.control.Progress = (guide{stdout, screen.ui, loc}).serviceProgress
 	}
 	var err error
 	if len(args) == 0 || args[0] == "menu" {
@@ -73,6 +76,9 @@ func (n nowhereCLI) run(action string, args []string) error {
 		return nil
 	case "generate-key":
 		fmt.Fprintln(n.out, portal.Key())
+		if n.ui.IsTerminal() && !n.opts.NonInteractive {
+			fmt.Fprintln(n.control.Runner.Err, n.loc.T("格式：32 位小写十六进制（16 随机字节）。Portal、Vector、Egress、Anywhere 四端必须填完全相同的这串字符"))
+		}
 		return nil
 	case "version":
 		if n.ui.IsTerminal() && !n.opts.NonInteractive {
@@ -103,11 +109,18 @@ func (n nowhereCLI) run(action string, args []string) error {
 		if interactive {
 			g.print("正在获取证书 SHA-256 指纹...")
 		}
-		fp, err := nowhere.Fingerprint(ctx, n.control.Init)
+		fp, journal, err := nowhere.FingerprintSource(ctx, n.control.Init)
 		if err == nil {
+			if interactive && journal {
+				g.print("已从当前服务启动日志读取到自签证书 SHA-256 指纹：")
+			}
 			fmt.Fprintln(n.out, fp)
 		}
 		if err != nil && interactive {
+			if values, settingsErr := nowhere.Settings("portal"); settingsErr == nil && values["TLS_MODE_VALUE"] == "1" &&
+				values["NET_VALUE"] == "udp" && values["PORT_MODE_VALUE"] != "split" && n.control.Init == "systemd" {
+				g.print("当前为纯 QUIC/UDP Portal，没有 TLS 监听，且启动日志中未找到指纹")
+			}
 			return g.serviceFailure(err, n.control, "nowhere", "未能获取指纹，请检查 Portal 是否已启动")
 		}
 		return err
@@ -117,7 +130,7 @@ func (n nowhereCLI) run(action string, args []string) error {
 		if n.ui.IsTerminal() && !n.opts.NonInteractive && os.Getenv("ADAM_ROOT_PREFIX") == "" && os.Getenv("ADAM_NOWHERE_DIR") == "" {
 			return n.certificateStatus(ctx)
 		}
-		if handleCerts(action, args, n.out, n.control.Runner.Err, n.loc) != 0 {
+		if handleCerts(action, args, n.out, n.control.Runner.Err, n.opts, n.loc) != 0 {
 			return fmt.Errorf("certificate status failed")
 		}
 		return nil
@@ -448,6 +461,7 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	fmt.Fprintf(n.out, "Nowhere %s (portal)\n", version)
 	showReport := !n.opts.NonInteractive && (interactive || n.ui.IsTerminal())
 	if showReport {
+		g.firewallProvisionHint()
 		if action == "migrate-tls2" && n.control.Init != "none" {
 			g.print("迁移完成：已是 tls=2，服务运行中")
 		}
@@ -692,6 +706,12 @@ func (n nowhereCLI) update(ctx context.Context, action, adam string, args []stri
 		}
 	}
 	previous, version, err := nowhere.Update(ctx, n.control, options, review)
+	if err != nil && interactive {
+		if errors.Is(err, service.ErrRolledBack) {
+			g.print("新版本启动失败并已回滚到上一版本")
+		}
+		return g.serviceFailure(err, n.control, "nowhere", "Nowhere 版本切换失败")
+	}
 	if err == nil && version != "" {
 		fmt.Fprintln(n.out, version)
 		printNowhereUpgradeNotes(n.control.Runner.Err, n.loc, previous, version)

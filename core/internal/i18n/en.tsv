@@ -3030,3 +3030,46 @@ Xray 修复失败	Xray repair failed
 Caddy 一键修复	Caddy one-click repair
 Cloudflare Tunnel 一键修复	Cloudflare Tunnel one-click repair
 反代站点变更失败，请检查 Caddy 配置	Could not apply the site change. Check the Caddy configuration.
+此规则包含当前 SSH 端口	This rule includes an SSH port currently in use.
+已配置（长度 %d）	Configured (length %d)
+来自环境变量（长度 %d）	From the environment (length %d)
+尚未安装 Fail2ban，请运行 adam f2b install	Fail2ban is missing. Run adam f2b install.
+无法读取 Fail2ban 封禁列表，请检查服务状态或运行 adam f2b on	Could not read the Fail2ban ban list. Check service status or run adam f2b on.
+Fail2ban 软件包安装失败，请检查软件源和网络	Fail2ban package installation failed. Check package sources and network connectivity.
+正在查询 Adam 官方发布并准备下载...	Looking up the official Adam release before downloading...
+Adam 更新失败，请检查网络、官方发布与上方校验信息	Adam update failed. Check the network, the official release, and reported verification errors.
+已设为 %s 优先。对新启动的程序生效，已运行的服务需要重启。	Set %s as preferred. New programs use the setting immediately. Restart running services to apply it.
+DNS 设置失败，请检查配置路径的写权限和挂载状态	Could not set DNS. Check write permissions and mounts for the configuration paths.
+DNS 恢复失败，请检查配置路径的写权限和挂载状态	Could not restore DNS. Check write permissions and mounts for the configuration paths.
+ARM 主机可使用「TCP 调优」配置发行版内核支持的 BBR 和队列规则	On ARM, use TCP tuning to configure BBR and queuing rules supported by your distribution kernel.
+依赖安装失败，请检查软件源与网络	Dependency installation failed. Check package sources and network connectivity.
+已恢复原有 XanMod 软件源配置	Restored the original XanMod repository configuration.
+检查到可启动的发行版内核：%s	Found a bootable distribution kernel: %s
+新版本失败，已回滚到旧二进制	The new version failed and the previous binary was restored.
+首次安装失败，已删除新二进制	First-time installation failed and the new binary was removed.
+Realm 安装或更新失败	Realm installation or update failed
+Xray 安装或更新失败	Xray installation or update failed
+无 init 环境，Realm 配置已保存，服务未启动	No init system. Realm configuration saved without starting the service.
+无 init 环境，Caddy 配置已保存，服务未启动	No init system. Caddy configuration saved without starting the service.
+无 init 环境，Xray 配置校验通过，服务未启动	No init system. Xray configuration validated without starting the service.
+无 init 环境，Snell 服务未启动	No init system. The Snell service was left stopped.
+候选二进制已通过发布校验与试运行	The candidate binary passed release verification and a trial run.
+Snell 端口未能全部通过健康检查，请检查各附加实例的日志	Some Snell ports failed the health check. Review the logs for the extra instances.
+Snell 尚未安装，请运行 adam snell install	Snell is missing. Run adam snell install.
+Snell 更新失败	Snell update failed
+Snell 主端口配置未能应用	Could not apply the Snell primary port configuration
+Snell 附加端口未能应用	Could not apply the Snell additional port configuration
+Snell 端口删除失败	Could not delete the Snell port
+已写入 cron 维护任务：	Wrote the maintenance cron schedule:
+未检测到可用的维护调度器，可手动执行 adam maintain 或 adam watchdog	No maintenance scheduler found. Run adam maintain or adam watchdog manually.
+缺少自签证书指纹，无法生成可用的 Vector/Egress 连接串。请启动 Portal 后用 Nowhere 菜单 4 或 pz 重试。	A self-signed fingerprint is required for usable Vector/Egress links. Start Portal and retry from Nowhere menu 4 or with pz.
+新版本启动失败并已回滚到上一版本	The new version failed to start and the previous version was restored.
+Nowhere 版本切换失败	Nowhere version change failed
+未检测到 ufw 或 firewalld。可使用主菜单 5 安装防火墙，并检查云安全组是否放行服务端口。	Neither UFW nor firewalld was found. Use main menu 5 to install the firewall and check that cloud security groups allow the service ports.
+如使用云安全组，请确认已根据连接信息放行服务端口。	If you use cloud security groups, check that they allow the ports listed in the connection details.
+Xray 尚未安装，请运行 adam xray install	Xray is missing. Run adam xray install.
+未检测到 Adam 安装的 Xray 二进制。卸载仍会检查残留的服务单元。	The Adam-managed Xray binary was not found. Uninstall will still check for leftover service units.
+Xray 节点变更失败	Xray node change failed
+新版本未能生效，正在回滚到上一版本	The new version could not be activated. Rolling back to the previous version.
+XanMod 仓库没有当前发行版的软件包，未写入软件源	The XanMod repository has no package for this distribution. No repository configuration was written.
+软件源中没有与本机指令集和发行版兼容的 XanMod 内核包	The repository has no XanMod kernel package compatible with this CPU instruction set and distribution.

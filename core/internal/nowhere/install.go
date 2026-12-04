@@ -199,6 +199,7 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		if err != nil {
 			return "", &netdl.DownloadError{Err: err}
 		}
+		progress("候选二进制已通过发布校验与试运行")
 	}
 	next, err := netdl.ParseVersion(version)
 	if err != nil || next.Major() != 3 || next.Compare(minimum) < 0 {
@@ -381,7 +382,7 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 	if method != "manual" && (chain == "" || key == "") {
 		if method == "letsencrypt-http" || method == "cloudflare-dns" {
 			if _, err := exec.LookPath("certbot"); err != nil {
-				manager := packages.Manager{Distro: service.DetectDistro(""), Name: service.DetectPkgMgr(), Runner: ctl.Runner}
+				manager := packages.Manager{Distro: service.DetectDistro(""), Name: service.DetectPkgMgr(), Runner: ctl.Runner, Progress: ctl.Progress}
 				pkgs := []string{"certbot"}
 				if method == "cloudflare-dns" {
 					pkgs = append(pkgs, "py3-certbot-dns-cloudflare")
@@ -405,7 +406,11 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 	if err != nil {
 		return err
 	}
-	if now := time.Now(); leaf.VerifyHostname(domain) != nil || leaf.NotBefore.After(now) || !leaf.NotAfter.After(now) {
+	now := time.Now()
+	if leaf.NotBefore.After(now) {
+		return fmt.Errorf("Nowhere certificate is not valid yet (notBefore %s); check the system clock", leaf.NotBefore.Format(time.RFC3339))
+	}
+	if leaf.VerifyHostname(domain) != nil || !leaf.NotAfter.After(now) {
 		return fmt.Errorf("Nowhere certificate does not cover %s or is outside its validity period", domain)
 	}
 	values["CRT_VALUE"], values["KEY_PEM_VALUE"] = chain, key

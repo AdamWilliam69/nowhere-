@@ -278,7 +278,11 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	manager := maintenanceManager(executable, stdout, stderr)
+	var progress func(string, ...any)
+	if ui.IsTerminal() && !opts.NonInteractive {
+		progress = (guide{stdout, ui, loc}).serviceProgress
+	}
+	manager := maintenanceManager(executable, stdout, stderr, progress)
 	cancelled := errors.New("restore cancelled")
 	err = manager.Restore(ctx, work, func(names []string) error {
 		for _, name := range names[:min(len(names), 20)] {

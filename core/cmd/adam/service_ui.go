@@ -52,6 +52,19 @@ func (g guide) serviceFailure(err error, control service.Controller, unit, messa
 	return fmt.Errorf("%s: %w", g.loc.T(message), err)
 }
 
+func (g guide) serviceProgress(message string, details ...any) {
+	fmt.Fprintln(g.out, append([]any{g.loc.T(message)}, details...)...)
+}
+
+func (g guide) firewallProvisionHint() {
+	switch service.DetectFirewall() {
+	case "none", "nft":
+		g.print("未检测到 ufw 或 firewalld。可使用主菜单 5 安装防火墙，并检查云安全组是否放行服务端口。")
+	default:
+		g.print("如使用云安全组，请确认已根据连接信息放行服务端口。")
+	}
+}
+
 func (n nowhereCLI) status(ctx context.Context) error {
 	g := guide{n.out, n.ui, n.loc}
 	g.heading("服务状态")

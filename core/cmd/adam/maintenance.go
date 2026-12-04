@@ -88,7 +88,7 @@ func handleLogCleanup(stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer
 	return 0
 }
 
-func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	if len(args) != 1 || (args[0] != "install" && args[0] != "remove") {
 		fmt.Fprintln(stderr, "usage: adam maintain timers <install|remove>")
 		return 1
@@ -99,10 +99,14 @@ func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.L
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	interactive := opts.prompter(stderr).IsTerminal() && !opts.NonInteractive
 	wait, stop := context.WithTimeout(ctx, 30*time.Second)
 	lease, err := lock.Acquire(wait, maintenance.LockPath)
 	stop()
 	if err != nil {
+		if interactive && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			fmt.Fprintln(stderr, loc.T("另一个维护或安装任务正在运行"))
+		}
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -113,6 +117,9 @@ func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.L
 			Init:       service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")),
 			Executable: binary,
 			Runner:     execx.Runner{Out: stdout, Err: stderr},
+		}
+		if interactive {
+			timers.ReportCron = func(path string) { fmt.Fprintln(stdout, loc.T("已写入 cron 维护任务："), path) }
 		}
 		if args[0] == "install" {
 			watchdog, stateErr := maintenance.WatchdogEnabled()
@@ -126,6 +133,9 @@ func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.L
 		}
 	}
 	if err != nil {
+		if interactive && errors.Is(err, maintenance.ErrNoScheduler) {
+			fmt.Fprintln(stderr, loc.T("未检测到可用的维护调度器，可手动执行 adam maintain 或 adam watchdog"))
+		}
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -196,7 +206,11 @@ func runMaintenanceJob(action string, stdout, stderr io.Writer, loc *i18n.Locali
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	manager := maintenanceManager(binary, stdout, stderr)
+	var progress func(string, ...any)
+	if loc != nil {
+		progress = (guide{out: stdout, loc: *loc}).serviceProgress
+	}
+	manager := maintenanceManager(binary, stdout, stderr, progress)
 	if loc != nil {
 		if action == "repair" {
 			fmt.Fprintln(stdout, loc.T("全局一键修复（全部已安装组件）"))
@@ -260,15 +274,15 @@ func runMaintenanceJob(action string, stdout, stderr io.Writer, loc *i18n.Locali
 	return 0
 }
 
-func maintenanceManager(binary string, stdout, stderr io.Writer) maintenance.Manager {
+func maintenanceManager(binary string, stdout, stderr io.Writer, progress func(string, ...any)) maintenance.Manager {
 	init := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
 	runner := execx.Runner{Out: stdout, Err: stderr}
 	return maintenance.Manager{
 		Output:  stdout,
-		Control: service.Controller{Init: init},
+		Control: service.Controller{Init: init, Progress: progress},
 		Timers:  maintenance.Timers{Init: init, Executable: binary, Runner: runner},
 		RepairComponent: func(ctx context.Context, component maintenance.Component, componentInit string) error {
-			control := service.Controller{Init: componentInit, Runner: runner}
+			control := service.Controller{Init: componentInit, Runner: runner, Progress: progress}
 			switch component.Name {
 			case "snell":
 				return snell.Repair(ctx, control)

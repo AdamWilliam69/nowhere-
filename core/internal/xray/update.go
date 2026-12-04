@@ -151,6 +151,7 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 	if err != nil {
 		return "", &netdl.DownloadError{Err: err}
 	}
+	ctl.Report("SHA256 校验通过（官方 .dgst）")
 	nodes, err := loadNodes()
 	if err != nil {
 		return "", err
@@ -213,6 +214,7 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 		}
 		if !automatic {
 			if !hasData("geoip.dat") || !hasData("geosite.dat") {
+				ctl.Report("geo 数据缺失：本次安装先不开启大陆拦截，稍后用 Xray 菜单 15 再开")
 				values["XRAY_CN_BLOCK"] = "0"
 			} else if values["XRAY_CN_BLOCK"] == "" {
 				values["XRAY_CN_BLOCK"] = "1"
@@ -264,8 +266,11 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if err := service.UpgradeBinaryWithCommit(binary, candidate, binary+".previous", restart, health, commit); err != nil {
+	if err := ctl.UpgradeBinaryWithCommit(binary, candidate, binary+".previous", restart, health, commit); err != nil {
 		return "", err
+	}
+	if existing && shouldRun {
+		ctl.Report("现有节点已随新内核重启")
 	}
 	return release.Tag, nil
 }

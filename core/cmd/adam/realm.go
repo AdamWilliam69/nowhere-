@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -37,6 +38,9 @@ func handleRealm(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n
 			Runner: execx.Runner{Out: stdout, Err: stderr},
 		},
 		ui: opts.prompter(stderr), opts: opts, loc: loc, output: stdout,
+	}
+	if screen.ui.IsTerminal() && !opts.NonInteractive {
+		screen.control.Progress = (guide{stdout, screen.ui, loc}).serviceProgress
 	}
 	if len(args) > 0 && args[0] == "auto" {
 		return handleMaintenanceSettings([]string{"setting", "realm", "toggle"}, stdout, stderr, opts, loc)
@@ -170,6 +174,15 @@ func (r realmCLI) run(action string, args []string) error {
 			version, installErr = install()
 		}
 		if installErr != nil {
+			if confirm != nil {
+				if errors.Is(installErr, service.ErrRolledBack) {
+					g.print("新版本失败，已回滚到旧二进制")
+				}
+				if errors.Is(installErr, service.ErrRemovedFailedInstall) {
+					g.print("首次安装失败，已删除新二进制")
+				}
+				return g.serviceFailure(installErr, r.control, "adam-realm", "Realm 安装或更新失败")
+			}
 			return installErr
 		}
 		if version != "" {

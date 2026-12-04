@@ -153,6 +153,13 @@ func repairLocked(ctx context.Context, control service.Controller) error {
 		}
 		return nil
 	})
+	if result == nil && health == nil {
+		for _, node := range listeners[1:] {
+			control.Report("已恢复附加端口", node.port)
+		}
+	} else if len(listeners) > 1 {
+		control.Report("Snell 端口未能全部通过健康检查，请检查各附加实例的日志")
+	}
 	return errors.Join(result, health)
 }
 
@@ -178,7 +185,11 @@ func disableOrphans(ctx context.Context, control service.Controller, admitted ma
 		number, suffix := strings.CutSuffix(unit, ".service")
 		port, err := strconv.ParseUint(number, 10, 16)
 		if found && suffix && err == nil && port > 0 && !admitted[int(port)] {
-			result = errors.Join(result, control.Control(ctx, "disable", fields[0]))
+			err := control.Control(ctx, "disable", fields[0])
+			result = errors.Join(result, err)
+			if err == nil {
+				control.Report("已停用多余的 Snell 附加端口实例：", port)
+			}
 		}
 	}
 	return result

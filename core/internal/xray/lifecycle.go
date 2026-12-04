@@ -76,7 +76,7 @@ func ChinaBlock(ctx context.Context, ctl service.Controller, on bool) error {
 		}
 		values["XRAY_CN_BLOCK"] = "0"
 		if on {
-			ensureGeo(ctx)
+			ensureGeo(ctx, ctl)
 			if !hasData("geoip.dat") || !hasData("geosite.dat") {
 				return fmt.Errorf("Xray China routing requires both geoip.dat and geosite.dat")
 			}

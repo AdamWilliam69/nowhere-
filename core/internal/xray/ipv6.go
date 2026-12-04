@@ -81,6 +81,7 @@ func AdaptIPv6(ctx context.Context, ctl service.Controller, enabled bool) (resul
 			changes = append(changes, change)
 		}
 	}
+	nodesChanged := len(changes) > 0
 	forwards, err := forwardRules()
 	if err != nil {
 		return err
@@ -135,6 +136,9 @@ func AdaptIPv6(ctx context.Context, ctl service.Controller, enabled bool) (resul
 	restarted := false
 	defer func() {
 		if result == nil {
+			if nodesChanged {
+				ctl.Report("Xray 节点的监听地址已按当前 IPv6 状态调整")
+			}
 			return
 		}
 		for i := len(applied) - 1; i >= 0; i-- {

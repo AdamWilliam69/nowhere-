@@ -131,6 +131,9 @@ func (f firewallCLI) run(action, input string) error {
 	if action == "install" && !ports.UFWInstalled() {
 		caps := service.DetectCapabilities("", os.Getenv("SVC_INIT_OVERRIDE"))
 		pkg := packages.Manager{Distro: caps.Distro, Name: caps.PkgMgr, Runner: f.manager.Runner}
+		if interactive {
+			pkg.Progress = g.serviceProgress
+		}
 		if err := pkg.Install(ctx, "ufw"); err != nil {
 			return withHint("ufw 安装失败，请检查软件源和网络", err)
 		}
@@ -160,6 +163,9 @@ func (f firewallCLI) run(action, input string) error {
 	}
 	remove := func(rule string) bool {
 		fmt.Fprintln(f.manager.Output, rule)
+		if interactive {
+			g.print("此规则包含当前 SSH 端口")
+		}
 		return f.confirm(f.loc.T("删除后可能无法再通过 SSH 登录，确认删除？"), false, true)
 	}
 	switch action {
@@ -169,6 +175,13 @@ func (f firewallCLI) run(action, input string) error {
 		}
 		if interactive {
 			var specs []string
+			for _, port := range ssh {
+				specs = append(specs, strconv.Itoa(port)+"/tcp")
+			}
+			if len(specs) > 0 {
+				fmt.Fprintln(g.out, f.loc.T("已确认 SSH 端口放行:"), strings.Join(specs, " "))
+			}
+			specs = specs[:0]
 			for _, entry := range registry.Entries {
 				if entry.Service != "ssh" {
 					specs = append(specs, entry.Spec())

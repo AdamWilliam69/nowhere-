@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,8 @@ import (
 
 func handleClientExport(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	var format string
+	ui := opts.prompter(stderr)
+	interactive := ui.IsTerminal() && !opts.NonInteractive
 	switch len(args) {
 	case 1:
 		format = args[0]
@@ -22,8 +25,11 @@ func handleClientExport(args []string, stdout, stderr io.Writer, opts cliOpts, l
 			fmt.Fprintln(stderr, "usage: adam export <mihomo|singbox|surge>")
 			return 1
 		}
+		if interactive {
+			fmt.Fprintln(stderr, loc.T("导出多客户端配置片段"))
+		}
 		fmt.Fprintln(stderr, "1) Mihomo / Clash Meta\n2) sing-box\n3) Surge\n0)", loc.T("取消"))
-		answer, err := opts.prompter(stderr).Line(loc.T("选择导出格式") + " [0-3]: ")
+		answer, err := ui.Line(loc.T("选择导出格式") + " [0-3]: ")
 		if err != nil && err != io.EOF {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -54,7 +60,11 @@ func handleClientExport(args []string, stdout, stderr io.Writer, opts cliOpts, l
 		_, err = io.WriteString(stdout, data)
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		if interactive && errors.Is(err, clientexport.ErrFormat) {
+			fmt.Fprintln(stderr, loc.T("不支持的导出格式（可用: mihomo / singbox / surge）:"), format)
+		} else {
+			fmt.Fprintln(stderr, err)
+		}
 		return 1
 	}
 	return 0

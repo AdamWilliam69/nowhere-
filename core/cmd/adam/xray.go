@@ -37,6 +37,9 @@ func handleXray(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.
 		control: service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: stdout, Err: stderr}},
 		ui:      opts.prompter(stderr), opts: opts, loc: loc, out: stdout,
 	}
+	if screen.ui.IsTerminal() && !opts.NonInteractive {
+		screen.control.Progress = (guide{stdout, screen.ui, loc}).serviceProgress
+	}
 	var err error
 	if len(args) == 0 || args[0] == "menu" {
 		err = screen.menu()
@@ -197,6 +200,9 @@ func (x xrayCLI) run(action string, args []string) error {
 			return fmt.Errorf("usage: adam xray uninstall [--purge]")
 		}
 		g := guide{x.out, x.ui, x.loc}
+		if x.ui.IsTerminal() && !x.opts.NonInteractive && !xray.Installed() {
+			g.print("未检测到 Adam 安装的 Xray 二进制。卸载仍会检查残留的服务单元。")
+		}
 		ok, err := x.opts.confirmUninstall(x.ui, x.loc, x.out, x.loc.T("确认卸载 Xray（本模块安装的 adam-xray）？")+" [y/N]: ")
 		if err != nil || !ok {
 			return err
@@ -346,6 +352,13 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 		version, installErr = install()
 	}
 	if installErr != nil {
+		if interactive {
+			g := guide{x.out, x.ui, x.loc}
+			if errors.Is(installErr, service.ErrRolledBack) {
+				g.print("新版本失败，已回滚到旧二进制")
+			}
+			return g.serviceFailure(installErr, x.control, "adam-xray", "Xray 安装或更新失败")
+		}
 		return installErr
 	}
 	if version != "" {
@@ -416,6 +429,10 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 		if n.Type == "" {
 			return nil
 		}
+		if (n.Type == "vision" || n.Type == "xhttp-reality") && x.ui.IsTerminal() && !x.opts.NonInteractive &&
+			xray.ClockSync(ctx, x.control) == "no" {
+			guide{x.out, x.ui, x.loc}.print("检测到系统时钟未 NTP 同步！REALITY maxTimeDiff 仅容忍 ±60 秒偏差，建议运行 timedatectl set-ntp true 或 adam xray repair")
+		}
 	}
 	if len(args) != 0 {
 		var err error
@@ -427,6 +444,9 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 	g := guide{x.out, x.ui, x.loc}
 	guided := len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive
 	add := func() (string, error) {
+		if guided && !xray.Installed() {
+			g.print("Xray 尚未安装，请运行 adam xray install")
+		}
 		if guided && n.Type == "xhttp-tls" && n.Certificate == "" {
 			switch n.Issuer {
 			case "cloudflare-dns":
@@ -467,6 +487,7 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 				g.print("证书文件已验证并部署")
 			}
 			g.print("节点已添加并生效")
+			g.firewallProvisionHint()
 			x.printNode(ctx, tag, n)
 			if n.Type == "xhttp-cdn" {
 				g.print("请在 CDN 将回源端口指向节点监听端口（Cloudflare 可用 Origin Rules），并开启 gRPC / HTTP/2 回源")

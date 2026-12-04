@@ -341,6 +341,7 @@ depend() {
 }
 
 var ErrRolledBack = errors.New("rolled back to the previous binary")
+var ErrRemovedFailedInstall = errors.New("removed the new binary after installation failed")
 
 // UpgradeBinary atomically backs up targetBin -> backupBin, installs newBin -> targetBin,
 // runs restartFn & healthFn, and automatically rolls back to backupBin if healthFn fails.
@@ -351,6 +352,14 @@ func UpgradeBinary(targetBin, newBin, backupBin string, restartFn func() error, 
 // UpgradeBinaryWithCommit calls commit after the new binary passes activation and health checks.
 // A commit failure restores the previous binary and service.
 func UpgradeBinaryWithCommit(targetBin, newBin, backupBin string, restartFn, healthFn, commit func() error) error {
+	return upgradeBinaryWithCommit(targetBin, newBin, backupBin, restartFn, healthFn, commit, nil)
+}
+
+func (c Controller) UpgradeBinaryWithCommit(targetBin, newBin, backupBin string, restartFn, healthFn, commit func() error) error {
+	return upgradeBinaryWithCommit(targetBin, newBin, backupBin, restartFn, healthFn, commit, c.Progress)
+}
+
+func upgradeBinaryWithCommit(targetBin, newBin, backupBin string, restartFn, healthFn, commit func() error, report func(string, ...any)) error {
 	if targetBin == newBin || targetBin == backupBin || newBin == backupBin {
 		return fmt.Errorf("new, target and backup binary paths must differ")
 	}
@@ -394,7 +403,13 @@ func UpgradeBinaryWithCommit(targetBin, newBin, backupBin string, restartFn, hea
 		return nil
 	}
 	if !hadPrevious {
-		return errors.Join(failed, os.Remove(targetBin))
+		if err := os.Remove(targetBin); err != nil {
+			return errors.Join(failed, err)
+		}
+		return fmt.Errorf("%w: %w", ErrRemovedFailedInstall, failed)
+	}
+	if report != nil {
+		report("新版本未能生效，正在回滚到上一版本")
 	}
 	if err := atomicWrite(targetBin, previous, 0o755); err != nil {
 		return errors.Join(failed, fmt.Errorf("restore previous binary from %s: %w", backupBin, err))

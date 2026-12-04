@@ -46,6 +46,9 @@ func handleProxy(tunnel bool, args []string, stdout, stderr io.Writer, opts cliO
 			},
 			ui: opts.prompter(stderr), opts: opts, loc: loc, output: stdout,
 		}
+		if screen.interactive() {
+			screen.control.Progress = (guide{stdout, screen.ui, loc}).serviceProgress
+		}
 		if len(args) == 0 || args[0] == "menu" {
 			err = screen.menu()
 		} else {
@@ -387,9 +390,7 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 		if guided {
 			switch action {
 			case "add", "edit":
-				if p.control.Init == "none" {
-					fmt.Fprintln(p.output, p.loc.T("未检测到 systemd 运行环境，已通过 Caddy 配置校验但跳过启动服务"))
-				} else {
+				if p.control.Init != "none" {
 					fmt.Fprintf(p.output, "%s %s → %s\n", p.loc.T("反代站点已生效："), cfg["SITE_DOMAIN"], cfg["SITE_UPSTREAM"])
 				}
 			case "delete":

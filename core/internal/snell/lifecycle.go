@@ -201,7 +201,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 		}
 		return nil
 	}
-	if err := service.UpgradeBinaryWithCommit(Binary, candidate, Binary+".previous", restart, nil, commit); err != nil {
+	if err := control.UpgradeBinaryWithCommit(Binary, candidate, Binary+".previous", restart, nil, commit); err != nil {
 		recovered := errors.Is(err, service.ErrRolledBack)
 		if !installed {
 			cleanupErr := errors.Join((fileEdit{mainConfig, priorConfig}).save(), removeUnits(context.WithoutCancel(ctx), control, []string{"snell"}))

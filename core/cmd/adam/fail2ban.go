@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -42,6 +43,9 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 		return fmt.Errorf("Fail2ban management requires a live host")
 	}
 	if action != "install" && !fail2ban.Installed() {
+		if opts.prompter(stderr).IsTerminal() && !opts.NonInteractive {
+			return fmt.Errorf("%s", loc.T("尚未安装 Fail2ban，请运行 adam f2b install"))
+		}
 		return fmt.Errorf("Fail2ban is not installed; run adam f2b install")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -53,6 +57,7 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 		Runner:  runner,
 	}
 	if opts.prompter(stderr).IsTerminal() && !opts.NonInteractive {
+		manager.Pkg.Progress = (guide{out: stdout, loc: loc}).serviceProgress
 		manager.RecoveryReport = func(message, details string) {
 			fmt.Fprintln(stdout, loc.T(message))
 			if details != "" {
@@ -62,6 +67,9 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 	}
 	switch action {
 	case "status":
+		if opts.prompter(stderr).IsTerminal() && !opts.NonInteractive && !fail2ban.Installed() {
+			fmt.Fprintln(stdout, loc.T("尚未安装 Fail2ban，请运行 adam f2b install"))
+		}
 		return manager.ShowStatus(ctx, stdout)
 	case "live-log":
 		fmt.Fprintln(stdout, loc.T("实时日志（Ctrl+C 返回）"))
@@ -99,6 +107,13 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 			}
 		}
 		summaries, err := manager.Banned(ctx)
+		if interactive && err != nil {
+			if !fail2ban.Installed() {
+				g.print("尚未安装 Fail2ban，请运行 adam f2b install")
+			} else {
+				g.print("无法读取 Fail2ban 封禁列表，请检查服务状态或运行 adam f2b on")
+			}
+		}
 		for _, summary := range summaries {
 			fmt.Fprint(stdout, summary)
 		}
@@ -214,6 +229,9 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 	case "ban", "unban":
 		addr, changeErr := manager.ChangeBan(ctx, action, value)
 		if changeErr != nil {
+			if action == "unban" && ui.IsTerminal() && !opts.NonInteractive {
+				return fmt.Errorf("%s: %w", loc.T("解封失败（该 IP 可能本来就没有被封）"), changeErr)
+			}
 			return changeErr
 		}
 		label := "已封禁"
@@ -251,6 +269,14 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 				"off":       "停用 Fail2ban 失败",
 				"disable":   "停用 Fail2ban 失败",
 			}[action]
+			switch {
+			case errors.Is(err, fail2ban.ErrInstallPackage):
+				hint = "Fail2ban 软件包安装失败，请检查软件源和网络"
+			case errors.Is(err, fail2ban.ErrRemovePackage):
+				hint = "软件包卸载失败，请手动移除 fail2ban"
+			case errors.Is(err, fail2ban.ErrReloadAfterRemoval):
+				hint = "Fail2ban 重启后校验失败，请查看: fail2ban-client status"
+			}
 			if manager.Control.Init == "systemd" && (action == "on" || action == "enable") {
 				hint = "启动失败: journalctl -u fail2ban -n 30 --no-pager"
 			}
@@ -263,6 +289,9 @@ func runFail2ban(action, value string, stdout, stderr io.Writer, opts cliOpts, l
 	if action == "bantime" {
 		value, _ = fail2ban.NormalizeBanTime(value)
 		fmt.Fprintln(stdout, loc.T(message), value)
+		if ui.IsTerminal() && !opts.NonInteractive {
+			fmt.Fprintln(stdout, loc.T("（对之后的新封禁生效）"))
+		}
 	} else {
 		fmt.Fprintln(stdout, loc.T(message))
 	}

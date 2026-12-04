@@ -84,12 +84,15 @@ func repairLocked(ctx context.Context, control service.Controller) error {
 	if _, err := os.Stat(rootMarker); os.IsNotExist(err) {
 		if current, err := service.EnsureSystemUser(ctx, unit); err == nil {
 			name, gid = unit, current
+		} else {
+			control.Report("创建 adam-realm 用户失败，改以 root 运行服务")
 		}
 	}
 	if err := setupService(control.Init, name, gid); err != nil {
 		return err
 	}
 	if control.Init == "none" {
+		control.Report("无 init 环境，Realm 配置已保存，服务未启动")
 		return nil
 	}
 	if len(rules) == 0 {
@@ -99,15 +102,20 @@ func repairLocked(ctx context.Context, control service.Controller) error {
 			}
 		}
 		if control.Control(ctx, "is-enabled", unit) == nil || control.Control(ctx, "is-active", unit) == nil {
-			return control.Control(ctx, "disable", unit)
+			if err := control.Control(ctx, "disable", unit); err != nil {
+				return err
+			}
 		}
+		control.Report("当前没有已启用的转发规则，adam-realm 已停止")
 		return nil
 	}
 	startErr := activate(ctx, control, rules)
 	if startErr == nil || name == "root" {
 		return startErr
 	}
+	control.Report("adam-realm 以专用用户启动失败，改以 root 重试")
 	if err := setupService(control.Init, "root", 0); err != nil {
+		control.Report("改写服务文件失败")
 		return errors.Join(startErr, err)
 	}
 	if err := activate(ctx, control, rules); err != nil {
@@ -117,7 +125,11 @@ func repairLocked(ctx context.Context, control service.Controller) error {
 		}
 		return errors.Join(startErr, err, restore)
 	}
-	return config.WriteAtomic(rootMarker, nil, 0o600)
+	if err := config.WriteAtomic(rootMarker, nil, 0o600); err != nil {
+		return err
+	}
+	control.Report("已记录 root 运行标记，下次安装不再写入专用用户：", rootMarker)
+	return nil
 }
 
 func buildConfig(rules []rule) error {

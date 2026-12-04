@@ -138,10 +138,14 @@ func (f Firewall) Close(ctx context.Context, ranges []PortRange, ssh []int, auth
 		}
 		for _, target := range variants {
 			out, err := f.Runner.CombinedOutput(ctx, "ufw", "delete", "allow", target)
-			if err != nil && !strings.Contains(strings.ToLower(string(out)), "non-existent") {
+			resultText := strings.ToLower(string(out))
+			if err != nil && !strings.Contains(resultText, "non-existent") {
 				result = errors.Join(result, fmt.Errorf("delete UFW rule %s: %w", target, err))
 			}
 			fmt.Fprint(f.Output, string(out))
+			if f.Localize != nil && err == nil && strings.Contains(resultText, "rule deleted") {
+				fmt.Fprintln(f.Output, f.Localize("已删除放行规则:"), target)
+			}
 		}
 	}
 	return result
@@ -194,6 +198,9 @@ func (f Firewall) CloseNumbers(ctx context.Context, input string, ssh []int, aut
 		return err
 	}
 	if !active {
+		if f.Localize != nil {
+			return fmt.Errorf("%s", f.Localize("防火墙未启用时 ufw 不显示规则编号，请改用「按端口」删除"))
+		}
 		return fmt.Errorf("UFW rule numbers are only available while the firewall is active")
 	}
 	getRules := func() (map[int]numberedRule, error) {
@@ -207,7 +214,11 @@ func (f Firewall) CloseNumbers(ctx context.Context, input string, ssh []int, aut
 	for _, n := range numbers {
 		rule, exists := rules[n]
 		if !exists {
-			fmt.Fprintf(f.Output, "UFW rule %d was not found\n", n)
+			if f.Localize != nil {
+				fmt.Fprintln(f.Output, "#"+strconv.Itoa(n), f.Localize("不存在，已跳过"))
+			} else {
+				fmt.Fprintf(f.Output, "UFW rule %d was not found\n", n)
+			}
 			continue
 		}
 		if rule.ssh && !authorize(rule.text) {
@@ -222,6 +233,9 @@ func (f Firewall) CloseNumbers(ctx context.Context, input string, ssh []int, aut
 		}
 		if err := f.Runner.Run(ctx, "ufw", "--force", "delete", strconv.Itoa(n)); err != nil {
 			return err
+		}
+		if f.Localize != nil {
+			fmt.Fprintln(f.Output, f.Localize("已删除放行规则:"), "#"+strconv.Itoa(n))
 		}
 	}
 	return nil

@@ -28,6 +28,7 @@ type Timers struct {
 	Init       string
 	Executable string
 	Runner     execx.Runner
+	ReportCron func(string)
 }
 
 func WatchdogEnabled() (bool, error) {
@@ -121,11 +122,23 @@ func (t Timers) installCron(watchdog bool) error {
 		if err := editAlpineCron(entries); err != nil {
 			return err
 		}
-		return removeIfPresent(cronFile)
+		if err := removeIfPresent(cronFile); err != nil {
+			return err
+		}
+		if t.ReportCron != nil {
+			t.ReportCron(alpineCrontab)
+		}
+		return nil
 	}
 	if st, err := os.Stat(filepath.Dir(cronFile)); err == nil && st.IsDir() {
 		const header = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
-		return writeSchedule(cronFile, header+cronEntries(command, "root ", watchdog))
+		if err := writeSchedule(cronFile, header+cronEntries(command, "root ", watchdog)); err != nil {
+			return err
+		}
+		if t.ReportCron != nil {
+			t.ReportCron(cronFile)
+		}
+		return nil
 	}
 	return ErrNoScheduler
 }

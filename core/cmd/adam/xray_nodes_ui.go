@@ -237,7 +237,7 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 		return err
 	}
 	if err := xray.EditNode(ctx, x.control, tag, edit); err != nil {
-		return err
+		return g.serviceFailure(err, x.control, "adam-xray", "Xray 节点变更失败")
 	}
 	g.print("节点已热更新，请重新导入下方最新分享链接：")
 	x.printNode(ctx, tag, xray.NodeOptions{Type: kind, Domain: values["N_DOMAIN"]})

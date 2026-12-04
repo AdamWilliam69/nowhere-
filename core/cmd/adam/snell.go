@@ -56,6 +56,9 @@ func (s snellCLI) run(action string, args []string) error {
 		return s.showPorts()
 	case "config", "info":
 		lines, err := snell.ClientLines(ctx)
+		if err != nil && s.interactive() && !exists(snell.Binary) {
+			return fmt.Errorf("%s: %w", s.loc.T("Snell 尚未安装，请运行 adam snell install"), err)
+		}
 		if s.interactive() && err == nil {
 			fmt.Fprintln(s.out, s.loc.T("配置文件 :"), snellConfigPath)
 		}
@@ -87,6 +90,14 @@ func (s snellCLI) run(action string, args []string) error {
 		version, err := snell.Update(ctx, s.control, s.updateUI())
 		if err == nil && version != "" {
 			fmt.Fprintln(s.out, "Snell "+version)
+			if s.interactive() {
+				fmt.Fprintln(s.out, s.loc.T("Snell 二进制已更新到"), version)
+				if s.control.Init == "none" {
+					fmt.Fprintln(s.out, s.loc.T("无 init 环境，Snell 服务未启动"))
+				}
+			}
+		} else if err != nil && s.interactive() {
+			return (guide{s.out, s.ui, s.loc}).serviceFailure(err, s.control, "snell", "Snell 更新失败")
 		}
 		return err
 	case "del-port":
@@ -302,6 +313,9 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 	switch action {
 	case "reconfig":
 		if err := snell.Configure(ctx, s.control, "edit", changes, values); err != nil {
+			if s.interactive() && len(args) == 0 {
+				return (guide{s.out, s.ui, s.loc}).serviceFailure(err, s.control, "snell", "Snell 主端口配置未能应用")
+			}
 			return err
 		}
 		if len(args) == 0 && s.interactive() {
@@ -315,6 +329,10 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 			return fmt.Errorf("client settings belong to snell reconfig")
 		}
 		if err := snell.Configure(ctx, s.control, "add", changes, nil); err != nil {
+			if s.interactive() && len(args) == 0 {
+				unit := "snell-port@" + strconv.Itoa(changes.Port)
+				return (guide{s.out, s.ui, s.loc}).serviceFailure(err, s.control, unit, "Snell 附加端口未能应用")
+			}
 			return err
 		}
 		if len(args) == 0 && s.interactive() {
@@ -409,7 +427,7 @@ func (s snellCLI) auto(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(s.out, s.loc.T("自动更新 :"), menuState(s.loc, onOff(state["SNELL_AUTO_UPDATE"] == "1")),
+		fmt.Fprintln(s.out, s.loc.T("自动更新 :"), s.loc.T(onOff(state["SNELL_AUTO_UPDATE"] == "1")),
 			s.loc.T("版本通道 :"), firstValue(state["SNELL_CHANNEL"], "beta"))
 		action, err = g.choose("自动更新", "0",
 			choice{"on", "开启自动更新"}, choice{"off", "关闭自动更新"},
@@ -461,6 +479,9 @@ func (s snellCLI) showPorts() error {
 func (s snellCLI) deletePort(ctx context.Context, args []string) error {
 	rows, err := snell.Listeners()
 	if err != nil {
+		if s.interactive() && !exists(snellConfigPath) {
+			return fmt.Errorf("%s: %w", s.loc.T("没有找到任何端口配置"), err)
+		}
 		return err
 	}
 	if len(args) > 1 {
@@ -528,6 +549,9 @@ func (s snellCLI) deletePort(ctx context.Context, args []string) error {
 		return s.uninstall(ctx)
 	}
 	if err := snell.Configure(ctx, s.control, "delete", snell.Config{Port: target}, nil); err != nil {
+		if s.interactive() {
+			return g.serviceFailure(err, s.control, "snell", "Snell 端口删除失败")
+		}
 		return err
 	}
 	if s.interactive() {

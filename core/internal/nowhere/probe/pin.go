@@ -40,33 +40,43 @@ func ReadPin() string {
 }
 
 func RefreshPin(ctx context.Context, init string) (string, error) {
+	pin, _, err := RefreshPinSource(ctx, init)
+	return pin, err
+}
+
+func RefreshPinSource(ctx context.Context, init string) (string, bool, error) {
 	role, _ := os.ReadFile("/etc/nowhere/role")
 	cfg, err := config.ParseSafeEnvFile("/etc/nowhere/nowhere.env", nil)
 	if os.IsNotExist(err) || strings.TrimSpace(string(role)) == "egress" {
-		return "", nil
+		return "", false, nil
 	}
 	if err != nil || cfg["TLS_MODE_VALUE"] != "1" {
-		return "", err
+		return "", false, err
 	}
-	pin := CurrentPin(ctx, init, cfg)
+	pin, journal := currentPinSource(ctx, init, cfg)
 	if pin == "" {
-		return "", fmt.Errorf("could not observe the current Nowhere TLS pin")
+		return "", false, fmt.Errorf("could not observe the current Nowhere TLS pin")
 	}
 	content := fmt.Sprintf("fingerprint=%s\nupdated=%s\nnote=tls=1 fingerprint changes on every restart; update client pins\n", pin, time.Now().Format("2006-01-02 15:04:05 MST"))
-	return pin, config.WriteAtomic(PinPath, []byte(content), 0o600)
+	return pin, journal, config.WriteAtomic(PinPath, []byte(content), 0o600)
 }
 
 // CurrentPin observes the current service instance and falls back to a local TCP probe.
 func CurrentPin(ctx context.Context, init string, cfg map[string]string) string {
+	pin, _ := currentPinSource(ctx, init, cfg)
+	return pin
+}
+
+func currentPinSource(ctx context.Context, init string, cfg map[string]string) (string, bool) {
 	if init == "systemd" {
 		if pin := journalPin(ctx); pin != "" {
-			return pin
+			return pin, true
 		}
 	}
 	if cfg["NET_VALUE"] != "udp" || cfg["PORT_MODE_VALUE"] == "split" {
-		return probePin(ctx, cfg)
+		return probePin(ctx, cfg), false
 	}
-	return ""
+	return "", false
 }
 
 func journalPin(ctx context.Context) string {

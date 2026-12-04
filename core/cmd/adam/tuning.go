@@ -8,12 +8,14 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -80,7 +82,15 @@ func (t tuningCLI) run(action string, args []string) error {
 		if len(args) != 1 {
 			return fmt.Errorf("usage: adam tune prefer [ipv4|ipv6|restore]")
 		}
-		return t.manager.SetPreference(ctx, args[0])
+		var report func(string)
+		if t.interactive() {
+			report = func(key string) { fmt.Fprintln(t.out, t.loc.T(key)) }
+		}
+		err := t.manager.SetPreference(ctx, args[0], report)
+		if err == nil && report != nil && args[0] != "restore" {
+			fmt.Fprintf(t.out, t.loc.T("已设为 %s 优先。对新启动的程序生效，已运行的服务需要重启。")+"\n", strings.ToUpper(args[0]))
+		}
+		return err
 	case "ipv6":
 		if len(args) == 0 {
 			var err error
@@ -107,7 +117,11 @@ func (t tuningCLI) run(action string, args []string) error {
 		if err != nil || !ok {
 			return err
 		}
-		return t.manager.RemoveXanmod(ctx)
+		var report func(string, ...any)
+		if t.interactive() {
+			report = func(key string, args ...any) { fmt.Fprintf(t.out, t.loc.T(key)+"\n", args...) }
+		}
+		return t.manager.RemoveXanmod(ctx, report)
 	default:
 		return fmt.Errorf("unknown tuning command %q", action)
 	}
@@ -225,7 +239,7 @@ func (t tuningCLI) setDNS(ctx context.Context, servers []string, dot bool) error
 			"此时改系统 DNS 会让它失效或互相打架，已中止。请先执行 cnblock close，或改它的上游 DNS")
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", t.loc.T("DNS 设置失败，请检查配置路径的写权限和挂载状态"), err)
 	}
 	if changed.Resolved {
 		fmt.Fprintln(t.out, t.loc.T("已通过 systemd-resolved 设置 DNS:"), strings.Join(changed.Servers, " "))
@@ -261,7 +275,10 @@ func (t tuningCLI) restoreDNS(ctx context.Context) error {
 	if err == nil && !restored.DropInRemoved && !restored.FileRestored {
 		g.print("没有本脚本做过的 DNS 改动可恢复")
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("%s: %w", t.loc.T("DNS 恢复失败，请检查配置路径的写权限和挂载状态"), err)
+	}
+	return nil
 }
 
 func (t tuningCLI) dnsPrompt(ctx context.Context) ([]string, bool, error) {
@@ -343,6 +360,10 @@ func (t tuningCLI) ipv6(ctx context.Context, mode string) error {
 		}
 	}
 	ctl := t.manager.Control
+	var adjusted []string
+	if t.interactive() {
+		ctl.Progress = func(label string, _ ...any) { adjusted = append(adjusted, label) }
+	}
 	dualStack := func(ctx context.Context, enable bool) bool {
 		if !enable {
 			return false
@@ -357,6 +378,19 @@ func (t tuningCLI) ipv6(ctx context.Context, mode string) error {
 	})
 	if t.interactive() {
 		g := guide{t.out, t.ui, t.loc}
+		if err == nil {
+			g.print(adjusted...)
+			if mode != "on" && nowhere.Role() == "portal" {
+				values, _ := nowhere.Settings("portal")
+				for _, key := range []string{"LISTEN_HOST_VALUE", "DIAL_VALUE", "DIAL6_VALUE"} {
+					ip, err := netip.ParseAddr(strings.Trim(values[key], "[]"))
+					if err == nil && ip.Is6() && !ip.IsUnspecified() {
+						g.print("检测到 Nowhere 配置含显式 IPv6 地址，禁用 IPv6 后可能需要通过 adam reconfig 调整监听/出站地址")
+						break
+					}
+				}
+			}
+		}
 		switch {
 		case err != nil && mode == "on":
 			g.print("恢复失败：可能有其他 sysctl 配置文件也禁用了 IPv6（grep -r disable_ipv6 /etc/sysctl.d /etc/sysctl.conf）")
@@ -406,6 +440,9 @@ func (t tuningCLI) status(ctx context.Context) error {
 func (t tuningCLI) xanmod(ctx context.Context) error {
 	host, err := t.manager.XanmodHost(ctx)
 	if err != nil {
+		if t.interactive() && (runtime.GOARCH == "arm64" || runtime.GOARCH == "arm") {
+			fmt.Fprintln(t.out, t.loc.T("ARM 主机可使用「TCP 调优」配置发行版内核支持的 BBR 和队列规则"))
+		}
 		return err
 	}
 	g := guide{t.out, t.ui, t.loc}
@@ -427,13 +464,22 @@ func (t tuningCLI) xanmod(ctx context.Context) error {
 	kernel, _ := t.manager.Runner.Output(ctx, "uname", "-r")
 	fmt.Fprintf(t.out, "%s%d    %s %s %s    %s %s\n", t.loc.T("CPU 指令集等级: x86-64-v"), host.CPU,
 		t.loc.T("发行版:"), host.Distro, host.Codename, t.loc.T("当前内核:"), strings.TrimSpace(string(kernel)))
+	if t.interactive() {
+		if installed := t.manager.InstalledKernelPackages(ctx, "linux-*xanmod*"); len(installed) > 0 {
+			fmt.Fprintln(t.out, t.loc.T("已安装的 XanMod 包:"), strings.Join(installed, " "))
+		}
+	}
 	g.print("更换内核有风险：请确认服务商面板有 VNC / 救援模式，万一新内核起不来可以回到旧内核")
 	ok, err := t.confirm("继续安装 / 更新 XanMod 内核？", false, true)
 	if err != nil || !ok {
 		g.print("已取消")
 		return err
 	}
-	name, err := t.manager.InstallXanmod(ctx, host)
+	var report func(string)
+	if t.interactive() {
+		report = func(key string) { fmt.Fprintln(t.out, t.loc.T(key)) }
+	}
+	name, err := t.manager.InstallXanmod(ctx, host, report)
 	if err != nil {
 		return err
 	}

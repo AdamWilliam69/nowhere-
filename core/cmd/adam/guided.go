@@ -221,7 +221,7 @@ func maybeEnableScriptUpdates(ctx context.Context, g guide, stderr io.Writer, as
 	if err != nil {
 		return
 	}
-	manager := maintenanceManager(executable, g.out, stderr)
+	manager := maintenanceManager(executable, g.out, stderr, nil)
 	err = manager.AskScriptUpdates(ctx, func() (bool, error) {
 		if assumeYes {
 			return true, nil

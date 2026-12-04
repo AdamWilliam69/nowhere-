@@ -149,7 +149,7 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 		}
 		blockChina := state["XRAY_CN_BLOCK"] != "0"
 		if blockChina {
-			ensureGeo(ctx)
+			ensureGeo(ctx, ctl)
 		}
 		files, err := baseChanges(forwards, blockChina, gid)
 		if err != nil {
@@ -214,6 +214,9 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 		}
 	}
 	if ctl.Init == "none" || (!repair && !running) {
+		if ctl.Init == "none" && active {
+			ctl.Report("无 init 环境，Xray 配置校验通过，服务未启动")
+		}
 		return nil
 	}
 	if repair {
@@ -230,8 +233,11 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 		}
 		if !active {
 			if ctl.Control(ctx, "is-enabled", unit) == nil || running {
-				return ctl.Control(ctx, "disable", unit)
+				if err := ctl.Control(ctx, "disable", unit); err != nil {
+					return err
+				}
 			}
+			ctl.Report("当前没有节点与转发规则，Xray 服务已停止")
 			return nil
 		}
 		_ = ctl.Control(ctx, "reset-failed", unit)
@@ -361,7 +367,7 @@ func hasData(name string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
-func ensureGeo(ctx context.Context) {
+func ensureGeo(ctx context.Context, ctl service.Controller) {
 	client := netdl.New()
 	for _, asset := range []struct{ name, url string }{
 		{"geoip.dat", "https://github.com/v2fly/geoip/releases/latest/download/geoip.dat"},
@@ -380,6 +386,7 @@ func ensureGeo(ctx context.Context) {
 			if err := client.Download(ctx, asset.url, dest, fields[0], 128<<20); err == nil {
 				if stat, err := os.Stat(dest); err == nil && stat.Size() > 10240 {
 					_ = service.ProtectPath(dest, 0o644, 0)
+					ctl.Report("geo 数据已就位（官方 .sha256sum 校验通过）", asset.name)
 					break
 				}
 				_ = os.Remove(dest)

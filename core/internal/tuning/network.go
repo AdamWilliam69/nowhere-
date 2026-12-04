@@ -44,14 +44,27 @@ func acquire(ctx context.Context) (*os.File, error) {
 	return lock.Acquire(wait, "/run/adam-tuning.lock")
 }
 
-func (m Manager) SetPreference(ctx context.Context, family string) error {
+func (m Manager) SetPreference(ctx context.Context, family string, report func(string)) error {
 	lease, err := acquire(ctx)
 	if err != nil {
 		return err
 	}
 	defer lease.Close()
 	if family == "restore" {
-		return restoreOriginal(gai, gaiBackup, false)
+		_, saved := os.Lstat(gaiBackup)
+		_, absent := os.Lstat(gaiBackup + ".absent")
+		err := restoreOriginal(gai, gaiBackup, false)
+		if err == nil && report != nil {
+			switch {
+			case saved == nil:
+				report("已恢复原来的 /etc/gai.conf")
+			case absent == nil:
+				report("已恢复（原系统没有 /etc/gai.conf，已删除）")
+			default:
+				report("没有本脚本做过的优先级改动可恢复")
+			}
+		}
+		return err
 	}
 	if family != "ipv4" && family != "ipv6" {
 		return fmt.Errorf("IP preference must be ipv4, ipv6 or restore")

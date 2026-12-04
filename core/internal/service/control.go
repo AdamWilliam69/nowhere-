@@ -15,8 +15,15 @@ import (
 var serviceName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9@._-]*$`)
 
 type Controller struct {
-	Init   string
-	Runner execx.Runner
+	Init     string
+	Runner   execx.Runner
+	Progress func(string, ...any)
+}
+
+func (c Controller) Report(label string, details ...any) {
+	if c.Progress != nil {
+		c.Progress(label, details...)
+	}
 }
 
 // Control performs one service action through the detected init system.

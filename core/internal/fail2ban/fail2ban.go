@@ -26,6 +26,10 @@ type Manager struct {
 	RecoveryReport func(message, details string)
 }
 
+var ErrInstallPackage = errors.New("failed to install the Fail2ban package")
+var ErrRemovePackage = errors.New("failed to remove the Fail2ban package")
+var ErrReloadAfterRemoval = errors.New("failed to reload Fail2ban after removing the managed jail")
+
 func Installed() bool {
 	_, err := exec.LookPath("fail2ban-client")
 	return err == nil
@@ -45,7 +49,7 @@ func (m Manager) Install(ctx context.Context, protectSSHClient bool) error {
 		pkgs = append(pkgs, "nftables")
 	}
 	if err := m.Pkg.Install(ctx, pkgs...); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrInstallPackage, err)
 	}
 	if client, ok := SSHClient(); ok && protectSSHClient && !ignored(settings.IgnoreIP, client) {
 		settings.IgnoreIP += " " + client.String()
@@ -409,9 +413,15 @@ func (m Manager) Uninstall(ctx context.Context, removePackage bool) error {
 		return err
 	}
 	if removePackage {
-		return m.Pkg.Remove(ctx, "fail2ban")
+		if err := m.Pkg.Remove(ctx, "fail2ban"); err != nil {
+			return fmt.Errorf("%w: %w", ErrRemovePackage, err)
+		}
+		return nil
 	}
-	return m.activate(ctx, false)
+	if err := m.activate(ctx, false); err != nil {
+		return fmt.Errorf("%w: %w", ErrReloadAfterRemoval, err)
+	}
+	return nil
 }
 
 func hasManagedJail() bool {

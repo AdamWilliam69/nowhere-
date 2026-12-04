@@ -82,7 +82,9 @@ func (m Manager) InstallTCPFit(ctx context.Context, review func(version string, 
 	}
 	if review != nil {
 		installed, err := readOriginal(TCPFitPath)
-		ok, reviewErr := review(string(version[1]), err == nil && bytes.Equal(installed, data))
+		info, statErr := os.Lstat(TCPFitPath)
+		identical := err == nil && statErr == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 && bytes.Equal(installed, data)
+		ok, reviewErr := review(string(version[1]), identical)
 		if reviewErr != nil || !ok {
 			return "", reviewErr
 		}
@@ -166,7 +168,7 @@ func cpuLevel() int {
 	return level
 }
 
-func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost) (string, error) {
+func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost, report func(string)) (string, error) {
 	lease, err := acquire(ctx)
 	if err != nil {
 		return "", err
@@ -189,10 +191,16 @@ func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost) (string, er
 		}
 	}
 	if suite == "" {
+		if report != nil {
+			report("XanMod 仓库没有当前发行版的软件包，未写入软件源")
+		}
 		return "", fmt.Errorf("XanMod has no repository suite for %s", host.Codename)
 	}
 	manager := packages.Manager{Distro: host.Distro, Name: "apt", Runner: m.Runner}
 	if err := manager.Install(ctx, "gnupg", "ca-certificates"); err != nil {
+		if report != nil {
+			report("依赖安装失败，请检查软件源与网络")
+		}
 		return "", err
 	}
 	key, err := client.Read(ctx, "https://dl.xanmod.org/archive.key", 128<<10)
@@ -229,7 +237,11 @@ func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost) (string, er
 		}
 	}
 	rollback := func(cause error) (string, error) {
-		return "", errors.Join(cause, replaceFile(xanmodList, previousList), replaceFile(xanmodKey, previousKey))
+		restore := errors.Join(replaceFile(xanmodList, previousList), replaceFile(xanmodKey, previousKey))
+		if restore == nil && report != nil {
+			report("已恢复原有 XanMod 软件源配置")
+		}
+		return "", errors.Join(cause, restore)
 	}
 	if err := config.WriteAtomic(xanmodKey, keyring, 0o644); err != nil {
 		return "", err
@@ -237,6 +249,9 @@ func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost) (string, er
 	aptSource := "deb [arch=amd64 signed-by=" + xanmodKey + "] https://deb.xanmod.org " + suite + " main\n"
 	if err := config.WriteAtomic(xanmodList, []byte(aptSource), 0o644); err != nil {
 		return rollback(err)
+	}
+	if report != nil {
+		report("正在更新软件包列表 ...")
 	}
 	if err := m.Runner.Run(ctx, "apt-get", "update", "-qq"); err != nil {
 		return rollback(err)
@@ -253,51 +268,67 @@ func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost) (string, er
 		apt := m.Runner
 		apt.Env = append(append([]string{}, apt.Env...), "DEBIAN_FRONTEND=noninteractive")
 		if err := apt.Run(ctx, "apt-get", "install", "-y", "--", name); err != nil {
+			if report != nil {
+				report("内核包安装失败")
+			}
 			return rollback(err)
 		}
 		return name, nil
 	}
-	return rollback(fmt.Errorf("no compatible XanMod package is available"))
+	if report != nil {
+		report("软件源中没有与本机指令集和发行版兼容的 XanMod 内核包")
+	}
+	return rollback(fmt.Errorf("no compatible XanMod package is available for x86-64-v%s on %s", cpu, host.Codename))
 }
 
-func (m Manager) RemoveXanmod(ctx context.Context) error {
+func (m Manager) InstalledKernelPackages(ctx context.Context, pattern string) []string {
+	out, _ := m.Runner.Output(ctx, "dpkg-query", "-W", "-f=${Status} ${Package}\\n", pattern)
+	var names []string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 4 && fields[0] == "install" && fields[2] == "installed" && safePackage.MatchString(fields[3]) {
+			names = append(names, fields[3])
+		}
+	}
+	return names
+}
+
+func (m Manager) RemoveXanmod(ctx context.Context, report func(string, ...any)) error {
 	lease, err := acquire(ctx)
 	if err != nil {
 		return err
 	}
 	defer lease.Close()
-	list := func(pattern string) []string {
-		out, _ := m.Runner.Output(ctx, "dpkg-query", "-W", "-f=${Status} ${Package}\\n", pattern)
-		var names []string
-		for line := range strings.SplitSeq(string(out), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) == 4 && fields[0] == "install" && fields[2] == "installed" && safePackage.MatchString(fields[3]) {
-				names = append(names, fields[3])
-			}
-		}
-		return names
-	}
 	var pkgs []string
-	for _, name := range list("linux-*xanmod*") {
+	for _, name := range m.InstalledKernelPackages(ctx, "linux-*xanmod*") {
 		if strings.Contains(name, "xanmod") {
 			pkgs = append(pkgs, name)
 		}
 	}
 	if len(pkgs) == 0 {
+		if report != nil {
+			report("没有检测到已安装的 XanMod 内核包")
+		}
 		return nil
 	}
 	boot := false
-	for _, name := range list("linux-image-*") {
+	for _, name := range m.InstalledKernelPackages(ctx, "linux-image-*") {
 		if strings.Contains(name, "xanmod") || strings.Contains(name, "-unsigned") || strings.HasSuffix(name, "-dbg") {
 			continue
 		}
 		image := "/boot/vmlinuz-" + strings.TrimPrefix(name, "linux-image-")
 		if info, err := os.Stat(image); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			if report != nil {
+				report("检查到可启动的发行版内核：%s", image)
+			}
 			boot = true
 			break
 		}
 	}
 	if !boot {
+		if report != nil {
+			report("请先安装发行版内核：Debian 用 apt install linux-image-amd64，Ubuntu 用 apt install linux-image-generic")
+		}
 		return fmt.Errorf("no other installed bootable kernel was found")
 	}
 	apt := m.Runner
@@ -307,10 +338,17 @@ func (m Manager) RemoveXanmod(ctx context.Context) error {
 	}
 	if _, err := exec.LookPath("update-grub"); err == nil {
 		if err := m.Runner.Run(ctx, "update-grub"); err != nil {
+			if report != nil {
+				report("update-grub 执行失败！请手动检查 /boot/grub/grub.cfg 后再重启")
+			}
 			return err
 		}
 	}
-	return errors.Join(replaceFile(xanmodList, nil), replaceFile(xanmodKey, nil))
+	err = errors.Join(replaceFile(xanmodList, nil), replaceFile(xanmodKey, nil))
+	if err == nil && report != nil {
+		report("XanMod 内核已卸载，重启后生效")
+	}
+	return err
 }
 
 func readOptional(path string) ([]byte, error) {

@@ -63,7 +63,10 @@ func IssueWithDNS(ctx context.Context, control service.Controller, method, domai
 		return Certificate{}, err
 	}
 	now := time.Now()
-	if err := info.VerifyHostname(domain); err != nil || now.Before(info.NotBefore) || !now.Before(info.NotAfter) {
+	if now.Before(info.NotBefore) {
+		return Certificate{}, fmt.Errorf("issued certificate is not valid yet (notBefore %s); check the system clock", info.NotBefore.Format(time.RFC3339))
+	}
+	if err := info.VerifyHostname(domain); err != nil || !now.Before(info.NotAfter) {
 		return Certificate{}, fmt.Errorf("issued certificate cannot verify the domain or is outside its validity period")
 	}
 	if err := cert.KeyMatches(result.Chain, result.Key); err != nil {

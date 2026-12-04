@@ -183,21 +183,27 @@ func Links(ctx context.Context, init string) (sharelink.Links, error) {
 }
 
 func Fingerprint(ctx context.Context, init string) (string, error) {
+	pin, _, err := FingerprintSource(ctx, init)
+	return pin, err
+}
+
+func FingerprintSource(ctx context.Context, init string) (string, bool, error) {
 	if Role() == "egress" {
-		return "", fmt.Errorf("fingerprint is available on the Nowhere Portal")
+		return "", false, fmt.Errorf("fingerprint is available on the Nowhere Portal")
 	}
 	values, err := Settings("portal")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if values["TLS_MODE_VALUE"] == "2" {
 		path := values["CRT_RUNTIME_VALUE"]
 		if path == "" {
 			path = values["CRT_VALUE"]
 		}
-		return cert.FingerprintSHA256(path)
+		pin, err := cert.FingerprintSHA256(path)
+		return pin, false, err
 	}
-	return probe.RefreshPin(ctx, init)
+	return probe.RefreshPinSource(ctx, init)
 }
 
 func Restart(ctx context.Context, ctl service.Controller) error {

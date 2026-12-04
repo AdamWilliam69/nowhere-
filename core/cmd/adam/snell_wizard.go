@@ -105,6 +105,12 @@ func (s snellCLI) printInstall(ctx context.Context, version string) error {
 	if err != nil {
 		return err
 	}
+	if s.control.Init == "none" {
+		g.print("无 init 环境，Snell 服务未启动")
+	} else {
+		g.print("已启动并监听 TCP")
+		g.firewallProvisionHint()
+	}
 	for _, listener := range listeners {
 		fmt.Fprintf(s.out, "  %s : TCP %d · mode %s · %s %s\n", s.loc.T("监听"), listener.Port, listener.Mode, s.loc.T("DNS 偏好"), listener.DNS)
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
+	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 )
 
@@ -95,7 +96,7 @@ func (m maintenanceUI) setting(args []string) error {
 			if err != nil {
 				return err
 			}
-			manager := maintenanceManager(executable, m.out, m.err)
+			manager := maintenanceManager(executable, m.out, m.err, nil)
 			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 			defer cancel()
 			enabled, err := manager.SetPreference(ctx, p, args[1])
@@ -131,7 +132,7 @@ func (m maintenanceUI) githubToken(args []string) error {
 	}
 	var token string
 	if len(args) != 0 && args[0] == "status" {
-		source, err := maintenance.GitHubTokenConfigured()
+		source, _, err := maintenance.GitHubTokenConfigured()
 		if err != nil {
 			return err
 		}
@@ -148,7 +149,16 @@ func (m maintenanceUI) githubToken(args []string) error {
 		g := guide{m.out, m.ui, m.loc}
 		g.heading("配置只读 GitHub Token（可选）")
 		g.print("仅对 https://api.github.com/ 注入 Bearer Token，避免共享 VPS 出口 IP 触发 60 次/小时匿名限流；留空输入 clear 可清除")
-		var err error
+		source, length, err := maintenance.GitHubTokenConfigured()
+		if err != nil {
+			return err
+		}
+		switch source {
+		case "environment":
+			fmt.Fprintf(m.out, m.loc.T("来自环境变量（长度 %d）")+"\n", length)
+		case "saved":
+			fmt.Fprintf(m.out, m.loc.T("已配置（长度 %d）")+"\n", length)
+		}
 		token, err = m.ui.Secret(m.loc.T("输入只读 GitHub Token（或输入 clear 清除，直接回车取消）:") + " ")
 		if err != nil {
 			return err
@@ -159,6 +169,9 @@ func (m maintenanceUI) githubToken(args []string) error {
 		}
 		if token == "clear" {
 			token = ""
+		}
+		if token != "" && !netdl.ValidGitHubToken(token) {
+			return fmt.Errorf("%s", m.loc.T("Token 格式无效（仅允许字母/数字/_.-，长度 10-256）"))
 		}
 	}
 	if err := maintenance.SaveGitHubToken(context.Background(), token); err != nil {

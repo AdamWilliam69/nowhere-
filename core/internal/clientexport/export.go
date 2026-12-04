@@ -3,6 +3,7 @@ package clientexport
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/netdl"
 )
+
+var ErrFormat = errors.New("unsupported client export format")
 
 type xrayNode struct {
 	port   int
@@ -35,7 +38,7 @@ func Render(ctx context.Context, format, root, version string) (string, error) {
 	switch format {
 	case "mihomo", "clash", "singbox", "sing-box", "surge":
 	default:
-		return "", fmt.Errorf("unsupported client export format %q", format)
+		return "", fmt.Errorf("%w %q", ErrFormat, format)
 	}
 	st := load(ctx, root)
 	switch format {
