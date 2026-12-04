@@ -141,6 +141,9 @@ func (m maintenanceUI) githubToken(args []string) error {
 		if m.opts.NonInteractive || !m.ui.IsTerminal() {
 			return fmt.Errorf("GitHub token entry requires a terminal")
 		}
+		g := guide{m.out, m.ui, m.loc}
+		g.heading("配置只读 GitHub Token（可选）")
+		g.print("仅对 https://api.github.com/ 注入 Bearer Token，避免共享 VPS 出口 IP 触发 60 次/小时匿名限流；留空输入 clear 可清除")
 		var err error
 		token, err = m.ui.Secret(m.loc.T("输入只读 GitHub Token（或输入 clear 清除，直接回车取消）:") + " ")
 		if err != nil {
@@ -154,7 +157,17 @@ func (m maintenanceUI) githubToken(args []string) error {
 			token = ""
 		}
 	}
-	return maintenance.SaveGitHubToken(context.Background(), token)
+	if err := maintenance.SaveGitHubToken(context.Background(), token); err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		message := "GitHub Token 已保存（0600 权限，仅对 api.github.com 生效）"
+		if token == "" {
+			message = "已清除 GitHub Token"
+		}
+		fmt.Fprintln(m.out, m.loc.T(message))
+	}
+	return nil
 }
 
 func (m maintenanceUI) notification(args []string) error {

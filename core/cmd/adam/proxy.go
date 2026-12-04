@@ -369,8 +369,25 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 	}
 	if err == nil {
 		fmt.Fprintln(p.output, id)
-		if guided && (action == "add" || action == "edit") {
-			fmt.Fprintf(p.output, "%s %s → %s\n", p.loc.T("反代站点已生效："), cfg["SITE_DOMAIN"], cfg["SITE_UPSTREAM"])
+		if guided {
+			switch action {
+			case "add", "edit":
+				fmt.Fprintf(p.output, "%s %s → %s\n", p.loc.T("反代站点已生效："), cfg["SITE_DOMAIN"], cfg["SITE_UPSTREAM"])
+			case "delete":
+				fmt.Fprint(p.output, p.loc.T("已删除反代站点 "), id, "\n")
+			case "toggle":
+				sites, _ := proxy.Sites()
+				for _, site := range sites {
+					if site.ID == id {
+						state := "停用"
+						if site.Values["SITE_ENABLED"] == "1" {
+							state = "启用"
+						}
+						fmt.Fprintln(p.output, p.loc.T("站点状态已切换为："), p.loc.T(state))
+						break
+					}
+				}
+			}
 		}
 	}
 	return err

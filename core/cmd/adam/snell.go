@@ -310,7 +310,15 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 		if len(values) != 0 {
 			return fmt.Errorf("client settings belong to snell reconfig")
 		}
-		return snell.Configure(ctx, s.control, "add", changes, nil)
+		if err := snell.Configure(ctx, s.control, "add", changes, nil); err != nil {
+			return err
+		}
+		if len(args) == 0 && s.interactive() {
+			fmt.Fprintln(s.out, s.loc.T("端口"), changes.Port, s.loc.T("已添加并监听"))
+			guide{s.out, s.ui, s.loc}.print("查看配置 / Surge 节点配置行（全部端口）")
+			return s.run("config", nil)
+		}
+		return nil
 	}
 	return nil
 }
