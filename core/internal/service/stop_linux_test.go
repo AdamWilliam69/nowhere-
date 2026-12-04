@@ -80,6 +80,16 @@ func TestStopManagedRecoversFromOpenRCLauncherMismatch(t *testing.T) {
 	defer cancel()
 	var stderr bytes.Buffer
 	ctl := Controller{Init: "openrc", Runner: execx.Runner{Err: &stderr}}
+	if err := ctl.Control(ctx, "is-active", "managed-test-unit"); err != nil {
+		t.Fatalf("status fixture failed: %v, stderr %q", err, stderr.String())
+	}
+	if err := ctl.Control(ctx, "stop", "managed-test-unit"); err == nil {
+		t.Fatalf("stop fixture unexpectedly succeeded, stderr %q", stderr.String())
+	}
+	stderr.Reset()
+	if err := os.Remove(logPath); err != nil {
+		t.Fatal(err)
+	}
 	if err := ctl.StopManaged(ctx, executable, "managed-test-unit"); err != nil {
 		t.Fatal(err)
 	}
@@ -89,12 +99,12 @@ func TestStopManagedRecoversFromOpenRCLauncherMismatch(t *testing.T) {
 	if matches, err := managedExecutable(unrelated.Process.Pid, sleep, false); err != nil || !matches {
 		t.Fatalf("unrelated process was affected: matches=%t error=%v", matches, err)
 	}
-	if !strings.Contains(stderr.String(), "verifying and stopping managed PIDs directly") {
-		t.Fatalf("stop failure was not reported: %q", stderr.String())
-	}
 	calls, err := os.ReadFile(logPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("read stop fixture calls: %v, stderr %q", err, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "verifying and stopping managed PIDs directly") {
+		t.Fatalf("stop failure was not reported: stderr %q, calls %q", stderr.String(), calls)
 	}
 	if !strings.Contains(string(calls), "rc-service managed-test-unit stop") ||
 		!strings.Contains(string(calls), "rc-update del managed-test-unit default") {
