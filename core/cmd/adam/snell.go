@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -338,13 +339,22 @@ func (s snellCLI) readConfiguration(action string, cfg *snell.Config, state map[
 	dns := []choice{{"default", "default"}, {"prefer-ipv4", "prefer-ipv4"}, {"prefer-ipv6", "prefer-ipv6"}, {"ipv4-only", "ipv4-only"}, {"ipv6-only", "ipv6-only"}}
 	if action == "add-port" {
 		g.heading("新增 Snell 端口配置")
+		g.print("现有端口配置：")
+		if err := s.showPorts(); err != nil {
+			return err
+		}
+		g.print("新端口使用独立的 PSK 与 mode，和现有端口互不影响（可以给不同设备 / 不同用途各用一份）")
 		w.field("port", "本机监听端口 (1-65535)", "", validPort, "端口不合法")
-		w.secret("psk", "PSK（回车沿用主端口；自定义需 12-255 位，仅限字母、数字、- 和 _）:",
+		w.secret("psk", "PSK（回车自动生成 32-48 位随机串；自定义需 12-255 位，仅限字母、数字、- 和 _）:",
 			func(value string) bool { return value == "" || snell.ValidPSK(value) }, "PSK 不符合要求")
-		w.choose("mode", "传输模式", firstValue(prior.Mode, "default"), modes...)
+		w.choose("mode", "传输模式", "default", modes...)
+		if w.v["mode"] == "unsafe-raw" && !w.confirm("unsafe-raw 为明文传输，确认？", false) {
+			w.v["mode"] = "default"
+		}
 		w.choose("dns", "出站 DNS 地址族偏好 dns-ip-preference：", firstValue(prior.DNS, "default"), dns...)
 	} else {
 		g.heading("修改主端口配置（端口 / PSK / mode / DNS 偏好 / 节点名）")
+		g.print("（这里修改的是主端口配置；附加端口请用「删除端口配置」+「新增端口配置」）")
 		fmt.Fprintf(s.out, "%s %d · mode=%s · dns=%s\n", s.loc.T("当前状态:"), prior.Port, prior.Mode, prior.DNS)
 		selection, err := g.choose("请选择修改项", "0",
 			choice{"port", "修改监听端口"}, choice{"new-key", "重新生成随机 PSK"},
@@ -435,6 +445,10 @@ func (s snellCLI) deletePort(ctx context.Context, args []string) error {
 	if len(args) > 1 {
 		return fmt.Errorf("usage: adam snell del-port [port]")
 	}
+	g := guide{s.out, s.ui, s.loc}
+	if s.interactive() {
+		g.heading("删除 Snell 端口配置")
+	}
 	var target int
 	if len(args) == 1 {
 		target, err = strconv.Atoi(args[0])
@@ -458,19 +472,49 @@ func (s snellCLI) deletePort(ctx context.Context, args []string) error {
 		}
 		target = rows[index-1].Port
 	}
+	match := slices.IndexFunc(rows, func(row snell.Listener) bool { return row.Port == target })
+	if s.interactive() {
+		if match < 0 {
+			if err := s.showPorts(); err != nil {
+				return err
+			}
+			return fmt.Errorf("%s", s.loc.T("选定端口不在上述 Snell 配置中"))
+		}
+		if len(rows) == 1 {
+			fmt.Fprintln(s.out, s.loc.T("端口"), target, s.loc.T("是唯一的一份配置，删除它等于卸载 Snell"))
+			return s.uninstall(ctx)
+		}
+	}
 	if !s.opts.AssumeYes {
 		if !s.interactive() {
 			return fmt.Errorf("snell del-port requires confirmation")
 		}
-		ok, err := s.ask(fmt.Sprintf("Remove Snell port %d?", target))
+		label := "确认删除附加端口"
+		if rows[match].Primary {
+			fmt.Fprintln(s.out, s.loc.T("端口"), target, s.loc.T("是主端口配置：删除后由附加端口"),
+				rows[1].Port, s.loc.T("接替为主配置，原附加端口的端口号与 PSK 保持不变"))
+			label = "确认删除主端口"
+		}
+		ok, err := g.confirm(s.loc.T(label)+" "+strconv.Itoa(target)+s.loc.T("的配置？（使用该端口的客户端将无法连接）"), false)
 		if err != nil || !ok {
+			if err == nil {
+				g.print("已取消")
+			}
 			return err
 		}
 	}
 	if len(rows) == 1 && rows[0].Port == target {
 		return s.uninstall(ctx)
 	}
-	return snell.Configure(ctx, s.control, "delete", snell.Config{Port: target}, nil)
+	if err := snell.Configure(ctx, s.control, "delete", snell.Config{Port: target}, nil); err != nil {
+		return err
+	}
+	if s.interactive() {
+		fmt.Fprintln(s.out, s.loc.T("端口"), target, s.loc.T("的配置已删除"))
+		g.print("剩余端口配置：")
+		return s.showPorts()
+	}
+	return nil
 }
 
 func (s snellCLI) uninstall(ctx context.Context) error {

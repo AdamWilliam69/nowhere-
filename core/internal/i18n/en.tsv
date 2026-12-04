@@ -2995,3 +2995,6 @@ ufw 安装失败，请检查软件源和网络	UFW installation failed; check th
 尚未安装 ufw，请在防火墙菜单选择「1) 安装防火墙」或运行 adam fw install	UFW is missing; select "1) Install firewall" in the firewall menu or run adam fw install.
 当前没有由本脚本管理的服务端口需要放行	No managed service ports need firewall rules.
 证书申请失败：检查 DNS 服务商的凭证与域名归属	Certificate issuance failed: check DNS provider credentials and domain ownership.
+接替为主配置，原附加端口的端口号与 PSK 保持不变	will become the main configuration and retain its port number and PSK.
+选定端口不在上述 Snell 配置中	The selected port is absent from the Snell configurations listed above.
+当前 SSH 会话使用 IPv6，禁用后会立即断开，之后只能用 IPv4 登录	This SSH session uses IPv6. Disabling IPv6 will immediately disconnect it, and subsequent logins require IPv4.

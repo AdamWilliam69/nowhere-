@@ -21,7 +21,15 @@ var ipv6Keys = []string{
 	"net.ipv6.conf.lo.disable_ipv6",
 }
 
-func (m Manager) IPv6Risk(ctx context.Context) string {
+type IPv6Risk int
+
+const (
+	NoIPv6Risk IPv6Risk = iota
+	IPv6SSH
+	NoIPv4Route
+)
+
+func (m Manager) IPv6Risk(ctx context.Context) IPv6Risk {
 	peer, _, _ := strings.Cut(os.Getenv("SSH_CONNECTION"), " ")
 	if peer == "" {
 		if data, err := (execx.Runner{}).Output(ctx, "who", "-m"); err == nil {
@@ -32,12 +40,12 @@ func (m Manager) IPv6Risk(ctx context.Context) string {
 		}
 	}
 	if addr, err := netip.ParseAddr(strings.Trim(peer, "[]")); err == nil && addr.Unmap().Is6() {
-		return "The current SSH connection uses IPv6."
+		return IPv6SSH
 	}
 	if len(m.routeInterfaces(ctx, "-4")) == 0 {
-		return "No IPv4 default route is available."
+		return NoIPv4Route
 	}
-	return ""
+	return NoIPv6Risk
 }
 
 type AdaptIPv6 func(context.Context, bool) error

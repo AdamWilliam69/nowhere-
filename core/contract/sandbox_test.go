@@ -258,6 +258,15 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(snellStatus, "Recent maintenance records", "最近的维护记录")
 	expect(snellStatus, "19669", "19669")
 	expect(f.terminal("", adam, "snell", "restart"), "Snell restarted", "Snell 已重启")
+	addPort := f.terminal("19731\n\n3\nn\n\n", adam, "snell", "add-port")
+	expect(addPort, "A new port uses its own PSK and mode", "新端口使用独立的 PSK 与 mode")
+	expect(addPort, "unsafe-raw sends traffic in plaintext", "unsafe-raw 为明文传输")
+	extra := "/etc/snell/ports/19731.conf"
+	f.checkFile(extra, "-f", true)
+	expect(f.terminal("1\nn\n", adam, "snell", "del-port"), "Confirm deleting the main port", "确认删除主端口")
+	f.success(f.grep("", "-Fq", "19669", "/etc/snell/snell-server.conf"))
+	expect(f.terminal("2\ny\n", adam, "snell", "del-port"), "Remaining port configs:", "剩余端口配置：")
+	f.checkFile(extra, "-e", false)
 
 	realm := f.terminal("", adam, "realm", "install")
 	expect(realm, "Install / update Realm", "安装 / 更新 Realm")
@@ -333,6 +342,9 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(runNow, "Running one keepalive check now", "立即执行一次保活巡检")
 	expect(runNow, "Watchdog passed: all", "保活巡检通过：全部")
 	expect(f.terminal("", adam, "tune", "status"), "Current system and network status", "当前系统与网络状态")
+	f.setenv("SSH_CONNECTION", "2001:db8::1 50000 2001:db8::2 22")
+	expect(f.terminal("n\n", adam, "tune", "ipv6", "off-temp"), "usable IPv4 login method", "确认本机有可用的 IPv4 登录方式")
+	f.unsetenv("SSH_CONNECTION")
 	expect(f.terminal("n\n", adam, "tune", "tcp"), "use tcpfit rollback to revert them all", "可用 tcpfit rollback 整体回滚")
 	expect(f.terminal("", adam, "tune", "dns", "set", "1.1.1.1"), "Written to /etc/resolv.conf:", "已写入 /etc/resolv.conf:")
 	expect(f.terminal("", adam, "tune", "dns", "restore"), "Restored /etc/resolv.conf from backup", "已从备份恢复 /etc/resolv.conf")
@@ -529,6 +541,7 @@ func init() {
 			{"nowhere", "nowhere", "19666"},
 			{"adam-xray", "xray", "19668"},
 			{"snell", "snell-server", "19669"},
+			{"snell-port@19731", "snell-server", "19731"},
 			{"adam-caddy", "caddy", "19671"},
 		} {
 			if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), item.unit+".active"), "-f") {

@@ -186,6 +186,8 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	}
 	if live && archive == "" && ui.IsTerminal() && !opts.NonInteractive {
 		var err error
+		dir := firstValue(os.Getenv("ADAM_BACKUP_DIR"), "/root")
+		fmt.Fprintln(stdout, loc.T("例如："), filepath.Join(dir, "adam-backup-*.tgz"))
 		archive, err = ui.Line(loc.T("备份文件路径（.tgz 或 .tgz.enc）:") + " ")
 		if err != nil {
 			fmt.Fprintln(stderr, err)

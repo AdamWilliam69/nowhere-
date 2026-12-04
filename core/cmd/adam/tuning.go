@@ -298,8 +298,20 @@ func (t tuningCLI) ipv6(ctx context.Context, mode string) error {
 		return fmt.Errorf("invalid IPv6 action")
 	}
 	if mode != "on" {
-		if risk := t.manager.IPv6Risk(ctx); risk != "" {
-			fmt.Fprintln(t.err, risk)
+		var guard string
+		switch t.manager.IPv6Risk(ctx) {
+		case tuning.IPv6SSH:
+			fmt.Fprintln(t.err, t.loc.T("当前 SSH 会话使用 IPv6，禁用后会立即断开，之后只能用 IPv4 登录"))
+			guard = "确认本机有可用的 IPv4 登录方式并继续？"
+		case tuning.NoIPv4Route:
+			fmt.Fprintln(t.err, t.loc.T("未检测到本机 IPv4 默认路由（疑似纯 IPv6 VPS）：禁用 IPv6 将导致本机完全失联！"))
+			guard = "仍要强制禁用 IPv6？"
+		}
+		if guard != "" {
+			ok, err := t.confirm(guard, false, true)
+			if err != nil || !ok {
+				return err
+			}
 		}
 		label := "临时禁用 IPv6（保留现有的持久设置）？"
 		if mode == "off" {
@@ -318,11 +330,27 @@ func (t tuningCLI) ipv6(ctx context.Context, mode string) error {
 		out, err := t.manager.Runner.Output(ctx, "sysctl", "-n", "net.ipv6.bindv6only")
 		return err == nil && strings.TrimSpace(string(out)) == "0"
 	}
-	return t.manager.SetIPv6(ctx, mode, []tuning.AdaptIPv6{
+	err := t.manager.SetIPv6(ctx, mode, []tuning.AdaptIPv6{
 		func(ctx context.Context, enable bool) error { return snell.AdaptIPv6(ctx, ctl, enable) },
 		func(ctx context.Context, enable bool) error { return xray.AdaptIPv6(ctx, ctl, dualStack(ctx, enable)) },
 		func(ctx context.Context, enable bool) error { return realm.AdaptIPv6(ctx, ctl, dualStack(ctx, enable)) },
 	})
+	if t.interactive() {
+		g := guide{t.out, t.ui, t.loc}
+		switch {
+		case err != nil && mode == "on":
+			g.print("恢复失败：可能有其他 sysctl 配置文件也禁用了 IPv6（grep -r disable_ipv6 /etc/sysctl.d /etc/sysctl.conf）")
+		case err != nil:
+			g.print("禁用失败（内核可能未编译 IPv6 或 sysctl 被限制）")
+		case mode == "on":
+			g.print("IPv6 已恢复启用（网卡的 IPv6 地址可能需要几秒，或重启网络 / 重启系统后才重新获取）")
+		case mode == "off":
+			g.print("已禁用（永久）")
+		default:
+			g.print("已禁用（临时，重启恢复）")
+		}
+	}
+	return err
 }
 
 func (t tuningCLI) status(ctx context.Context) error {
