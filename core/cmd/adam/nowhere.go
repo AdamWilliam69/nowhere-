@@ -406,6 +406,7 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 			return err
 		}
 		options.Progress = g.portalProgress
+		options.CheckCertificateReuse = true
 	} else {
 		old, _ := nowhere.Settings("portal")
 		plugin := firstValue(options.Values["DNS_API_VALUE"], old["DNS_API_VALUE"])

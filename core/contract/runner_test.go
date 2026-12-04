@@ -105,7 +105,10 @@ func prepareAssets(t *testing.T) string {
 
 	certs := filepath.Join(assets, "cert-fixture")
 	f.mkdir(certs)
-	makeCertificate(f, certs)
+	makeCertificate(f, certs, 90)
+	shortCert := filepath.Join(assets, "cert-fixture-expiring")
+	f.mkdir(shortCert)
+	makeCertificate(f, shortCert, 14)
 	return assets
 }
 
@@ -116,7 +119,7 @@ func runBuild(f *fixture, env []string, name string, args ...string) {
 	f.success(execute(cmd, true))
 }
 
-func makeCertificate(f *fixture, dir string) {
+func makeCertificate(f *fixture, dir string, validDays int) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	f.check(err)
 	template := &x509.Certificate{
@@ -124,7 +127,7 @@ func makeCertificate(f *fixture, dir string) {
 		Subject:      pkix.Name{CommonName: "portal.example.test"},
 		DNSNames:     []string{"portal.example.test"},
 		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(90 * 24 * time.Hour),
+		NotAfter:     time.Now().Add(time.Duration(validDays) * 24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)

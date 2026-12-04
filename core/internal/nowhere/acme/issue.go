@@ -28,12 +28,23 @@ var dnsPlugin = regexp.MustCompile(`^dns_[a-zA-Z0-9_]+$`)
 
 // IssueWithDNS can commission a new acme.sh DNS certificate using the configured plugin.
 func IssueWithDNS(ctx context.Context, control service.Controller, method, domain, email string, dns DNSOptions) (Certificate, error) {
+	return issueWithDNS(ctx, control, method, domain, email, dns, false)
+}
+
+// ReissueWithDNS replaces a matching certificate approaching expiry.
+func ReissueWithDNS(ctx context.Context, control service.Controller, method, domain, email string, dns DNSOptions) (Certificate, error) {
+	return issueWithDNS(ctx, control, method, domain, email, dns, true)
+}
+
+func issueWithDNS(ctx context.Context, control service.Controller, method, domain, email string, dns DNSOptions, force bool) (Certificate, error) {
 	if !config.IsValidDomain(domain) || !config.IsValidEmail(email) {
 		return Certificate{}, fmt.Errorf("a valid certificate domain and email are required")
 	}
-	dir := "/etc/letsencrypt/live/" + domain
-	result := Certificate{Chain: dir + "/fullchain.pem", Key: dir + "/privkey.pem"}
+	result := ManagedCertificate(method, domain)
 	args := []string{"certonly", "--non-interactive", "--agree-tos", "--email", email, "--cert-name", domain, "-d", domain}
+	if force {
+		args = append(args, "--force-renewal")
+	}
 	var err error
 	switch method {
 	case "letsencrypt-http":
@@ -43,14 +54,12 @@ func IssueWithDNS(ctx context.Context, control service.Controller, method, domai
 		args = append(args, "--dns-cloudflare", "--dns-cloudflare-credentials", CloudflareCredentialsPath, "--dns-cloudflare-propagation-seconds", "30")
 		err = dns.withCloudflare(ctx, func() error { return control.Runner.Run(ctx, "certbot", args...) })
 	case "letsencrypt-dns", "acmesh-dns":
-		dir = nowDir + "/certs/" + domain
-		result = Certificate{Chain: dir + "/fullchain.pem", Key: dir + "/privkey.pem"}
 		if dns.Plugin == "" {
-			err = renewDNS(ctx, control.Runner, domain, result.Chain, result.Key)
+			err = renewDNS(ctx, control.Runner, domain, result.Chain, result.Key, force)
 		} else {
 			runner := control.Runner
 			runner.Env = append(append([]string(nil), runner.Env...), dns.Environment...)
-			err = issueDNS(ctx, runner, domain, email, dns.Plugin, result)
+			err = issueDNS(ctx, runner, domain, email, dns.Plugin, result, force)
 		}
 	default:
 		return Certificate{}, fmt.Errorf("unknown certificate method %q", method)
@@ -75,7 +84,7 @@ func IssueWithDNS(ctx context.Context, control service.Controller, method, domai
 	return result, nil
 }
 
-func issueDNS(ctx context.Context, runner execx.Runner, domain, email, plugin string, cert Certificate) error {
+func issueDNS(ctx context.Context, runner execx.Runner, domain, email, plugin string, cert Certificate, force bool) error {
 	if !dnsPlugin.MatchString(plugin) {
 		return fmt.Errorf("invalid acme.sh DNS plugin")
 	}
@@ -84,8 +93,12 @@ func issueDNS(ctx context.Context, runner execx.Runner, domain, email, plugin st
 		return err
 	}
 	program := filepath.Join(home, "acme.sh")
-	if err := runner.Run(ctx, program, "--home", home, "--issue", "--server", "letsencrypt",
-		"--accountemail", email, "--dns", plugin, "--keylength", "ec-256", "-d", domain); err != nil {
+	args := []string{"--home", home, "--issue", "--server", "letsencrypt",
+		"--accountemail", email, "--dns", plugin, "--keylength", "ec-256", "-d", domain}
+	if force {
+		args = append(args, "--force")
+	}
+	if err := runner.Run(ctx, program, args...); err != nil {
 		if code, ok := execx.ExitCode(err); !ok || code != 2 {
 			return err
 		}

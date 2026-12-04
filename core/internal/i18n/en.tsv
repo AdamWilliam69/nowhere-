@@ -3076,3 +3076,6 @@ XanMod 仓库没有当前发行版的软件包，未写入软件源	The XanMod r
 tcp / TLS - UDP 受限时可用。每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）	tcp / TLS - Use it when UDP is restricted. Each flow uses its own TLS connection, and Egress maintains a warm connection pool (requires ≥ v3.3.0).
 Snell SHA-256（本地计算，官方未提供摘要）: %s	Snell SHA-256 (computed locally; upstream publishes no digest): %s
 无法记录 Snell SHA-256: %v	Could not record the Snell SHA-256: %v
+现有证书匹配且至少剩余 15 天有效期，跳过重新签发	The existing certificate matches and has at least 15 days left. Skipping reissuance.
+现有证书剩余有效期不足 15 天，将重新签发	The existing certificate has less than 15 days left. Reissuing it.
+现有证书的续期方式不同，将重新签发以切换续期方式	Reissuing the existing certificate to switch renewal methods.

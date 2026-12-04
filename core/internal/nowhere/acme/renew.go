@@ -42,7 +42,7 @@ func RenewDomain(ctx context.Context, control service.Controller, method, domain
 	case "letsencrypt-http", "cloudflare-dns":
 		return renewCertbot(ctx, control, method, domain, false)
 	case "letsencrypt-dns", "acmesh-dns":
-		return renewDNS(ctx, control.Runner, domain, chain, key)
+		return renewDNS(ctx, control.Runner, domain, chain, key, false)
 	default:
 		return fmt.Errorf("the configured certificate has no managed renewal method")
 	}
@@ -92,7 +92,7 @@ func RenewPortalIfDue(ctx context.Context, ctl service.Controller) error {
 	return nil
 }
 
-func renewDNS(ctx context.Context, runner execx.Runner, domain, crt, key string) error {
+func renewDNS(ctx context.Context, runner execx.Runner, domain, crt, key string, force bool) error {
 	home, err := acmeHome()
 	if err != nil {
 		return err
@@ -104,6 +104,9 @@ func renewDNS(ctx context.Context, runner execx.Runner, domain, crt, key string)
 	}
 	program := filepath.Join(home, "acme.sh")
 	args := []string{"--home", home, "--renew", "-d", domain}
+	if force {
+		args = append(args, "--force")
+	}
 	ecc := false
 	if info, err := os.Stat(filepath.Join(home, domain+"_ecc")); err == nil && info.IsDir() {
 		args = append(args, "--ecc")

@@ -34,15 +34,16 @@ const (
 )
 
 type InstallOptions struct {
-	Adam, Tag, Role     string
-	Values              map[string]string
-	Reconfigure         bool
-	PeersUpgraded       bool
-	RefreshBinary       bool
-	SyncPorts           bool
-	IgnoreOccupiedPorts bool
-	DNS                 acme.DNSOptions
-	Progress            func(string)
+	Adam, Tag, Role       string
+	Values                map[string]string
+	Reconfigure           bool
+	PeersUpgraded         bool
+	RefreshBinary         bool
+	SyncPorts             bool
+	IgnoreOccupiedPorts   bool
+	CheckCertificateReuse bool
+	DNS                   acme.DNSOptions
+	Progress              func(string)
 }
 
 func Role() string {
@@ -261,15 +262,7 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	}
 	changed = true
 	if options.Role == "portal" && values["TLS_MODE_VALUE"] == "2" {
-		if method := values["CERT_METHOD_VALUE"]; method != "" && method != "manual" && values["CRT_VALUE"] == "" {
-			progress("安装系统依赖 / 申请 TLS 证书")
-			if method == "cloudflare-dns" {
-				progress("申请证书中（Cloudflare DNS-01，约需 30-60 秒）...")
-			}
-		} else {
-			progress("配置 TLS 证书")
-		}
-		if err := configureCertificate(ctx, ctl, values, name, options.DNS); err != nil {
+		if err := configureCertificate(ctx, ctl, values, name, options, progress); err != nil {
 			return "", &InstallFieldError{Step: "certificate", Err: err}
 		}
 		progress("证书文件已验证并部署")
@@ -372,14 +365,46 @@ func checkPortalPorts(ctx context.Context, listeners []portal.Listener) error {
 	return nil
 }
 
-func configureCertificate(ctx context.Context, ctl service.Controller, values map[string]string, serviceUser string, dns acme.DNSOptions) error {
+func configureCertificate(ctx context.Context, ctl service.Controller, values map[string]string, serviceUser string, options InstallOptions, progress func(string)) error {
 	domain, method := values["DOMAIN_VALUE"], values["CERT_METHOD_VALUE"]
 	if method == "" {
 		method = "manual"
 		values["CERT_METHOD_VALUE"] = method
 	}
 	chain, key := values["CRT_VALUE"], values["KEY_PEM_VALUE"]
+	dns := options.DNS
+	issue := acme.IssueWithDNS
+	if managed := acme.ManagedCertificate(method, domain); options.CheckCertificateReuse && managed.Chain != "" {
+		if chain != "" && key != "" {
+			managed = acme.Certificate{Chain: chain, Key: key}
+		}
+		chain, key = "", ""
+		if remaining, matches := managed.RemainingValidity(domain, time.Now()); matches {
+			currentMethod := acme.CertbotMethod(domain)
+			sameMethod := !acme.UsesCertbot(method) || currentMethod == "" || currentMethod == method
+			switch {
+			case remaining < acme.MinimumReuseValidity:
+				issue = acme.ReissueWithDNS
+				progress("现有证书剩余有效期不足 15 天，将重新签发")
+			case sameMethod:
+				chain, key = managed.Chain, managed.Key
+				if method == "cloudflare-dns" {
+					if err := dns.SaveCloudflareCredentials(ctx); err != nil {
+						return err
+					}
+				}
+				progress("现有证书匹配且至少剩余 15 天有效期，跳过重新签发")
+			default:
+				issue = acme.ReissueWithDNS
+				progress("现有证书的续期方式不同，将重新签发以切换续期方式")
+			}
+		}
+	}
 	if method != "manual" && (chain == "" || key == "") {
+		progress("安装系统依赖 / 申请 TLS 证书")
+		if method == "cloudflare-dns" {
+			progress("申请证书中（Cloudflare DNS-01，约需 30-60 秒）...")
+		}
 		if method == "letsencrypt-http" || method == "cloudflare-dns" {
 			if _, err := exec.LookPath("certbot"); err != nil {
 				manager := packages.Manager{Distro: service.DetectDistro(""), Name: service.DetectPkgMgr(), Runner: ctl.Runner, Progress: ctl.Progress}
@@ -396,11 +421,13 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 			}
 		}
 		dns.Plugin = values["DNS_API_VALUE"]
-		material, err := acme.IssueWithDNS(ctx, ctl, method, domain, values["CERT_EMAIL_VALUE"], dns)
+		material, err := issue(ctx, ctl, method, domain, values["CERT_EMAIL_VALUE"], dns)
 		if err != nil {
 			return err
 		}
 		chain, key = material.Chain, material.Key
+	} else {
+		progress("配置 TLS 证书")
 	}
 	leaf, err := cert.ParseLeafCert(chain)
 	if err != nil {
