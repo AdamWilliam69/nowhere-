@@ -3104,3 +3104,5 @@ prefer-ipv4 - 优先使用 IPv4	prefer-ipv4 - Prefer IPv4
 prefer-ipv6 - 优先使用 IPv6	prefer-ipv6 - Prefer IPv6
 ipv4-only - 仅使用 IPv4	ipv4-only - Use only IPv4
 ipv6-only - 仅使用 IPv6	ipv6-only - Use only IPv6
+输入版本号（如 v26.3.27，回车或 q 取消）	Enter a release version such as v26.3.27 (Enter or q cancels)
+请重新选择 Xray 监听端口	Choose another Xray listen port

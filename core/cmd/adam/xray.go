@@ -354,6 +354,10 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 	if installErr != nil {
 		if interactive {
 			g := guide{x.out, x.ui, x.loc}
+			var lookupErr *xray.ReleaseLookupError
+			if action == "install" && errors.As(installErr, &lookupErr) {
+				g.print("未能获取 Xray 官方发布信息（GitHub 不可达或被限流），请稍后重试，或选「指定版本」")
+			}
 			if errors.Is(installErr, service.ErrRolledBack) {
 				g.print("新版本失败，已回滚到旧二进制")
 			}

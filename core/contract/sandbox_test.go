@@ -244,11 +244,24 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("", adam, "nowhere", "logs"), "Live logs (Ctrl+C to exit)", "实时日志（Ctrl+C 退出）")
 	expect(f.terminal("", adam, "nowhere", "restart"), "Restarted", "已重启")
 
-	xray := f.terminal("3\n26.52.2\nxray.example.test\ny\nn\ny\n5\n19668\n\nFixture\n", adam, "xray", "install")
+	expect(f.terminal("3\n\n", adam, "xray", "install"), "Cancelled", "已取消")
+	f.checkFile("/opt/adam-xray/xray", "-e", false)
+	xrayLookup := f.terminal("3\n99.99.99\nxray.example.test\ny\n", adam, "xray", "install")
+	f.reject(xrayLookup, "the fixture does not have the requested Xray release")
+	f.require(strings.Contains(xrayLookup.stdout, "Could not fetch official Xray release info") ||
+		strings.Contains(xrayLookup.stdout, "未能获取 Xray 官方发布信息"), "Xray release lookup must show recovery guidance")
+	occupiedXrayDefault := filepath.Join(tmp, "xray-default-occupied")
+	f.touch(occupiedXrayDefault)
+	xray := f.terminal("9\n3\ninvalid\n26.52.2\nxray.example.test\ny\nn\ny\n9\n5\n19666\n19668\n\nFixture\n", adam, "xray", "install")
+	f.remove(occupiedXrayDefault)
 	for _, prompt := range [][2]string{
 		{"Version channel:", "版本通道："}, {"X25519MLKEM768", "X25519MLKEM768"},
 		{"Use this address anyway?", "仍要使用这个地址？"},
 		{"pin - Install a specific release", "pin - 指定一个版本"},
+		{"2) stable", "2) stable"},
+		{"no such release recently", "近期没有这样的发布时会提示"},
+		{"v26.52.2 (Xray-linux-", "v26.52.2 (Xray-linux-"},
+		{"Choose another Xray listen port", "请重新选择 Xray 监听端口"},
 		{"Public address for generating share links", "生成分享链接用的公网地址"},
 		{"Add the first node now?", "现在添加第一个节点？"},
 		{"Shadowsocks 2022 (TCP + UDP)", "Shadowsocks 2022（TCP + UDP）"},
@@ -257,6 +270,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	} {
 		expect(xray, prompt[0], prompt[1])
 	}
+	f.success(f.grep(xray.stdout, "-Eq", `\[[0-9]{5}\]`))
+	f.require(!strings.Contains(xray.stdout, "[8388]"), "occupied Xray default remained the suggested port")
 	expect(f.terminal("", adam, "xray", "update"), "Pinned to", "已固定在")
 	xrayStatus := f.terminal("", adam, "xray", "status")
 	expect(xrayStatus, "Node count :", "节点数量 :")
@@ -296,7 +311,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(rotated, "Hot-rotate / edit Xray node", "热更新 / 编辑 Xray 节点")
 	expect(rotated, "Node hot-updated", "节点已热更新")
 	f.require(beforeRotation != f.read(tlsFragments[0]), "XHTTP rotation did not update the fragment")
-	decoy := f.terminal("1\n3\napple.invalid\nn\nsafe.invalid\n19668\n5\nn\nDecoy test\n", adam, "xray", "add")
+	decoy := f.terminalWithin(5*time.Second, "1\n3\napple.invalid\nn\nsafe.invalid\n19729\n5\nn\n", adam, "xray", "add")
 	warned := "Domain contains apple/icloud/microsoft"
 	if lang == "zh" {
 		warned = "该域名含 apple/icloud/microsoft"
@@ -689,6 +704,9 @@ func init() {
 		}
 		if !strings.Contains(flags, "-tln") {
 			return 0
+		}
+		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "xray-default-occupied"), "-f") {
+			fmt.Println("LISTEN 0 50 0.0.0.0:8388 0.0.0.0:* users:((\"other\",pid=555,fd=4))")
 		}
 		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "occupied"), "-f") &&
 			!fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "nowhere.active"), "-f") {
