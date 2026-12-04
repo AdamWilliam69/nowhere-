@@ -1,0 +1,1120 @@
+总编号	本轮编号	8.9 文件	行号	8.9 函数	字面条目	语义分类	待定编号	Go 对照或决定说明
+1		20-lib/01-core.sh	83	set_lang	（zh=中文 / en=English，切换：adam lang zh	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+2		20-lib/01-core.sh	84	set_lang	用法：adam lang zh	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+3		20-lib/01-core.sh	84	set_lang	en（当前：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+4		20-lib/01-core.sh	91	set_lang	（zh=中文 / en=English）	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+5		20-lib/01-core.sh	140	set_lang	请以 root 用户运行此脚本	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+6		20-lib/01-core.sh	163	make_workdir	创建临时工作目录失败	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+7	1	20-lib/01-core.sh	281	apt_install	apt-get update 失败，继续尝试安装	已恢复交互		core/internal/packages/packages.go apt index refresh。packages.Manager.change 的 apt 刷新失败后仍按原逻辑安装；还原继续提示。
+8		20-lib/01-core.sh	306	apt_install	未找到受支持的包管理器（apt/dnf/yum/apk），请手动安装:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+9	2	20-lib/01-core.sh	320	ensure_prereqs	先安装向导所需的基础工具:	仅属旧实现		Bash 向导预装 shell 基础工具用于补足输入校验；Go 使用 netip、crypto、regexp 等库，输入校验不依赖这次预装。
+10	3	20-lib/01-core.sh	321	ensure_prereqs	基础工具安装失败，后续的输入校验可能不准确	仅属旧实现		Bash 向导预装 shell 基础工具用于补足输入校验；Go 使用 netip、crypto、regexp 等库，输入校验不依赖这次预装。
+11		20-lib/03-firewall.sh	18	fw_require	尚未安装 ufw，请先在防火墙菜单执行「1	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+12		20-lib/03-firewall.sh	18	fw_require	安装防火墙」（或 adam fw install）	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+13	4	20-lib/03-firewall.sh	81	fw_allow_ssh	放行 SSH 端口失败:	已有同义交互或诊断		ports.Registry.SyncFirewall 先处理 SSH，返回放行失败并由 PrepareEnable 中止；失败命令包含 SSH 端口。
+14	5	20-lib/03-firewall.sh	85	fw_allow_ssh	未能成功放行任何 SSH 端口，已中止防火墙操作以避免锁死 SSH	已有同义交互或诊断		ports.Registry.SyncFirewall 先处理 SSH，返回放行失败并由 PrepareEnable 中止；失败命令包含 SSH 端口。
+15		20-lib/03-firewall.sh	96	fw_sync_managed	已放行本脚本服务端口:	已恢复交互		上轮核对记录。已放行本脚本服务端口:
+16		20-lib/03-firewall.sh	101	fw_sync_managed	当前没有由本脚本管理的服务端口需要放行（Nowhere / Snell / Xray / Realm / Caddy 均未安装）	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+17		20-lib/03-firewall.sh	229	fw_show_unallowed_listening	以下端口正在对外监听，但还没有在防火墙里放行（启用后外部将无法访问）：	已恢复交互		上轮核对记录。以下端口正在对外监听，但还没有在防火墙里放行（启用后外部将无法访问）：
+18		20-lib/03-firewall.sh	237	fw_show_unallowed_listening	需要对外提供服务的端口，请用「3	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+19		20-lib/03-firewall.sh	237	fw_show_unallowed_listening	放行端口」添加后再启用	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+20		20-lib/03-firewall.sh	247	fw_warn_conflicts	检测到 cnblock 的端口防火墙链 FWIN 已挂在 INPUT 上：两套入站防火墙会叠加（两边都放行才通），建议只保留一套（cnblock fw off，或不启用 ufw）	已恢复交互		上轮核对记录。检测到 cnblock 的端口防火墙链 FWIN 已挂在 INPUT 上：两套入站防火墙会叠加（两边都放行才通），建议只保留一套（cnblock fw off，或不启用 ufw）
+21		20-lib/03-firewall.sh	251	fw_warn_conflicts	检测到 firewalld 正在运行，与 ufw 同时启用会互相覆盖规则，请只保留一个	已恢复交互		上轮核对记录。检测到 firewalld 正在运行，与 ufw 同时启用会互相覆盖规则，请只保留一个
+22		20-lib/03-firewall.sh	254	fw_warn_conflicts	提示：Docker 用 -p 发布的端口走 FORWARD 链，不受 ufw 入站规则限制	已恢复交互		上轮核对记录。提示：Docker 用 -p 发布的端口走 FORWARD 链，不受 ufw 入站规则限制
+23		20-lib/03-firewall.sh	282	fw_enable	启用失败，请查看: ufw status verbose	已恢复交互		上轮核对记录。启用失败，请查看: ufw status verbose
+24		20-lib/03-firewall.sh	303	fw_disable	停用防火墙失败，请查看: ufw status verbose	已恢复交互		上轮核对记录。停用防火墙失败，请查看: ufw status verbose
+25		20-lib/03-firewall.sh	314	fw_install	ufw 安装失败，请检查 apt 源/网络	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+26	6	20-lib/03-firewall.sh	345	fw_parse_specs	端口范围的起点必须小于终点:	已有同义交互或诊断		ports.ParseFirewallPorts 对倒序或空范围返回带原始输入的规则错误。
+27	7	20-lib/03-firewall.sh	430	fw_delete_spec	已删除放行规则:	已恢复交互		core/internal/ports/firewall.go Close/CloseNumbers and core/cmd/adam/firewall.go。ports.Firewall.Close/CloseNumbers 和 firewallCLI 的删除入口还原规则结果、编号恢复建议与 SSH 提示。
+28	8	20-lib/03-firewall.sh	441	fw_delete_by_number	防火墙未启用时 ufw 不显示规则编号，请改用「按端口」删除	已恢复交互		core/internal/ports/firewall.go Close/CloseNumbers and core/cmd/adam/firewall.go。ports.Firewall.Close/CloseNumbers 和 firewallCLI 的删除入口还原规则结果、编号恢复建议与 SSH 提示。
+29	9	20-lib/03-firewall.sh	459	fw_delete_by_number	不存在，已跳过	已恢复交互		core/internal/ports/firewall.go Close/CloseNumbers and core/cmd/adam/firewall.go。ports.Firewall.Close/CloseNumbers 和 firewallCLI 的删除入口还原规则结果、编号恢复建议与 SSH 提示。
+30		20-lib/03-firewall.sh	470	fw_delete_by_number	是 SSH 端口的放行规则:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+31	10	20-lib/03-firewall.sh	512	fw_delete_ports	是当前的 SSH 端口	已恢复交互		core/internal/ports/firewall.go Close/CloseNumbers and core/cmd/adam/firewall.go。ports.Firewall.Close/CloseNumbers 和 firewallCLI 的删除入口还原规则结果、编号恢复建议与 SSH 提示。
+32	11	20-lib/03-firewall.sh	560	fw_allow_for_service	firewalld 已放行:	已有同义交互或诊断		firewallCLI.run sync 已报告 firewalld 同步结果；运行时命令包含受管规则。
+33	12	20-lib/03-firewall.sh	563	fw_allow_for_service	未安装 ufw，已跳过防火墙配置（可用主菜单「5	已恢复交互		core/cmd/adam/service_ui.go manual firewall/security group advice。需组合为一个安装防火墙或云安全组放行提示；这条可单独恢复，不重演启用选择。
+34	13	20-lib/03-firewall.sh	563	fw_allow_for_service	防火墙」安装）；请确认云厂商安全组已放行:	已恢复交互		core/cmd/adam/service_ui.go manual firewall/security group advice。需组合为一个安装防火墙或云安全组放行提示；这条可单独恢复，不重演启用选择。
+35	14	20-lib/03-firewall.sh	567	fw_allow_for_service	未放行 SSH 端口，已跳过启用防火墙	需 Adam 定夺	14	与第 15–17 条同属安装服务时启用 UFW。是否将安装服务的入口扩展为 UFW 启用入口，并先写入 SSH／服务规则再询问？
+36		20-lib/03-firewall.sh	574	fw_allow_for_service	防火墙已放行:	已有同义交互或诊断		上轮核对记录。防火墙已放行
+37	15	20-lib/03-firewall.sh	577	fw_allow_for_service	ufw 当前未启用，已预先保存放行规则:	需 Adam 定夺	15	旧版即使 UFW 未启用也预写入规则；Go 的 SyncActiveFirewall 仅同步活动后端。是否授权此时写入未启用的 UFW？
+38	16	20-lib/03-firewall.sh	583	fw_allow_for_service	是否现在启用防火墙？（默认拒绝入站，仅放行已添加的端口）	需 Adam 定夺	16	是否允许服务安装向导启用 UFW？Go 当前通过 adam fw on 明确启用。接受旧选项会改变主机防火墙状态。
+39	17	20-lib/03-firewall.sh	587	fw_allow_for_service	已跳过启用防火墙，请确认云厂商安全组 / 其他防火墙已放行:	需 Adam 定夺	17	旧版在第 16 条选择拒绝后提示手工放行；与启用入口一起恢复需先决定第 16 条的行为。一般云安全组提示仍可单独恢复。
+40	18	20-lib/03-firewall.sh	602	fw_prune_old_specs	端口已变更，清理旧的放行规则:	已有同义交互或诊断		ports.PruneFirewall 从原注册表删除变更后的未占用端口，错误指明删除规格；无需复印成固定规则。
+41		20-lib/03-firewall.sh	645	fw_sync_cmd	已通过 firewalld 同步 SSH 与受管服务端口	已恢复交互		上轮核对记录。已通过 firewalld 同步 SSH 与受管服务端口
+42	19	20-lib/03-firewall.sh	650	fw_sync_cmd	已确认 SSH 端口放行:	已恢复交互		core/cmd/adam/firewall.go run sync。firewallCLI.run sync 成功后已有受管端口清单，补充成功确认的 SSH 端口。
+43		20-lib/03-firewall.sh	666	fw_cli	用法: adam fw allow <端口	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+44		20-lib/03-firewall.sh	666	fw_cli	,端口...	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+45		20-lib/03-firewall.sh	666	fw_cli	>，如 adam fw allow 443/tcp,8000-8100	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+46		20-lib/03-firewall.sh	670	fw_cli	用法: adam fw deny <端口	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+47		20-lib/03-firewall.sh	674	fw_cli	未知的 fw 子命令:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+48		20-lib/03-firewall.sh	674	fw_cli	（可用: install / list / status / on / off / allow <端口> / deny <端口> / sync）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+49	20	20-lib/04-fail2ban.sh	12	f2b_require	尚未安装 Fail2ban，请先执行「1	已恢复交互		core/cmd/adam/fail2ban.go status and banned list recovery。Fail2ban 缺程序或服务未运行时补上安装及启动命令。
+50		20-lib/04-fail2ban.sh	12	f2b_require	安装 Fail2ban」（或 adam f2b install）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+51	21	20-lib/04-fail2ban.sh	21	f2b_require_running	Fail2ban 服务未运行，请先执行「10	已恢复交互		core/cmd/adam/fail2ban.go status and banned list recovery。Fail2ban 缺程序或服务未运行时补上安装及启动命令。
+52		20-lib/04-fail2ban.sh	21	f2b_require_running	启用」或「9	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+53		20-lib/04-fail2ban.sh	134	f2b_diagnose_and_fix	fail2ban 与当前 Python 版本不兼容（缺 asynchat/asyncore，常见于 Ubuntu 24.04 的初版软件包），尝试升级 fail2ban ...	已恢复交互		上轮核对记录。fail2ban 与当前 Python 版本不兼容（缺 asynchat/asyncore，常见于 Ubuntu 24.04 的初版软件包），尝试升级 fail2ban ...
+54		20-lib/04-fail2ban.sh	146	f2b_diagnose_and_fix	检测到 systemd 后端缺少 python3-systemd 依赖，尝试补装并重启 ...	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+55		20-lib/04-fail2ban.sh	150	f2b_diagnose_and_fix	按日志文件方式启动失败（常见原因：系统没有 /var/log/auth.log），改用 systemd journal 后端重试 ...	已恢复交互		上轮核对记录。按日志文件方式启动失败（常见原因：系统没有 /var/log/auth.log），改用 systemd journal 后端重试 ...
+56		20-lib/04-fail2ban.sh	156	f2b_diagnose_and_fix	Fail2ban 仍未能正常启动，最近日志：	已恢复交互		上轮核对记录。Fail2ban 仍未能正常启动，最近日志：
+57	22	20-lib/04-fail2ban.sh	163	f2b_show_settings	防护端口 :	已有同义交互或诊断		fail2banPolicy/Policy 读取受管防护端口、白名单、封禁时长；当前时长菜单明确 -1 表示永久。
+58		20-lib/04-fail2ban.sh	164	f2b_show_settings	封禁时长 :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+59	23	20-lib/04-fail2ban.sh	164	f2b_show_settings	（-1 表示永久）	已有同义交互或诊断		fail2banPolicy/Policy 读取受管防护端口、白名单、封禁时长；当前时长菜单明确 -1 表示永久。
+60		20-lib/04-fail2ban.sh	165	f2b_show_settings	触发条件 :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+61	24	20-lib/04-fail2ban.sh	166	f2b_show_settings	白名单   :	已有同义交互或诊断		fail2banPolicy/Policy 读取受管防护端口、白名单、封禁时长；当前时长菜单明确 -1 表示永久。
+62		20-lib/04-fail2ban.sh	167	f2b_show_settings	日志后端 :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+63	25	20-lib/04-fail2ban.sh	181	f2b_install	安装失败，请检查 apt 源/网络	已恢复交互		core/internal/fail2ban/fail2ban.go ErrInstallPackage and core/cmd/adam/fail2ban.go。仅在实际安装包错误时提示源与网络，不把后续启动失败当成包安装失败。
+64		20-lib/04-fail2ban.sh	205	f2b_require_managed	未找到本脚本的 SSH 防护配置，请先执行「1	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+65		20-lib/04-fail2ban.sh	205	f2b_require_managed	安装 Fail2ban」生成	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+66		20-lib/04-fail2ban.sh	225	f2b_set_bantime	格式不合法:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+67	26	20-lib/04-fail2ban.sh	225	f2b_set_bantime	（示例：30 / 10m / 1h / 1d / -1）	已有同义交互或诊断		Fail2ban 的 bantime 提示已有数字单位和 10m/1h/1d/1w/-1。
+68	27	20-lib/04-fail2ban.sh	230	f2b_set_bantime	（对之后的新封禁生效）	已恢复交互		core/cmd/adam/fail2ban.go bantime result。Fail2ban 设置成功后说明只影响后续封禁。
+69		20-lib/04-fail2ban.sh	265	f2b_unban_all	解封失败，请查看: fail2ban-client status	已恢复交互		上轮核对记录。解封失败，请查看: fail2ban-client status
+70		20-lib/04-fail2ban.sh	276	f2b_banned	（没有启用的 jail）	已恢复交互		上轮核对记录。（没有启用的 jail）
+71		20-lib/04-fail2ban.sh	323	f2b_ban_ip	输入要封禁的 IP 地址:	已恢复交互		上轮核对记录。输入要封禁的 IP 地址:
+72		20-lib/04-fail2ban.sh	325	f2b_ban_ip	IP 地址格式不合法:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+73	28	20-lib/04-fail2ban.sh	327	f2b_ban_ip	这是你当前登录所用的 IP，封禁后会立刻断开且无法重连，已拒绝	已有同义交互或诊断		fail2ban.Manager.ChangeBan 拒绝封禁当前 SSH 客户端地址且返回原因。
+74		20-lib/04-fail2ban.sh	333	f2b_ban_ip	封禁失败（jail	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+75		20-lib/04-fail2ban.sh	333	f2b_ban_ip	是否已启用？）	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+76		20-lib/04-fail2ban.sh	342	f2b_unban_ip	输入要解封的 IP 地址:	已恢复交互		上轮核对记录。输入要解封的 IP 地址:
+77	29	20-lib/04-fail2ban.sh	348	f2b_unban_ip	解封失败（该 IP 可能本来就没有被封）	已恢复交互		core/cmd/adam/fail2ban.go unban and typed uninstall diagnostics。Fail2ban 解封、卸载后的失败提示分别指向 status；移除软件包失败时另行提示。
+78		20-lib/04-fail2ban.sh	413	f2b_on	启动失败: journalctl -u fail2ban -n 30 --no-pager	已恢复交互		上轮核对记录。启动失败: journalctl -u fail2ban -n 30 --no-pager
+79		20-lib/04-fail2ban.sh	425	f2b_off	停用 Fail2ban 失败，服务仍在运行	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+80		20-lib/04-fail2ban.sh	437	f2b_whitelist	添加 IP / 网段    2	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+81		20-lib/04-fail2ban.sh	437	f2b_whitelist	移除 IP / 网段    0	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+82	30	20-lib/04-fail2ban.sh	489	f2b_uninstall	Fail2ban 重启后校验失败，请查看: fail2ban-client status	已恢复交互		core/cmd/adam/fail2ban.go unban and typed uninstall diagnostics。Fail2ban 解封、卸载后的失败提示分别指向 status；移除软件包失败时另行提示。
+83	31	20-lib/04-fail2ban.sh	510	f2b_uninstall	软件包卸载失败，请手动移除 fail2ban	已恢复交互		core/cmd/adam/fail2ban.go unban and typed uninstall diagnostics。Fail2ban 解封、卸载后的失败提示分别指向 status；移除软件包失败时另行提示。
+84	32	20-lib/04-fail2ban.sh	576	f2b_cli	用法: adam f2b ban <IP>	已有同义交互或诊断		fail2ban 的 CLI 分发和帮助已区分 ban / unban，缺参数时进入向导或返回地址错误。
+85	33	20-lib/04-fail2ban.sh	579	f2b_cli	用法: adam f2b unban <IP>	已有同义交互或诊断		fail2ban 的 CLI 分发和帮助已区分 ban / unban，缺参数时进入向导或返回地址错误。
+86		20-lib/04-fail2ban.sh	586	f2b_cli	未知的 f2b 子命令:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+87		20-lib/04-fail2ban.sh	586	f2b_cli	（可用: install / status / banned / log / bantime <时长> / ban <IP> / unban <IP> / unban-all / on / off / restart / uninstall）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+88		20-lib/05-maintain.sh	229	maint_ask_script_auto	让本管理脚本每天自动从仓库拉取更新？（地址:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+89		20-lib/05-maintain.sh	229	maint_ask_script_auto	；下载后校验完整性，版本不低于本地才替换）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+90	34	20-lib/05-maintain.sh	278	maint_install_timers	管理脚本未能安装到	仅属旧实现		Go 的维护定时器指向已安装的 adam-core，主程序安装由 selfupdate.Install 处理，不再复制 Bash 脚本。
+91		20-lib/05-maintain.sh	278	maint_install_timers	，无法启用定时任务	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+92	35	20-lib/05-maintain.sh	295	maint_install_timers	未检测到 systemd，已写入 cron 定时任务: /etc/cron.d/adam-maintain	已恢复交互		core/internal/maintenance/timers.go ReportCron and core/cmd/adam/maintenance.go。Timers.Install 的 cron 后端与 ErrNoScheduler 可展示真实后端或手工运行指引。
+93	36	20-lib/05-maintain.sh	297	maint_install_timers	未检测到 systemd 或 /etc/cron.d，已跳过定时任务安装（可手动调用 adam maintain / adam watchdog）	已恢复交互		core/internal/maintenance/timers.go ReportCron and core/cmd/adam/maintenance.go。Timers.Install 的 cron 后端与 ErrNoScheduler 可展示真实后端或手工运行指引。
+94	37	20-lib/05-maintain.sh	350	maint_install_timers	adam-maintain.timer 启用失败	已有同义交互或诊断		maintenance.Timers.Install 直接返回失败的 systemctl enable 命令和定时器名。
+95	38	20-lib/05-maintain.sh	352	maint_install_timers	adam-watchdog.timer 启用失败	已有同义交互或诊断		maintenance.Timers.Install 直接返回失败的 systemctl enable 命令和定时器名。
+96		20-lib/05-maintain.sh	360	maint_remove_timers	移除定时器后，Xray 证书同步与自动续期将停止（证书到期前需手动续期或重装定时器）	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+97	39	20-lib/05-maintain.sh	439	maint_lock_manual	另一个维护或安装任务正在运行	已恢复交互		core/cmd/adam/maintenance.go explicit timer lock wait。现有锁超时在维护入口应给出另一任务占用的提示；保留锁等待和返回码。
+98		20-lib/05-maintain.sh	545	maint_watchdog	保活巡检通过：全部	已恢复交互		上轮核对记录。保活巡检通过：全部
+99		20-lib/05-maintain.sh	545	maint_watchdog	个已启用服务运行正常	已恢复交互		上轮核对记录。个已启用服务运行正常
+100		20-lib/05-maintain.sh	547	maint_watchdog	暂无已启用的受管服务需要巡检	已恢复交互		上轮核对记录。暂无已启用的受管服务需要巡检
+101	40	20-lib/05-maintain.sh	573	script_fetch_remote	远端脚本 SHA-256 校验失败，已拒绝替换！预期:	已有同义交互或诊断		selfupdate.Update 拒绝缺 SHA-256 或校验不一致的发布，详细错误由命令返回。
+102	41	20-lib/05-maintain.sh	578	script_fetch_remote	严格校验已开启，但未能获取远端 .sha256 文件，已中止更新	已有同义交互或诊断		selfupdate.Update 拒绝缺 SHA-256 或校验不一致的发布，详细错误由命令返回。
+103	42	20-lib/05-maintain.sh	581	script_fetch_remote	警告：未能获取远端 .sha256 文件，当前处于非严格模式（MAINT_SCRIPT_STRICT_SHA=0），跳过校验	需 Adam 定夺	42	8.9 可设置 MAINT_SCRIPT_STRICT_SHA=0 缺摘要时更新；Go selfupdate.Update 要求可信发布 SHA-256。Adam 是否要支持任何缺摘要例外？
+104		20-lib/05-maintain.sh	603	script_self_update_auto	已是仓库最新（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+105	43	20-lib/05-maintain.sh	796	maint_toggle	已切换，当前:	已有同义交互或诊断		maintenanceUI.setting 输出当前 name=on/off，维护菜单也渲染状态。
+106		20-lib/05-maintain.sh	813	maint_toggle_xray	Xray 自动更新:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+107		20-lib/05-maintain.sh	855	do_backup	无法创建备份目录：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+108		20-lib/05-maintain.sh	875	do_backup	没有找到可备份的配置目录	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+109		20-lib/05-maintain.sh	884	do_backup	未找到 openssl，无法加密备份	仅属旧实现		Go 原生处理加密、安全解包或配置编辑，或由 bootstrap 安装二进制；旧 Bash/Python 工具分支不存在。
+110		20-lib/05-maintain.sh	904	do_backup	加密备份已保存：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+111		20-lib/05-maintain.sh	913	do_backup	备份已保存：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+112	44	20-lib/05-maintain.sh	1134	_restore_validate_archive	备份归档安全校验未通过，已中止恢复：	已有同义交互或诊断		backup 验证在部署前，错误保留路径、文件类型或禁止指令。
+113		20-lib/05-maintain.sh	1147	_restore_validate_archive	备份文件包含 SUID/SGID/sticky 特殊权限，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+114		20-lib/05-maintain.sh	1149	_restore_validate_archive	备份文件包含不安全的链接或设备节点，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+115		20-lib/05-maintain.sh	1154	_restore_validate_archive	备份文件包含伪造符号链接，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+116		20-lib/05-maintain.sh	1160	_restore_validate_archive	备份文件包含越界符号链接，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+117		20-lib/05-maintain.sh	1164	_restore_validate_archive	备份文件包含不允许的符号链接，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+118		20-lib/05-maintain.sh	1175	_restore_validate_archive	备份文件包含禁止路径或脚本，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+119		20-lib/05-maintain.sh	1180	_restore_validate_archive	备份文件包含非法路径，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+120	45	20-lib/05-maintain.sh	1186	_restore_validate_archive	无法创建临时校验目录	仅属旧实现		Go 在流式检查 tar/gzip 头和正文时完成安全校验，无 Bash 临时解包校验目录。
+121		20-lib/05-maintain.sh	1188	_restore_validate_archive	无法读取备份中的 env 文件	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+122		20-lib/05-maintain.sh	1189	_restore_validate_archive	备份中的配置文件包含不安全内容，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+123		20-lib/05-maintain.sh	1193	_restore_validate_archive	备份中的 Fail2ban 配置包含禁止指令，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+124		20-lib/05-maintain.sh	1197	_restore_validate_archive	备份中的续期配置包含禁止钩子指令，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+125		20-lib/05-maintain.sh	1209	do_restore	备份文件路径（/root/adam-backup-	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+126		20-lib/05-maintain.sh	1217	do_restore	未找到 openssl，无法解密备份	仅属旧实现		Go 原生处理加密、安全解包或配置编辑，或由 bootstrap 安装二进制；旧 Bash/Python 工具分支不存在。
+127		20-lib/05-maintain.sh	1230	do_restore	备份文件损坏或不是有效的 tgz	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+128		20-lib/05-maintain.sh	1237	do_restore	备份内的角色与本机角色不一致，已中止恢复	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+129		20-lib/05-maintain.sh	1253	do_restore	解包失败，现有配置可能已不完整，请检查	仅属旧实现		Go 原生处理加密、安全解包或配置编辑，或由 bootstrap 安装二进制；旧 Bash/Python 工具分支不存在。
+130		20-lib/05-maintain.sh	1290	do_restore	Nowhere 服务恢复后重载失败，请检查日志	已恢复交互		上轮核对记录。Nowhere 服务恢复后重载失败，请检查日志
+131		20-lib/05-maintain.sh	1301	do_restore	重启失败，请看 journalctl -u	已恢复交互		上轮核对记录。重启失败，请看 journalctl -u
+132		20-lib/05-maintain.sh	1311	do_restore	Realm 服务恢复后重载失败，请检查日志	已恢复交互		上轮核对记录。Realm 服务恢复后重载失败，请检查日志
+133		20-lib/05-maintain.sh	1315	do_restore	Caddy 服务恢复后重载失败，请检查日志	已恢复交互		上轮核对记录。Caddy 服务恢复后重载失败，请检查日志
+134		20-lib/05-maintain.sh	1320	do_restore	cloudflared 服务恢复后启动失败，请检查日志	已恢复交互		上轮核对记录。cloudflared 服务恢复后启动失败，请检查日志
+135		20-lib/05-maintain.sh	1324	do_restore	当前为非 systemd 环境，已恢复配置与权限，请手动重启相关服务	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+136	46	20-lib/05-maintain.sh	1337	_doctor_check_perm	敏感路径为异常符号链接:	已有同义交互或诊断		doctor 的权限、symlink 与系统能力诊断保留文件或受限字段信息；修复入口是 adam repair。
+137		20-lib/05-maintain.sh	1359	_doctor_check_perm	敏感文件权限或属主异常:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+138	47	20-lib/05-maintain.sh	1359	_doctor_check_perm	建议执行 adam repair 收敛权限	已有同义交互或诊断		doctor 的权限、symlink 与系统能力诊断保留文件或受限字段信息；修复入口是 adam repair。
+139	48	20-lib/05-maintain.sh	1588	do_doctor	不可用（容器/内核受限）	已有同义交互或诊断		doctor 的权限、symlink 与系统能力诊断保留文件或受限字段信息；修复入口是 adam repair。
+140		20-lib/05-maintain.sh	1601	do_repair_all	全局一键修复（全部已安装组件）	已恢复交互		上轮核对记录。全局一键修复（全部已安装组件）
+141	49	20-lib/05-maintain.sh	1608	do_repair_all	已修复并运行正常	已有同义交互或诊断		维护 repair 报告每个已修复项；Go 无 init 或无规则时可以仅修配置，不能一律称运行正常。
+142		20-lib/05-maintain.sh	1611	do_repair_all	修复后仍异常，请查看 journalctl -u nowhere -n 30 --no-pager	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+143		20-lib/05-maintain.sh	1622	do_repair_all	修复后仍异常，请查看 journalctl -u snell -n 30 --no-pager	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+144		20-lib/05-maintain.sh	1633	do_repair_all	修复后仍异常，请查看 journalctl -u adam-xray -n 30 --no-pager	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+145		20-lib/05-maintain.sh	1644	do_repair_all	修复后仍异常，请查看 journalctl -u adam-realm -n 30 --no-pager	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+146		20-lib/05-maintain.sh	1655	do_repair_all	修复后仍异常，请查看 journalctl -u adam-caddy -n 30 --no-pager	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+147		20-lib/05-maintain.sh	1666	do_repair_all	修复后仍异常，请查看 journalctl -u adam-cloudflared -n 30 --no-pager	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+148		20-lib/05-maintain.sh	1678	do_repair_all	未检测到已安装的服务组件，已刷新内核保留端口与维护定时器	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+149		20-lib/05-maintain.sh	1682	do_repair_all	全局修复完成：全部	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+150		20-lib/05-maintain.sh	1685	do_repair_all	全局修复完成：	已恢复交互		上轮核对记录。全局修复完成：
+151	50	20-lib/05-maintain.sh	1735	notify_menu	Bot Token 格式无效	已有同义交互或诊断		maintenance.SaveNotifier 拒绝无效 Telegram token 或 chat ID，当前共有一条诊断。
+152	51	20-lib/05-maintain.sh	1738	notify_menu	Chat ID 格式无效	已有同义交互或诊断		maintenance.SaveNotifier 拒绝无效 Telegram token 或 chat ID，当前共有一条诊断。
+153	52	20-lib/05-maintain.sh	1740	notify_menu	保存通知配置失败	已有同义交互或诊断		maintenanceUI.notification 返回保存原子写入错误；不回显凭证。
+154	53	20-lib/05-maintain.sh	1746	notify_menu	地址必须以 https:// 开头且不含引号或反斜杠	已有同义交互或诊断		maintenance.SaveNotifier 验证 HTTPS 端点并拒绝不合法字符。
+155		20-lib/05-maintain.sh	1782	maint_set_github_token	配置只读 GitHub Token（可选）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+156		20-lib/05-maintain.sh	1784	maint_set_github_token	仅对 https://api.github.com/ 注入 Bearer Token，避免共享 VPS 出口 IP 触发 60 次/小时匿名限流；留空输入 clear 可清除	已恢复交互		上轮核对记录。仅对 https://api.github.com/ 注入 Bearer Token，避免共享 VPS 出口 IP 触发 60 次/小时匿名限流；留空输入 clear 可清除
+157	54	20-lib/05-maintain.sh	1786	maint_set_github_token	已配置（长度	已恢复交互		core/internal/maintenance/settings.go GitHubTokenConfigured and core/cmd/adam/maintenance_settings.go。恢复 GitHub Token 来源、长度和允许格式，不显示令牌本身。
+158	55	20-lib/05-maintain.sh	1788	maint_set_github_token	来自环境变量（长度	已恢复交互		core/internal/maintenance/settings.go GitHubTokenConfigured and core/cmd/adam/maintenance_settings.go。恢复 GitHub Token 来源、长度和允许格式，不显示令牌本身。
+159		20-lib/05-maintain.sh	1799	maint_set_github_token	已清除 GitHub Token	已恢复交互		上轮核对记录。已清除 GitHub Token
+160	56	20-lib/05-maintain.sh	1803	maint_set_github_token	Token 格式无效（仅允许字母/数字/_.-，长度 10-256）	已恢复交互		core/internal/maintenance/settings.go GitHubTokenConfigured and core/cmd/adam/maintenance_settings.go。恢复 GitHub Token 来源、长度和允许格式，不显示令牌本身。
+161		20-lib/05-maintain.sh	1808	maint_set_github_token	GitHub Token 已保存（0600 权限，仅对 api.github.com 生效）	已恢复交互		上轮核对记录。GitHub Token 已保存（0600 权限，仅对 api.github.com 生效）
+162	57	20-lib/05-maintain.sh	1816	do_export_clients	导出多客户端配置片段	已恢复交互		core/cmd/adam/export.go and core/internal/clientexport/export.go ErrFormat。导出交互显示多客户端用途，未知格式列可用格式。
+163	58	20-lib/05-maintain.sh	1976	do_export_clients	不支持的导出格式（可用: mihomo / singbox / surge）:	已恢复交互		core/cmd/adam/export.go and core/internal/clientexport/export.go ErrFormat。导出交互显示多客户端用途，未知格式列可用格式。
+164	59	20-lib/06-cert-registry.sh	23	cert_reg_acquire_port80	80 端口 ACME 租约正被其他证书任务占用，请稍后重试	已有同义交互或诊断		证书、安装和维护通过同一 adam-maintain 锁序列化；Go 并无单独交互式 ACME 租约操作。
+165	60	20-lib/06-cert-registry.sh	73	cert_reg_acquire_port80	80 端口仍被其他非受管进程占用，无法执行 HTTP-01 验证	已有同义交互或诊断		acme.withHTTPPort 返回占用以及已暂停服务恢复错误，保留服务名。
+166	61	20-lib/06-cert-registry.sh	85	cert_reg_release_port80	恢复已暂停的服务失败:	已有同义交互或诊断		acme.withHTTPPort 返回占用以及已暂停服务恢复错误，保留服务名。
+167		20-lib/06-cert-registry.sh	103	cert_reg_sync_copy	源证书或私钥不存在，无法同步	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+168		20-lib/06-cert-registry.sh	105	cert_reg_sync_copy	证书与私钥不匹配，已中止同步以保护运行中的证书	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+169		20-lib/06-cert-registry.sh	230	cert_reg_issue	域名格式不正确:	已有同义交互或诊断		上轮核对记录。域名格式不正确
+170	62	20-lib/06-cert-registry.sh	251	cert_reg_issue	未找到 acme.sh，请先安装	已有同义交互或诊断		acme.IssueWithDNS 管理 acme.sh 的查找或安装并返回可执行文件错误。
+171		20-lib/06-cert-registry.sh	267	cert_reg_issue	不支持的证书签发方式:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+172	63	20-lib/06-cert-registry.sh	337	cert_reg_check_expiry	运行副本证书缺失:	已恢复交互		core/cmd/adam/certs.go non-JSON terminal certificate report。handleCerts 非 JSON 输出显示运行副本缺失、内容不一致、检查成功和同步完成。
+173	64	20-lib/06-cert-registry.sh	340	cert_reg_check_expiry	运行副本与源证书不一致，请检查同步:	已恢复交互		core/cmd/adam/certs.go non-JSON terminal certificate report。handleCerts 非 JSON 输出显示运行副本缺失、内容不一致、检查成功和同步完成。
+174	65	20-lib/06-cert-registry.sh	371	cert_reg_cli	全部受管 TLS 证书状态正常	已恢复交互		core/cmd/adam/certs.go non-JSON terminal certificate report。handleCerts 非 JSON 输出显示运行副本缺失、内容不一致、检查成功和同步完成。
+175	66	20-lib/06-cert-registry.sh	383	cert_reg_cli	已完成受管证书同步检查	已恢复交互		core/cmd/adam/certs.go non-JSON terminal certificate report。handleCerts 非 JSON 输出显示运行副本缺失、内容不一致、检查成功和同步完成。
+176		20-lib/06-cert-registry.sh	386	cert_reg_cli	用法: adam certs [list|check|sync]	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+177	67	20-lib/07-service-lifecycle.sh	110	svc_require_capability	当前架构不支持 XanMod 内核（仅限 x86_64）:	已有同义交互或诊断		tuning.Manager.XanmodHost 对不同架构、发行版、共享内核统一给出主机要求。
+178	68	20-lib/07-service-lifecycle.sh	115	svc_require_capability	容器虚拟化环境不支持更换内核:	已有同义交互或诊断		tuning.Manager.XanmodHost 对不同架构、发行版、共享内核统一给出主机要求。
+179	69	20-lib/07-service-lifecycle.sh	119	svc_require_capability	XanMod 内核仅支持 Debian / Ubuntu 发行版（当前:	已有同义交互或诊断		tuning.Manager.XanmodHost 对不同架构、发行版、共享内核统一给出主机要求。
+180	70	20-lib/07-service-lifecycle.sh	126	svc_require_capability	当前为无 init 容器环境（无 systemd/OpenRC），仅生成配置文件，不启动守护进程	已有同义交互或诊断		各服务的 none 后端及 caps 报告无 init 能力；此时只写配置。
+181	71	20-lib/07-service-lifecycle.sh	133	svc_require_capability	内核参数 /proc/sys 为只读（容器或受限环境），跳过 sysctl 调优	已有同义交互或诊断		ports.Reserve 在 sysctl 不可写时仍保留持久文件；系统能力 screens 报告限制。
+182	72	20-lib/07-service-lifecycle.sh	140	svc_require_capability	未检测到受支持的防火墙后端（ufw / firewalld / nft）	已有同义交互或诊断		capabilities 与 fw status 已报告防火墙后端；无后端时无自动放行。
+183	73	20-lib/07-service-lifecycle.sh	161	svc_ensure_epel	检测到 RHEL 系列发行版，正在安装 epel-release 软件源...	已有同义交互或诊断		service.EnsureEPEL 保留 dnf/yum 命令输出和错误；失败依旧由后续原生包安装处理。
+184	74	20-lib/07-service-lifecycle.sh	163	svc_ensure_epel	安装 epel-release 失败，部分扩展包可能不可用	已有同义交互或诊断		service.EnsureEPEL 保留 dnf/yum 命令输出和错误；失败依旧由后续原生包安装处理。
+185		20-lib/07-service-lifecycle.sh	311	svc_control	无 init 环境无法执行服务控制:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+186	75	20-lib/07-service-lifecycle.sh	335	svc_rollback_binary	找不到备份二进制，无法回滚:	已有同义交互或诊断		service.UpgradeBinaryWithCommit 以及 Nowhere 版本回退入口报告候选、备份与回滚失败；成功才报告版本。
+187	76	20-lib/07-service-lifecycle.sh	340	svc_rollback_binary	已自动回滚到上一版本并恢复健康:	已有同义交互或诊断		service.UpgradeBinaryWithCommit 以及 Nowhere 版本回退入口报告候选、备份与回滚失败；成功才报告版本。
+188	77	20-lib/07-service-lifecycle.sh	343	svc_rollback_binary	回滚后服务仍未通过健康检查:	已有同义交互或诊断		service.UpgradeBinaryWithCommit 以及 Nowhere 版本回退入口报告候选、备份与回滚失败；成功才报告版本。
+189	78	20-lib/07-service-lifecycle.sh	352	svc_upgrade_binary	新版本二进制不可执行:	已有同义交互或诊断		service.UpgradeBinaryWithCommit 以及 Nowhere 版本回退入口报告候选、备份与回滚失败；成功才报告版本。
+190	79	20-lib/07-service-lifecycle.sh	366	svc_upgrade_binary	新版本启动后未通过健康检查，正在回滚:	已恢复交互		core/internal/service/service.go Controller.UpgradeBinaryWithCommit。后台实际执行回滚时补充可查看日志的原因；不能在回滚失败时提前宣称成功。
+191	80	20-lib/07-service-lifecycle.sh	374	svc_caps_cli	系统环境与能力检测	已有同义交互或诊断		adam caps 当前输出环境能力，帮助中有系统能力入口。
+192		20-lib/08-port-registry.sh	88	port_reg_check_conflict	已被受管服务占用:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+193	81	20-lib/08-port-registry.sh	92	port_reg_check_conflict	当前已被系统其他进程监听	已有同义交互或诊断		ports.Check/confirmOccupied 直接列出当前监听冲突。
+194	82	20-lib/08-port-registry.sh	119	port_reg_allow_ssh	firewalld 放行 SSH 端口失败:	已有同义交互或诊断		ports.Registry.SyncFirewall 拒绝在 SSH 放行失败后继续，命令错误保留端口和后端。
+195	83	20-lib/08-port-registry.sh	123	port_reg_allow_ssh	未能成功放行任何 SSH 端口，已中止防火墙操作以避免锁死 SSH	已有同义交互或诊断		ports.Registry.SyncFirewall 拒绝在 SSH 放行失败后继续，命令错误保留端口和后端。
+196	84	20-lib/08-port-registry.sh	152	port_reg_allow	firewalld 放行失败:	已有同义交互或诊断		firewall-cmd 命令错误由 SyncFirewall 返回，上下文包含规则。
+197	85	20-lib/08-port-registry.sh	158	port_reg_allow	未安装 ufw 或 firewalld，已跳过自动防火墙放行，请手动放行:	已恢复交互		core/cmd/adam/service_ui.go manual firewall/security group advice。未发现活动后端时通过第 12–13 条的安装／手工放行指引覆盖。
+198	86	20-lib/08-port-registry.sh	171	port_reg_deny	拒绝删除 SSH 端口放行规则以防锁死:	已有同义交互或诊断		ports.PruneFirewall 排除 SSH；直接删除规则需确认当前 SSH。
+199		20-lib/08-port-registry.sh	178	port_reg_deny	端口仍被其他受管服务使用，保留防火墙规则:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+200	87	20-lib/08-port-registry.sh	212	port_reg_reserve_kernel	内核 ip_local_reserved_ports 为只读（容器环境），已仅持久化 sysctl 配置	已有同义交互或诊断		ports.Reserve 容器内先持久化并对只读实时视图降级；与第 71 条同一状态。
+201		20-lib/08-port-registry.sh	247	port_reg_cli	用法: adam ports check <端口/协议>	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+202		20-lib/08-port-registry.sh	260	port_reg_cli	用法: adam ports [list|check <端口/协议>|sync]	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+203		20-lib/09-apply.sh	9	_apply_parse_profile	配置档不存在或为非法符号链接:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+204		20-lib/09-apply.sh	15	_apply_parse_profile	配置档存在非法行:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+205		20-lib/09-apply.sh	28	_apply_parse_profile	配置档包含不支持的键名:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+206		20-lib/09-apply.sh	37	_apply_parse_profile	配置档键值包含禁止的字符:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+207		20-lib/09-apply.sh	48	_apply_validate_plan	非法 APPLY_LANG（仅支持 zh/en）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+208		20-lib/09-apply.sh	57	_apply_validate_plan	非法 APPLY_NOWHERE_TLS_MODE:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+209		20-lib/09-apply.sh	58	_apply_validate_plan	非法 APPLY_NOWHERE_NET:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+210		20-lib/09-apply.sh	59	_apply_validate_plan	非法 APPLY_NOWHERE_MORPH（仅支持 0/1）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+211		20-lib/09-apply.sh	60	_apply_validate_plan	非法 APPLY_NOWHERE_MORPH_GRADE（仅支持 full/core）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+212		20-lib/09-apply.sh	61	_apply_validate_plan	非法 APPLY_NOWHERE_MORPH_CIPHER（仅支持 chacha/aes）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+213		20-lib/09-apply.sh	62	_apply_validate_plan	非法 Nowhere 端口:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+214		20-lib/09-apply.sh	64	_apply_validate_plan	APPLY_NOWHERE_KEY 必须为 32 位小写十六进制	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+215		20-lib/09-apply.sh	68	_apply_validate_plan	非法 APPLY_NOWHERE_PUBLIC_HOST:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+216		20-lib/09-apply.sh	73	_apply_validate_plan	tls=2 模式必须提供合法 APPLY_NOWHERE_DOMAIN	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+217		20-lib/09-apply.sh	76	_apply_validate_plan	manual 证书模式必须提供存在的 APPLY_NOWHERE_CRT 与 APPLY_NOWHERE_KEY_PEM	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+218		20-lib/09-apply.sh	83	_apply_validate_plan	ACME 模式必须提供合法 APPLY_NOWHERE_EMAIL	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+219		20-lib/09-apply.sh	91	_apply_validate_plan	非法 APPLY_NOWHERE_CERT_METHOD:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+220		20-lib/09-apply.sh	104	_apply_validate_plan	非法 Snell 端口:	已有同义交互或诊断		上轮核对记录。invalid Snell port
+221		20-lib/09-apply.sh	105	_apply_validate_plan	非法 APPLY_SNELL_MODE:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+222		20-lib/09-apply.sh	107	_apply_validate_plan	APPLY_SNELL_PSK 长度须在 16-128 之间	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+223		20-lib/09-apply.sh	111	_apply_validate_plan	配置档内部端口冲突：Snell 与 Nowhere 不能共用同一端口	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+224		20-lib/09-apply.sh	127	do_apply	用法: adam [--lang zh|en] [--yes] [--non-interactive] apply <profile.env|--env> [--dry-run]	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+225	88	20-lib/09-apply.sh	134	do_apply	请指定配置档文件或传入 --env	已有同义交互或诊断		adam apply 入口说明 profile.env / --env 并拒绝缺输入。
+226		20-lib/09-apply.sh	160	do_apply	预演校验通过（--dry-run 未做任何修改）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+227	89	20-lib/09-apply.sh	238	do_apply	Nowhere 声明式配置已应用	已有同义交互或诊断		apply live 一次提交 Nowhere 和 Snell，最终成功打印部署报告；无单独成功承诺。
+228	90	20-lib/09-apply.sh	259	do_apply	Snell 声明式配置已应用	已有同义交互或诊断		apply live 一次提交 Nowhere 和 Snell，最终成功打印部署报告；无单独成功承诺。
+229	91	30-modules/01-nowhere.sh	67	fetch_nowhere_release	下载失败（该版本可能没有	已有同义交互或诊断		nowhere fetchCandidate/verifiedCandidate 返回相应资产或不支持架构；向导允许下载重试。
+230		30-modules/01-nowhere.sh	67	fetch_nowhere_release	的发布文件）:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+231		30-modules/01-nowhere.sh	70	fetch_nowhere_release	安装包 SHA256 校验失败，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+232		30-modules/01-nowhere.sh	73	fetch_nowhere_release	解压后未找到 nowhere 二进制	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+233		30-modules/01-nowhere.sh	75	fetch_nowhere_release	下载到的 nowhere 不是本机架构的 ELF 可执行文件，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+234		30-modules/01-nowhere.sh	80	fetch_nowhere_release	下载到的二进制无法在本机运行（架构或 libc 不匹配），已中止，现有安装未被改动	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+235	92	30-modules/01-nowhere.sh	208	detect_binary	不支持的架构:	已有同义交互或诊断		nowhere fetchCandidate/verifiedCandidate 返回相应资产或不支持架构；向导允许下载重试。
+236	93	30-modules/01-nowhere.sh	349	upgrade_binary_finish	新版本启动失败，日志如下：	已恢复交互		core/cmd/adam/nowhere.go update/select-version recovery logs。Nowhere 更新启动失败，补上检查服务日志的操作。
+237		30-modules/01-nowhere.sh	392	install_nowhere_version	协议代，与本脚本生成的 v3	需 Adam 定夺	V01	Go 仅支持 NW3。Adam 是否希望允许安装 NW1/NW2 或未来 NW4，范围、配置迁移和回退如何处理？
+238		30-modules/01-nowhere.sh	392	install_nowhere_version	配置/对端不互通	需 Adam 定夺	V01	Go 仅支持 NW3。Adam 是否希望允许安装 NW1/NW2 或未来 NW4，范围、配置迁移和回退如何处理？
+239		30-modules/01-nowhere.sh	393	install_nowhere_version	仍要安装该旧版本吗？	需 Adam 定夺	V01	Go 仅支持 NW3。Adam 是否希望允许安装 NW1/NW2 或未来 NW4，范围、配置迁移和回退如何处理？
+240		30-modules/01-nowhere.sh	399	install_nowhere_version	属于新的协议代（NW	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+241		30-modules/01-nowhere.sh	399	install_nowhere_version	），本脚本只适配 NW3：URL 语法、密钥格式、对端兼容性都可能已变化	需 Adam 定夺	V01	Go 仅支持 NW3。Adam 是否希望允许安装 NW1/NW2 或未来 NW4，范围、配置迁移和回退如何处理？
+242		30-modules/01-nowhere.sh	400	install_nowhere_version	仍要安装吗？	需 Adam 定夺	V01	Go 仅支持 NW3。Adam 是否希望允许安装 NW1/NW2 或未来 NW4，范围、配置迁移和回退如何处理？
+243		30-modules/01-nowhere.sh	600	check_public_host	公网地址为空	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+244		30-modules/01-nowhere.sh	605	check_public_host	该地址不是公网 IP（内网/保留地址），客户端连不上：	已恢复交互		上轮核对记录。该地址不是公网 IP（内网/保留地址），客户端连不上：
+245		30-modules/01-nowhere.sh	612	check_public_host	该域名解析不到任何 IP，请检查域名/DNS：	已恢复交互		上轮核对记录。该域名解析不到任何 IP，请检查域名/DNS：
+246		30-modules/01-nowhere.sh	626	check_public_host	该域名解析到的 IP 与本机公网 IP 不一致（可能是 CDN/多线，也可能是填错）：	已恢复交互		上轮核对记录。该域名解析到的 IP 与本机公网 IP 不一致（可能是 CDN/多线，也可能是填错）：
+247		30-modules/01-nowhere.sh	626	check_public_host	本机公网 IP：	已恢复交互		上轮核对记录。本机公网 IP：
+248	94	30-modules/01-nowhere.sh	715	sanitize_nowhere_params	端口不合法，重置为443	需 Adam 定夺	94	旧版将非法默认、TCP、UDP 端口归为 443/2000/2001，另自动分开同值端口。Go 询问合法值且拒绝坏配置。Adam 是否要对哪些入口恢复自动修值？
+249	95	30-modules/01-nowhere.sh	718	sanitize_nowhere_params	端口不合法，重置为2000	需 Adam 定夺	95	旧版将非法默认、TCP、UDP 端口归为 443/2000/2001，另自动分开同值端口。Go 询问合法值且拒绝坏配置。Adam 是否要对哪些入口恢复自动修值？
+250	96	30-modules/01-nowhere.sh	721	sanitize_nowhere_params	端口不合法，重置为2001	需 Adam 定夺	96	旧版将非法默认、TCP、UDP 端口归为 443/2000/2001，另自动分开同值端口。Go 询问合法值且拒绝坏配置。Adam 是否要对哪些入口恢复自动修值？
+251	97	30-modules/01-nowhere.sh	725	sanitize_nowhere_params	分端口模式下 TCP 与 UDP 端口不能相同，已将 UDP 端口改为	需 Adam 定夺	97	旧版将非法默认、TCP、UDP 端口归为 443/2000/2001，另自动分开同值端口。Go 询问合法值且拒绝坏配置。Adam 是否要对哪些入口恢复自动修值？
+252	98	30-modules/01-nowhere.sh	728	sanitize_nowhere_params	格式不合法（须为 auto 或正数+单位，如 10s / 500ms / 1m / 1h），已重置为 auto	需 Adam 定夺	98	旧版自动将非法握手超时归为 auto。Go 重新询问／拒绝。Adam 是否要自动归零且适用于哪些入口？
+253	99	30-modules/01-nowhere.sh	730	sanitize_nowhere_params	限速不合法，已清空（不限速）	需 Adam 定夺	99	旧版非法限速清空至不限速。Go 重新询问／拒绝。Adam 是否要容错到不限速？
+254	100	30-modules/01-nowhere.sh	732	sanitize_nowhere_params	出站源 IP 不合法，已重置为 auto	需 Adam 定夺	100	旧版非法源地址自动改为 auto。Go 重新询问／拒绝，强制回退会改变出站绑定。Adam 是否要对 Portal 的旧配置和手工输入启用清理？
+255	101	30-modules/01-nowhere.sh	735	sanitize_nowhere_params	Morph 开关不合法（仅支持 0 / 1），已重置为 1	需 Adam 定夺	101	旧版对坏 Morph 开关／档位／算法分别改为 1、full、chacha。Go 要求受支持值。Adam 是否授权这三项自动修改，即使对端可能不一致？
+256	102	30-modules/01-nowhere.sh	736	sanitize_nowhere_params	Morph grade 不合法（仅支持 full / core），已重置为 full	需 Adam 定夺	102	旧版对坏 Morph 开关／档位／算法分别改为 1、full、chacha。Go 要求受支持值。Adam 是否授权这三项自动修改，即使对端可能不一致？
+257	103	30-modules/01-nowhere.sh	737	sanitize_nowhere_params	Morph cipher 不合法（仅支持 chacha / aes），已重置为 chacha	需 Adam 定夺	103	旧版对坏 Morph 开关／档位／算法分别改为 1、full、chacha。Go 要求受支持值。Adam 是否授权这三项自动修改，即使对端可能不一致？
+258	104	30-modules/01-nowhere.sh	740	sanitize_nowhere_params	端口不合法，重置为 443	需 Adam 定夺	104	旧版 Egress 保存配置里的非法端口／超时分别改为 443／auto。Go 拒绝，现有粘贴链独立修复可选字段。Adam 是否要在保存配置或手工入口也加回重置？
+259	105	30-modules/01-nowhere.sh	741	sanitize_nowhere_params	格式不合法（须为 auto 或正数+单位，如 10s），已重置为 auto	需 Adam 定夺	105	旧版 Egress 保存配置里的非法端口／超时分别改为 443／auto。Go 拒绝，现有粘贴链独立修复可选字段。Adam 是否要在保存配置或手工入口也加回重置？
+260	106	30-modules/01-nowhere.sh	874	resolve_nowhere_public_host	未能确定公网地址，无法生成 Anywhere 分享链接	已有同义交互或诊断		portalReport 报告无法生成有效连接参数，并提示 pz 重试；sharelink.Render 返回必需的公网地址或密钥错误。
+261	107	30-modules/01-nowhere.sh	923	build_vector_info	未能确定公网地址，无法生成 Vector 连接串，可稍后通过Nowhere 菜单「4	已有同义交互或诊断		portalReport 报告无法生成有效连接参数，并提示 pz 重试；sharelink.Render 返回必需的公网地址或密钥错误。
+262		30-modules/01-nowhere.sh	923	build_vector_info	查看连接信息」重试	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+263	108	30-modules/01-nowhere.sh	946	build_vector_info	未能获取自签证书指纹，Vector 连接串暂缺 pin=（服务启动后可用 Nowhere 菜单 4 重新生成）	已恢复交互		core/cmd/adam/nowhere_output.go pin-specific link recovery。保留服务已启动时可以读取指纹的引导，并明确 Vector 缺 pin 时需要重新生成。
+264	109	30-modules/01-nowhere.sh	963	build_egress_info	未能确定公网地址，无法生成 Egress 连接串，可稍后通过Nowhere 菜单「4	已有同义交互或诊断		同第 107 条；共享地址缺失会阻止 Egress 导出，不只是 Anywhere。
+265	110	30-modules/01-nowhere.sh	989	build_egress_info	未能获取自签证书指纹，Egress 连接串暂缺 pin=（服务启动后可用 Nowhere 菜单 4 重新生成）	已恢复交互		core/cmd/adam/nowhere_output.go pin-specific link recovery。同第 108 条；Egress 也需要补 pin。
+266	111	30-modules/01-nowhere.sh	1026	build_probe_vector_url	未能确定公网地址，无法生成 Vector 探针链接	已有同义交互或诊断		sharelink.ProbeURL 生成目标地址或给出公网地址／本地回环回退；交互 probe 报告不可用原因。
+267	112	30-modules/01-nowhere.sh	1162	print_tls_fingerprint	已从当前服务启动日志读取到自签证书 SHA-256 指纹：	已恢复交互		core/internal/nowhere/probe/pin.go source result and core/cmd/adam/nowhere.go fingerprint。指纹展示需使用实际探测源，纯 UDP 无指纹时补充日志错误。
+268	113	30-modules/01-nowhere.sh	1166	print_tls_fingerprint	当前为纯 QUIC/UDP Portal，没有 TLS 监听，且启动日志中未找到指纹	已恢复交互		core/internal/nowhere/probe/pin.go source result and core/cmd/adam/nowhere.go fingerprint。指纹展示需使用实际探测源，纯 UDP 无指纹时补充日志错误。
+269	114	30-modules/01-nowhere.sh	1167	print_tls_fingerprint	自签模式下 Vector/Egress 的 pin 请从 Portal 启动日志含 fingerprint 的一行获取	已恢复交互		core/cmd/adam/nowhere.go fingerprint progress and unit logs。显示正在查询，并在尝试失败后指向证书指纹或启动日志。
+270	115	30-modules/01-nowhere.sh	1172	print_tls_fingerprint	正在获取自签证书 SHA-256 指纹...	已恢复交互		core/cmd/adam/nowhere.go fingerprint progress and unit logs。显示正在查询，并在尝试失败后指向证书指纹或启动日志。
+271	116	30-modules/01-nowhere.sh	1191	ensure_ipv4_preference	检测到本机配置了 IPv6 地址，测试实际是否能连通外网...	需 Adam 定夺	116	旧版安装探测 IPv6 外网，失败时自动修改 /etc/gai.conf 并复测。Go 由用户主动 tune prefer，不在 Portal 安装期间修改主机全局优先级。是否授权自动变更？
+272	117	30-modules/01-nowhere.sh	1193	ensure_ipv4_preference	IPv6 连通性正常，无需调整	需 Adam 定夺	117	旧版安装探测 IPv6 外网，失败时自动修改 /etc/gai.conf 并复测。Go 由用户主动 tune prefer，不在 Portal 安装期间修改主机全局优先级。是否授权自动变更？
+273	118	30-modules/01-nowhere.sh	1197	ensure_ipv4_preference	IPv6 地址已配置，但实际无法连通外网（VPS常见问题：分配了地址却未正确路由）	需 Adam 定夺	118	旧版安装探测 IPv6 外网，失败时自动修改 /etc/gai.conf 并复测。Go 由用户主动 tune prefer，不在 Portal 安装期间修改主机全局优先级。是否授权自动变更？
+274	119	30-modules/01-nowhere.sh	1198	ensure_ipv4_preference	这会导致 curl/certbot 优先尝试 IPv6 而报错	需 Adam 定夺	119	旧版安装探测 IPv6 外网，失败时自动修改 /etc/gai.conf 并复测。Go 由用户主动 tune prefer，不在 Portal 安装期间修改主机全局优先级。是否授权自动变更？
+275	120	30-modules/01-nowhere.sh	1209	ensure_ipv4_preference	写入 /etc/gai.conf，让系统优先选用 IPv4（不关闭IPv6，只调整地址选择优先级）	需 Adam 定夺	120	旧版安装探测 IPv6 外网，失败时自动修改 /etc/gai.conf 并复测。Go 由用户主动 tune prefer，不在 Portal 安装期间修改主机全局优先级。是否授权自动变更？
+276	121	30-modules/01-nowhere.sh	1219	ensure_ipv4_preference	已修正为 IPv4 优先，现在可以正常连接 Let	需 Adam 定夺	121	旧版安装探测 IPv6 外网，失败时自动修改 /etc/gai.conf 并复测。Go 由用户主动 tune prefer，不在 Portal 安装期间修改主机全局优先级。是否授权自动变更？
+277	122	30-modules/01-nowhere.sh	1221	ensure_ipv4_preference	调整后仍无法连接，请检查 VPS 出网本身是否正常: ping -c 3 8.8.8.8	需 Adam 定夺	122	旧版安装探测 IPv6 外网，失败时自动修改 /etc/gai.conf 并复测。Go 由用户主动 tune prefer，不在 Portal 安装期间修改主机全局优先级。是否授权自动变更？
+278		30-modules/01-nowhere.sh	1233	ensure_manager_copy	通过管道/进程替换运行，无法直接复制自身，正在从脚本地址重新下载一份...	仅属旧实现		Go 原生处理加密、安全解包或配置编辑，或由 bootstrap 安装二进制；旧 Bash/Python 工具分支不存在。
+279		30-modules/01-nowhere.sh	1237	ensure_manager_copy	重新下载脚本失败，管理脚本副本无法安装	仅属旧实现		Go 原生处理加密、安全解包或配置编辑，或由 bootstrap 安装二进制；旧 Bash/Python 工具分支不存在。
+280		30-modules/01-nowhere.sh	1238	ensure_manager_copy	请改用文件方式运行：curl -fsSL	仅属旧实现		Go 原生处理加密、安全解包或配置编辑，或由 bootstrap 安装二进制；旧 Bash/Python 工具分支不存在。
+281		30-modules/01-nowhere.sh	1252	ensure_manager_copy	保留已安装的更高版本管理脚本：	仅属旧实现		Go 原生处理加密、安全解包或配置编辑，或由 bootstrap 安装二进制；旧 Bash/Python 工具分支不存在。
+282		30-modules/01-nowhere.sh	1271	verify_shortcuts	快捷命令已就绪：输入 adam 打开菜单	已恢复交互		上轮核对记录。快捷命令已就绪：输入 adam 打开菜单
+283		30-modules/01-nowhere.sh	1274	verify_shortcuts	快捷命令未能安装（服务本身不受影响）	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+284		30-modules/01-nowhere.sh	1275	verify_shortcuts	修复：重新运行安装脚本文件，或执行：	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+285		30-modules/01-nowhere.sh	1283	install_shortcuts	安装快捷命令	已恢复交互		上轮核对记录。安装快捷命令
+286		30-modules/01-nowhere.sh	1287	install_shortcuts	快捷命令无法安装	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+287		30-modules/01-nowhere.sh	1337	install_shortcuts	快捷命令安装失败：请检查 /usr/local/bin 是否可写，并确认管理脚本副本存在：	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+288		30-modules/01-nowhere.sh	1342	install_shortcuts	快捷命令已安装完成	已恢复交互		上轮核对记录。快捷命令已安装完成
+289		30-modules/01-nowhere.sh	1343	install_shortcuts	— 打开管理菜单	已恢复交互		上轮核对记录。— 打开管理菜单
+290		30-modules/01-nowhere.sh	1344	install_shortcuts	— 查看服务状态	已恢复交互		上轮核对记录。— 查看服务状态
+291		30-modules/01-nowhere.sh	1345	install_shortcuts	— 查看节点/连接信息	已恢复交互		上轮核对记录。— 查看节点/连接信息
+292		30-modules/01-nowhere.sh	1346	install_shortcuts	— 重新修改配置	已恢复交互		上轮核对记录。— 重新修改配置
+293		30-modules/01-nowhere.sh	1347	install_shortcuts	— 快速重启服务	已恢复交互		上轮核对记录。— 快速重启服务
+294	123	30-modules/01-nowhere.sh	1359	ensure_adam_shortcut	快捷命令已自动就绪：以后可直接输入 adam 打开管理菜单	已有同义交互或诊断		安装后 portalReport 加载 ShortcutsReady，输出 Adam 快捷命令可用。
+295	124	30-modules/01-nowhere.sh	1383	save_current_pin	未能读取当前自签指纹，	已有同义交互或诊断		RefreshPin 返回无法观察指纹，报告提示稍后从 journalctl 获取；旧值不作为当前服务的指纹。
+296	125	30-modules/01-nowhere.sh	1383	save_current_pin	未更新（服务刚重启时可稍等再用 Nowhere 菜单 10 查看）	已有同义交互或诊断		RefreshPin 返回无法观察指纹，报告提示稍后从 journalctl 获取；旧值不作为当前服务的指纹。
+297	126	30-modules/01-nowhere.sh	1397	save_current_pin	自签指纹已更新到	已恢复交互		core/internal/nowhere/install.go actual success events and no-init report。RefreshPin 写盘成功后明确路径和 Vector/Egress 同步动作。
+298	127	30-modules/01-nowhere.sh	1397	save_current_pin	（Vector/Egress 的 pin= 请同步改为新值）	已恢复交互		core/internal/nowhere/install.go actual success events and no-init report。RefreshPin 写盘成功后明确路径和 Vector/Egress 同步动作。
+299	128	30-modules/01-nowhere.sh	1445	nowhere_sync_cert_copy	证书副本已同步	已恢复交互		core/internal/nowhere/install.go actual success events and no-init report。Nowhere 证书内部副本部署成功时确认已验证并部署。
+300	129	30-modules/01-nowhere.sh	1456	restart_nowhere_with_fallback	当前为非 systemd 环境，已生成配置但无法由 systemctl 启动 nowhere	已恢复交互		core/internal/nowhere/install.go actual success events and no-init report。无 init 安装仅生成配置的提示。
+301	130	30-modules/01-nowhere.sh	1464	restart_nowhere_with_fallback	低权用户启动失败，回退为 root 运行	需 Adam 定夺	130	8.9 Portal 以专用用户启动失败后再改 root。Go 仅在专用账户创建失败时使用 root，启动失败走事务恢复。Adam 是否授权在启动失败时再以 root 重试？
+302		30-modules/01-nowhere.sh	1490	prompt_cloudflare_creds	1/2，默认2	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+303		30-modules/01-nowhere.sh	1499	prompt_cloudflare_creds	输入 q 取消	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+304		30-modules/01-nowhere.sh	1514	prompt_cloudflare_creds	Cloudflare 凭证不能为空	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+305	131	30-modules/01-nowhere.sh	1610	setup_nowhere_user	创建专用低权用户失败，继续以 root 运行	已恢复交互		core/internal/nowhere/install.go/acme/issue.go and repair terminal guidance。EnsureSystemUser 失败并实际生成 root 单元时报告。
+306	132	30-modules/01-nowhere.sh	1715	nowhere_repair	Nowhere 一键修复	已恢复交互		core/internal/nowhere/install.go/acme/issue.go and repair terminal guidance。手动 Nowhere 修复需标题、结果与失败日志命令。
+307	133	30-modules/01-nowhere.sh	1722	nowhere_repair	Nowhere 修复完成，服务运行正常	已恢复交互		core/internal/nowhere/install.go/acme/issue.go and repair terminal guidance。手动 Nowhere 修复需标题、结果与失败日志命令。
+308	134	30-modules/01-nowhere.sh	1725	nowhere_repair	修复后 Nowhere 仍未正常启动或监听，最近日志：	已恢复交互		core/internal/nowhere/install.go/acme/issue.go and repair terminal guidance。手动 Nowhere 修复需标题、结果与失败日志命令。
+309		30-modules/01-nowhere.sh	1841	verify_issued_cert	证书文件未生成：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+310		30-modules/01-nowhere.sh	1842	verify_issued_cert	证书已过期或无法解析	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+311	135	30-modules/01-nowhere.sh	1844	verify_issued_cert	证书生效时间（notBefore）晚于当前系统时间，请检查系统时钟同步	已恢复交互		core/internal/nowhere/install.go/acme/issue.go and repair terminal guidance。证书 notBefore 过晚仍拒绝，错误细分为时钟同步提示。
+312		30-modules/01-nowhere.sh	1848	verify_issued_cert	证书与私钥不匹配	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+313		30-modules/01-nowhere.sh	1852	verify_issued_cert	证书 SAN 中不包含域名	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+314		30-modules/01-nowhere.sh	1852	verify_issued_cert	（可能签发了错误的域名）	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+315	136	30-modules/01-nowhere.sh	1857	verify_issued_cert	提示：该证书链未通过本机系统 CA 校验（可能是自签/测试 CA 或缺少中间证书，tls=2 客户端可能拒连）	需 Adam 定夺	136	旧版用系统 CA 验证链并发出非阻断提示。Go 当前核对 SAN、时效及私钥，不额外以系统根判断。Adam 是否增加只告警的系统链校验，以及如何处理私有 CA？
+316		30-modules/01-nowhere.sh	1860	verify_issued_cert	证书校验通过：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+317		30-modules/01-nowhere.sh	1860	verify_issued_cert	，剩余有效期约	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+318	137	30-modules/01-nowhere.sh	1924	verify_release_checksum	校验时找不到已下载的安装包	已有同义交互或诊断		netdl 下载和解包直接返回缺文件的错误，无单独 Bash 摘要步骤。
+319	138	30-modules/01-nowhere.sh	1932	verify_release_checksum	SHA256 校验通过（GitHub 官方资产 digest）	已恢复交互		core/internal/nowhere/install.go verifiedCandidate success。verifiedCandidate 成功时报告官方摘要与二进制检查完成；避免将使用本机二进制称为重新校验摘要。
+320		30-modules/01-nowhere.sh	1935	verify_release_checksum	SHA256 校验失败：官方 digest=	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+321		30-modules/01-nowhere.sh	1935	verify_release_checksum	，本地实算=	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+322		30-modules/01-nowhere.sh	1935	verify_release_checksum	，安装包可能被篡改或下载损坏	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+323		30-modules/01-nowhere.sh	1946	verify_release_checksum	SHA256 校验通过（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+324		30-modules/01-nowhere.sh	1949	verify_release_checksum	SHA256 校验失败（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+325		30-modules/01-nowhere.sh	1952	verify_release_checksum	无法取得官方 SHA256 校验值，已中止安装	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+326	139	30-modules/01-nowhere.sh	2011	obtain_portal_cert	安装 acme.sh...	仅属旧实现		Go acmeHome 查找受支持的 acme.sh，不调用 Bash 自下载脚本；不存在时返回获取方法错误。若需要自动安装属于另一个依赖策略决定。
+327	140	30-modules/01-nowhere.sh	2013	obtain_portal_cert	acme.sh 安装失败，请检查网络后重试	仅属旧实现		Go acmeHome 查找受支持的 acme.sh，不调用 Bash 自下载脚本；不存在时返回获取方法错误。若需要自动安装属于另一个依赖策略决定。
+328	141	30-modules/01-nowhere.sh	2017	obtain_portal_cert	acme.sh 安装后仍找不到可执行文件（	仅属旧实现		Go acmeHome 查找受支持的 acme.sh，不调用 Bash 自下载脚本；不存在时返回获取方法错误。若需要自动安装属于另一个依赖策略决定。
+329	142	30-modules/01-nowhere.sh	2038	obtain_portal_cert	现有证书续期方式为	需 Adam 定夺	142	8.9 依据 certbot renewal 文件检查并决定换发行模式及重新签发。Go 显式按用户所选 issuer 运行，不按旧 conf 改写或强制重签。Adam 是否授权检测旧续期方式后重新签发？
+330	143	30-modules/01-nowhere.sh	2038	obtain_portal_cert	，将重新签发以切换为 dns-cloudflare 续期...	需 Adam 定夺	143	8.9 依据 certbot renewal 文件检查并决定换发行模式及重新签发。Go 显式按用户所选 issuer 运行，不按旧 conf 改写或强制重签。Adam 是否授权检测旧续期方式后重新签发？
+331	144	30-modules/01-nowhere.sh	2041	obtain_portal_cert	，将重新签发以切换为 HTTP-01 standalone 续期...	需 Adam 定夺	144	8.9 依据 certbot renewal 文件检查并决定换发行模式及重新签发。Go 显式按用户所选 issuer 运行，不按旧 conf 改写或强制重签。Adam 是否授权检测旧续期方式后重新签发？
+332	145	30-modules/01-nowhere.sh	2049	obtain_portal_cert	检测到有效证书（剩余	需 Adam 定夺	145	8.9 对满足时效和域名条件的证书在向导中提前选择复用。Go 按当前输入复用已有路径或由发行器处理，未复刻 Bash 带剩余天数的复用判定。Adam 是否定义 Go 的显式复用规则和最短剩余天数？
+333	146	30-modules/01-nowhere.sh	2049	obtain_portal_cert	天，域名匹配），跳过重新签发	需 Adam 定夺	146	8.9 对满足时效和域名条件的证书在向导中提前选择复用。Go 按当前输入复用已有路径或由发行器处理，未复刻 Bash 带剩余天数的复用判定。Adam 是否定义 Go 的显式复用规则和最短剩余天数？
+334	147	30-modules/01-nowhere.sh	2056	obtain_portal_cert	证书签发后校验未通过，请看上方告警	已有同义交互或诊断		configureCertificate 的 SAN/有效期校验失败进入重试流程；错误上下文保留。
+335	148	30-modules/01-nowhere.sh	2057	obtain_portal_cert	证书申请成功	已恢复交互		core/internal/nowhere/install.go certificate validation and core/cmd/adam/nowhere_wizard.go credential recovery。证书部署完成后提示成功，Cloudflare 签发开始前给出等待时间。
+336	149	30-modules/01-nowhere.sh	2059	obtain_portal_cert	申请证书中（Cloudflare DNS-01，约需 30-60 秒）...	已恢复交互		core/internal/nowhere/install.go certificate validation and core/cmd/adam/nowhere_wizard.go credential recovery。证书部署完成后提示成功，Cloudflare 签发开始前给出等待时间。
+337	150	30-modules/01-nowhere.sh	2069	obtain_portal_cert	证书申请失败，请检查：1	已恢复交互		core/internal/nowhere/install.go certificate validation and core/cmd/adam/nowhere_wizard.go credential recovery。一个 Cloudflare 失败说明，列凭证、域名归属和 DNS 权限。
+338	151	30-modules/01-nowhere.sh	2069	obtain_portal_cert	CF API Key/Token 是否正确 2	已恢复交互		core/internal/nowhere/install.go certificate validation and core/cmd/adam/nowhere_wizard.go credential recovery。一个 Cloudflare 失败说明，列凭证、域名归属和 DNS 权限。
+339	152	30-modules/01-nowhere.sh	2069	obtain_portal_cert	域名是否在该 CF 账号下 3	已恢复交互		core/internal/nowhere/install.go certificate validation and core/cmd/adam/nowhere_wizard.go credential recovery。一个 Cloudflare 失败说明，列凭证、域名归属和 DNS 权限。
+340	153	30-modules/01-nowhere.sh	2069	obtain_portal_cert	Token 是否有 Zone:DNS:Edit 权限	已恢复交互		core/internal/nowhere/install.go certificate validation and core/cmd/adam/nowhere_wizard.go credential recovery。一个 Cloudflare 失败说明，列凭证、域名归属和 DNS 权限。
+341		30-modules/01-nowhere.sh	2075	obtain_portal_cert	申请证书中（DNS-01:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+342	154	30-modules/01-nowhere.sh	2075	obtain_portal_cert	；不加 --force，避免重复签发触发 LE 频率限制）...	已有同义交互或诊断		acme.issueDNS 未加 --force，保留 acme.sh 正常去重退出码；避免额外续签是现有行为。
+343	155	30-modules/01-nowhere.sh	2080	obtain_portal_cert	证书签发失败：请检查 DNS API 凭证是否正确、域名 DNS 是否由所选服务商托管	已恢复交互		core/cmd/adam/nowhere_wizard.go installGuidedPortal。通用 DNS-01 失败提示核对 DNS 服务商与 API 凭证。
+344	156	30-modules/01-nowhere.sh	2088	obtain_portal_cert	证书安装（install-cert）失败	已有同义交互或诊断		acme.installDNS 返回 install-cert 子命令及失败原因。
+345		30-modules/01-nowhere.sh	2094	obtain_portal_cert	未知证书方式	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+346		30-modules/01-nowhere.sh	2143	setup_certbot_renewal	已安装续期 hook：证书更新后自动 restart nowhere	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+347		30-modules/01-nowhere.sh	2152	setup_certbot_renewal	certbot.timer 启用失败，将尝试 cron 兜底	需 Adam 定夺	C01	现由 Adam 维护调度汇总续期与同步。Adam 是否要额外铺设系统 certbot.timer 与独立定点 cron，如何避免重复调度？
+348		30-modules/01-nowhere.sh	2154	setup_certbot_renewal	自动续期已就绪：certbot.timer 运行中（每天两次检查续期）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+349		30-modules/01-nowhere.sh	2159	setup_certbot_renewal	certbot.timer 未在运行或不可用，改用 cron 兜底（每天 3:00 / 15:00 检查续期）	需 Adam 定夺	C01	现由 Adam 维护调度汇总续期与同步。Adam 是否要额外铺设系统 certbot.timer 与独立定点 cron，如何避免重复调度？
+350		30-modules/01-nowhere.sh	2161	setup_certbot_renewal	cron 续期任务已写入	需 Adam 定夺	C01	现由 Adam 维护调度汇总续期与同步。Adam 是否要额外铺设系统 certbot.timer 与独立定点 cron，如何避免重复调度？
+351		30-modules/01-nowhere.sh	2163	setup_certbot_renewal	certbot.timer 与 cron 均未就绪，自动续期可能不工作，请手动检查	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+352		30-modules/01-nowhere.sh	2180	setup_certbot_renewal	已跳过演练：建议 90 天内用Nowhere 菜单「11	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+353		30-modules/01-nowhere.sh	2180	setup_certbot_renewal	检查证书状态 / 手动续期」验证一次	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+354		30-modules/01-nowhere.sh	2187	setup_acmesh_renewal	未检测到 acme.sh 续期 cron 任务，正在自动安装...	需 Adam 定夺	C02	Go 通过 Adam 调度维护 acme.sh 源证书。Adam 是否要恢复独立 acme.sh crontab 和 reloadcmd？
+355		30-modules/01-nowhere.sh	2191	setup_acmesh_renewal	自动续期已就绪：acme.sh 的 cron 定时任务存在（每天检查，到期自动续签并执行 --reloadcmd 重启 nowhere）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+356		30-modules/01-nowhere.sh	2193	setup_acmesh_renewal	未在 root 的 crontab 中找到 acme.sh 定时任务，自动续期可能不工作	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+357		30-modules/01-nowhere.sh	2194	setup_acmesh_renewal	可手动补加：	需 Adam 定夺	C02	Go 通过 Adam 调度维护 acme.sh 源证书。Adam 是否要恢复独立 acme.sh crontab 和 reloadcmd？
+358		30-modules/01-nowhere.sh	2197	setup_acmesh_renewal	当前该域名的证书状态：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+359	157	30-modules/01-nowhere.sh	2264	show_menu	提示：可直接输入	已有同义交互或诊断		主菜单、Nowhere 菜单的 adam/快捷命令提示已在 menu.go。
+360	158	30-modules/01-nowhere.sh	2264	show_menu	唤出此菜单，或用	已有同义交互或诊断		主菜单、Nowhere 菜单的 adam/快捷命令提示已在 menu.go。
+361	159	30-modules/01-nowhere.sh	2452	load_install_draft	安装草稿文件安全校验未通过，已忽略	已恢复交互		core/cmd/adam/nowhere.go handling invalid interactive draft。交互向导报告不安全草稿并允许确认后从头输入，显式 --resume 仍返回错误。
+362		30-modules/01-nowhere.sh	2466	_nw_prompt_cert_and_net	s Encrypt HTTP-01 - 需要开放 80 端口（自动续期）	已有同义交互或诊断		上轮核对记录。Let's Encrypt HTTP-01 — 需要开放 80 端口（自动续期）
+363		30-modules/01-nowhere.sh	2467	_nw_prompt_cert_and_net	s Encrypt DNS-01 通用 - 支持多种 DNS 服务商（自动续期）	已有同义交互或诊断		上轮核对记录。Let's Encrypt DNS-01 通用 — 支持多种 DNS 服务商（自动续期）
+364		30-modules/01-nowhere.sh	2468	_nw_prompt_cert_and_net	Cloudflare DNS-01 - 需要 CF API Key（自动续期，推荐）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+365		30-modules/01-nowhere.sh	2470	_nw_prompt_cert_and_net	1/2/3/4，默认4	已有同义交互或诊断		上轮核对记录。Portal method numbered choices and default
+366		30-modules/01-nowhere.sh	2490	_nw_prompt_cert_and_net	请输入域名（如: nhk.example.com）:	已有同义交互或诊断		上轮核对记录。请输入域名（如: nhk.example.com）
+367	160	30-modules/01-nowhere.sh	2493	_nw_prompt_cert_and_net	域名不能为空	已有同义交互或诊断		portalWizard.certificate 的 IsValidDomain/IsSafeHost 拒绝空值，打印域名或地址格式说明。
+368		30-modules/01-nowhere.sh	2502	_nw_prompt_cert_and_net	公网 IP/域名（用于 Anywhere/Vector/Egress 连接，回车使用探测值	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+369		30-modules/01-nowhere.sh	2502	_nw_prompt_cert_and_net	未探测到，请手动输入	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+370	161	30-modules/01-nowhere.sh	2506	_nw_prompt_cert_and_net	地址不能为空，且只能包含字母、数字和 . : - _	已有同义交互或诊断		portalWizard.certificate 的 IsValidDomain/IsSafeHost 拒绝空值，打印域名或地址格式说明。
+371		30-modules/01-nowhere.sh	2515	_nw_prompt_cert_and_net	请输入邮箱（用于证书申请/找回）:	已有同义交互或诊断		上轮核对记录。请输入邮箱（用于证书申请/找回）
+372	162	30-modules/01-nowhere.sh	2534	_nw_prompt_cert_and_net	阿里云  4	拼接片段		供应商名单中动态编号片段；阿里云已有选项。
+373		30-modules/01-nowhere.sh	2535	_nw_prompt_cert_and_net	1-4，默认1	已有同义交互或诊断		上轮核对记录。DNS provider numbered choices and default
+374	163	30-modules/01-nowhere.sh	2553	_nw_prompt_cert_and_net	DNSPod 凭证不能为空	已有同义交互或诊断		promptDNS 对 DNSPod 与 Ali 分别输入必要凭证，空值统一返回 DNS 凭证不能为空。
+375		30-modules/01-nowhere.sh	2557	_nw_prompt_cert_and_net	阿里云 AccessKey ID:	已有同义交互或诊断		上轮核对记录。阿里云 AccessKey ID
+376	164	30-modules/01-nowhere.sh	2559	_nw_prompt_cert_and_net	阿里云凭证不能为空	已有同义交互或诊断		promptDNS 对 DNSPod 与 Ali 分别输入必要凭证，空值统一返回 DNS 凭证不能为空。
+377	165	30-modules/01-nowhere.sh	2563	_nw_prompt_cert_and_net	「其他/手动」需要交互式完成 DNS TXT 验证，本脚本暂不接管，请改选 1-3	需 Adam 定夺	165	8.9 排除其他／手动 TXT，Go 允许具体 acme.sh dns_ 插件并要求环境凭证。Adam 是否要缩回固定提供商，或确认保留扩展插件？
+378		30-modules/01-nowhere.sh	2583	_nw_prompt_listen	1/2，默认1	已有同义交互或诊断		上轮核对记录。Numbered choices render selected default
+379		30-modules/01-nowhere.sh	2592	_nw_prompt_listen	TLS/TCP 端口（回车默认2000）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+380		30-modules/01-nowhere.sh	2598	_nw_prompt_listen	QUIC/UDP 端口（回车默认2001）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+381		30-modules/01-nowhere.sh	2611	_nw_prompt_listen	监听端口（回车默认443）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+382		30-modules/01-nowhere.sh	2624	_nw_prompt_listen	1/2/3，默认1	已有同义交互或诊断		上轮核对记录。Numbered choices render selected default
+383		30-modules/01-nowhere.sh	2634	_nw_prompt_listen	4=仅IPv4 / 6=仅IPv6 / 回车=不限	已有同义交互或诊断		上轮核对记录。Listener family selectors
+384		30-modules/01-nowhere.sh	2644	_nw_prompt_listen	监听地址（回车=	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+385		30-modules/01-nowhere.sh	2644	_nw_prompt_listen	通配，全监听；也可填具体 IP）:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+386	166	30-modules/01-nowhere.sh	2646	_nw_prompt_listen	格式不合法:	已有同义交互或诊断		listeners 拒绝非 IP/通配输入，并提示输入合法 IP。
+387	167	30-modules/01-nowhere.sh	2657	_nw_prompt_security	已生成密钥:	需 Adam 定夺	167	8.9 生成后在向导回显完整 Shared Key。Go 在向导隐式生成并掩码，最终显式连接配置可查看。Adam 是否要在生成阶段回显？
+388	168	30-modules/01-nowhere.sh	2660	_nw_prompt_security	生成随机密钥失败，请手动输入 32 位小写十六进制密钥	仅属旧实现		Go 1.24 crypto/rand.Read 不依赖 openssl 或外部二进制，旧故障分支不可达。
+389	169	30-modules/01-nowhere.sh	2667	_nw_prompt_security	旧版任意字符串/Base64 密钥在 v3 会被拒绝启动，请重新输入或直接回车自动生成	已有同义交互或诊断		portalWizard.security、morph 与 outbound 已覆盖旧密钥限制、Morph 兼容性、Prelude 用途和远程 Egress 出站说明。
+390	170	30-modules/01-nowhere.sh	2671	_nw_prompt_security	v3 默认开启 morph=1；仅做流量形态混淆，不提供额外加密；两端必须一致，没有协商/回退	已有同义交互或诊断		portalWizard.security、morph 与 outbound 已覆盖旧密钥限制、Morph 兼容性、Prelude 用途和远程 Egress 出站说明。
+391	171	30-modules/01-nowhere.sh	2680	_nw_prompt_security	v3.5.0 新增；两端必须一致，没有协商/回退；选 core 时两端均须	已有同义交互或诊断		portalWizard.security、morph 与 outbound 已覆盖旧密钥限制、Morph 兼容性、Prelude 用途和远程 Egress 出站说明。
+392	172	30-modules/01-nowhere.sh	2690	_nw_prompt_security	v3.4.0 新增；两端必须一致，没有协商/回退；选 aes 时两端均须	已有同义交互或诊断		portalWizard.security、morph 与 outbound 已覆盖旧密钥限制、Morph 兼容性、Prelude 用途和远程 Egress 出站说明。
+393		30-modules/01-nowhere.sh	2692	_nw_prompt_security	aes    - AES-128-CTR（支持 AES-NI / ARMv8 硬件加速，两端均须	已有同义交互或诊断		上轮核对记录。aes - AES-128-CTR（支持 AES-NI / ARMv8 硬件加速，两端均须 ≥ v3.4.0）
+394	173	30-modules/01-nowhere.sh	2700	_nw_prompt_security	NOW_MORPH_TCP_PRELUDE / NOW_MORPH_UDP_PRELUDE，后者为 v3.3.0 新增。只对发起端（Vector / Egress）生效，Portal 自身不使用；这里的选择会写进下方生成的 Vector / Egress 启动命令。接收端三种通吃、两端无需一致、不进分享链接	已有同义交互或诊断		portalWizard.security、morph 与 outbound 已覆盖旧密钥限制、Morph 兼容性、Prelude 用途和远程 Egress 出站说明。
+395		30-modules/01-nowhere.sh	2701	_nw_prompt_security	全8位渐变（默认，推荐）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+396		30-modules/01-nowhere.sh	2703	_nw_prompt_security	low7  - 全程低 7 位随机	已有同义交互或诊断		上轮核对记录。low7 - 全程低 7 位随机
+397		30-modules/01-nowhere.sh	2715	_nw_prompt_security	NOW_HANDSHAKE_TIMEOUT；v3.3.0 起默认 auto（省略环境变量，由官方按 Shared Key 派生 3s–30s，抗固定超时指纹）；也可自定义时长如 10s / 500ms / 1m / 1h	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+398	174	30-modules/01-nowhere.sh	2727	_nw_prompt_outbound	egress - 远程 Egress 出口（目标解析/拨号在另一台主动回连的机器上，该机无需开放入站端口；可同时接多台）	已有同义交互或诊断		portalWizard.security、morph 与 outbound 已覆盖旧密钥限制、Morph 兼容性、Prelude 用途和远程 Egress 出站说明。
+399		30-modules/01-nowhere.sh	2741	_nw_prompt_outbound	SOCKS5 格式不合法，已重置为 none 并改回 direct	已恢复交互		上轮核对记录。SOCKS5 格式不合法，已重置为 none 并改回 direct
+400		30-modules/01-nowhere.sh	2742	_nw_prompt_outbound	是否重新输入 SOCKS5 地址？	已恢复交互		上轮核对记录。是否重新输入 SOCKS5 地址？
+401		30-modules/01-nowhere.sh	2751	_nw_prompt_outbound	出站源 IP dial（回车默认 auto；填 IP 会限定地址族，绑定失败不回退）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+402	175	30-modules/01-nowhere.sh	2753	_nw_prompt_outbound	dial 不是合法 IP 字面量，已重置为 auto	需 Adam 定夺	175	手工向导非法 dial/dial4/dial6 当前逐项重问；8.9 直接重置 auto。Adam 是否授权每种地址族静默或显式重置？
+403		30-modules/01-nowhere.sh	2757	_nw_prompt_outbound	dial4（IPv4 源地址，回车默认 auto）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+404		30-modules/01-nowhere.sh	2759	_nw_prompt_outbound	dial6（IPv6 源地址，回车默认 auto）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+405	176	30-modules/01-nowhere.sh	2761	_nw_prompt_outbound	dial4 不是合法 IPv4 字面量，已重置为 auto	需 Adam 定夺	176	手工向导非法 dial/dial4/dial6 当前逐项重问；8.9 直接重置 auto。Adam 是否授权每种地址族静默或显式重置？
+406	177	30-modules/01-nowhere.sh	2762	_nw_prompt_outbound	dial6 不是合法 IPv6 字面量（IPv4-mapped 地址不被 v3 接受），已重置为 auto	需 Adam 定夺	177	手工向导非法 dial/dial4/dial6 当前逐项重问；8.9 直接重置 auto。Adam 是否授权每种地址族静默或显式重置？
+407		30-modules/01-nowhere.sh	2769	_nw_prompt_outbound	目标（0=不限速）:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+408	178	30-modules/01-nowhere.sh	2771	_nw_prompt_outbound	输入不合法（须为 0..2147483647 的整数），重置为0	需 Adam 定夺	178	8.9 手工限速输入越界改为 0；Go 重问。Adam 是否授权回退到不限速？
+409		30-modules/01-nowhere.sh	2773	_nw_prompt_outbound	Vector（0=不限速）:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+410		30-modules/01-nowhere.sh	2787	_nw_prompt_clients	Vector 载体（二选一，v3 一条连接只用一种载体）  1	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+411	179	30-modules/01-nowhere.sh	2792	_nw_prompt_clients	当前 Portal 仅 QUIC/UDP，Vector 载体自动选 udp	已有同义交互或诊断		portalWizard.carrier 已显示单载体时自动选用、双载体选择和最低版本。
+412	180	30-modules/01-nowhere.sh	2795	_nw_prompt_clients	当前 Portal 仅 TLS/TCP，Vector 载体自动选 tcp	已有同义交互或诊断		portalWizard.carrier 已显示单载体时自动选用、双载体选择和最低版本。
+413	181	30-modules/01-nowhere.sh	2819	_nw_prompt_clients	Egress 回连载体（v3.3.0 起两种都可用；一个连接串只选一种，多台出口机可以混用）	已有同义交互或诊断		portalWizard.carrier 已显示单载体时自动选用、双载体选择和最低版本。
+414	182	30-modules/01-nowhere.sh	2821	_nw_prompt_clients	tcp / TLS  - 每条 Flow 独占一条 TLS 连接，出口机自动维护预建连接池；UDP 被限制的网络选这个（出口机需	已有同义交互或诊断		portalWizard.carrier 已显示单载体时自动选用、双载体选择和最低版本。
+415	183	30-modules/01-nowhere.sh	2828	_nw_prompt_clients	当前 Portal 仅 TLS/TCP，Egress 载体自动选 tcp（出口机需	已有同义交互或诊断		portalWizard.carrier 已显示单载体时自动选用、双载体选择和最低版本。
+416		30-modules/01-nowhere.sh	2830	_nw_prompt_clients	Egress 端出站源 IP dial（在出口机上绑定目标连接源地址，回车默认 auto）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+417	184	30-modules/01-nowhere.sh	2832	_nw_prompt_clients	Egress dial 不是合法 IP 字面量，已重置为 auto	需 Adam 定夺	184	Portal 生成 Egress 链接时坏 dial/dial4/dial6 当前重问。是否授权在生成的客户端链接中自动舍弃用户输入？
+418	185	30-modules/01-nowhere.sh	2840	_nw_prompt_clients	Egress dial4 不是合法 IPv4 字面量，已重置为 auto	需 Adam 定夺	185	Portal 生成 Egress 链接时坏 dial/dial4/dial6 当前重问。是否授权在生成的客户端链接中自动舍弃用户输入？
+419	186	30-modules/01-nowhere.sh	2841	_nw_prompt_clients	Egress dial6 不是合法 IPv6 字面量（IPv4-mapped 地址不被 v3 接受），已重置为 auto	需 Adam 定夺	186	Portal 生成 Egress 链接时坏 dial/dial4/dial6 当前重问。是否授权在生成的客户端链接中自动舍弃用户输入？
+420	187	30-modules/01-nowhere.sh	2854	_nw_print_install_summary	域名/主机     :	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+421	188	30-modules/01-nowhere.sh	2855	_nw_print_install_summary	公网地址      :	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+422		30-modules/01-nowhere.sh	2856	_nw_print_install_summary	邮箱          :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+423	189	30-modules/01-nowhere.sh	2856	_nw_print_install_summary	（自签模式不需要）	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+424	190	30-modules/01-nowhere.sh	2857	_nw_print_install_summary	证书方式      :	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+425		30-modules/01-nowhere.sh	2858	_nw_print_install_summary	端口模式      :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+426		30-modules/01-nowhere.sh	2859	_nw_print_install_summary	监听地址      :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+427	191	30-modules/01-nowhere.sh	2860	_nw_print_install_summary	传输模式      :	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+428		30-modules/01-nowhere.sh	2861	_nw_print_install_summary	Portal 端点   :	已有同义交互或诊断		上轮核对记录。Portal 端点
+429		30-modules/01-nowhere.sh	2862	_nw_print_install_summary	共享密钥      :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+430		30-modules/01-nowhere.sh	2863	_nw_print_install_summary	Morph 乱形    :	已有同义交互或诊断		上轮核对记录。Morph 乱形
+431		30-modules/01-nowhere.sh	2865	_nw_print_install_summary	Morph 档位/算法:	已有同义交互或诊断		上轮核对记录。Morph 档位/算法
+432	192	30-modules/01-nowhere.sh	2865	_nw_print_install_summary	（两端必须一致，没有协商/回退）	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+433		30-modules/01-nowhere.sh	2866	_nw_print_install_summary	Prelude 策略  :	已有同义交互或诊断		上轮核对记录。Prelude 策略
+434	193	30-modules/01-nowhere.sh	2866	_nw_print_install_summary	（写入生成的 Vector / Egress 启动命令，Portal 自身不使用）	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+435		30-modules/01-nowhere.sh	2868	_nw_print_install_summary	握手超时      :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+436		30-modules/01-nowhere.sh	2869	_nw_print_install_summary	Portal 出口   :	已有同义交互或诊断		上轮核对记录。Portal 出口
+437	194	30-modules/01-nowhere.sh	2872	_nw_print_install_summary	出站源IP      :	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+438	195	30-modules/01-nowhere.sh	2877	_nw_print_install_summary	上/下行限速   :	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+439		30-modules/01-nowhere.sh	2879	_nw_print_install_summary	Vector客户端  :	已有同义交互或诊断		上轮核对记录。Vector 客户端
+440	196	30-modules/01-nowhere.sh	2879	_nw_print_install_summary	生成（carrier=	已有同义交互或诊断		portalWizard.summary 已列域名、证书、传输、Morph/Prelude、源地址、限速、生成的客户端，合并了域名和公网地址列。
+441		30-modules/01-nowhere.sh	2883	_nw_print_install_summary	Egress出口机  :	已有同义交互或诊断		上轮核对记录。Egress 出口机
+442	197	30-modules/01-nowhere.sh	3006	do_install	已更新安装配置，请再次核对	已恢复交互		core/cmd/adam/nowhere_wizard.go report partial edits and draft path。修改后再次核对；暂停保留草稿时给出真实路径。
+443	198	30-modules/01-nowhere.sh	3014	do_install	草稿已保留：	已恢复交互		core/cmd/adam/nowhere_wizard.go report partial edits and draft path。修改后再次核对；暂停保留草稿时给出真实路径。
+444	199	30-modules/01-nowhere.sh	3031	do_install	检测到已有配置，已备份到	需 Adam 定夺	199	旧版落盘独立备份供用户手工恢复，Go 使用事务快照且不保留同一文件。需要 Adam 决定是否增加可手工恢复的额外备份（含密钥）及保留策略。
+445	200	30-modules/01-nowhere.sh	3031	do_install	（本次安装中途失败时可手动恢复）	需 Adam 定夺	200	旧版落盘独立备份供用户手工恢复，Go 使用事务快照且不保留同一文件。需要 Adam 决定是否增加可手工恢复的额外备份（含密钥）及保留策略。
+446		30-modules/01-nowhere.sh	3034	do_install	配置备份失败，仍要继续吗？	需 Adam 定夺	S03	旧版配置备份失败可以继续；Go 安装事务在无法安全快照时中止。Adam 是否授权无快照安装及其失败处置？
+447	201	30-modules/01-nowhere.sh	3038	do_install	第 5 步：安装系统依赖	需 Adam 定夺	201	旧版先装依赖再签证书、下载、查端口；Go 先验端口和 release，依赖按需。Adam 是否需要调整事务顺序？已有分组屏幕。
+448	202	30-modules/01-nowhere.sh	3043	do_install	检测到 firewalld 或 cnblock 防火墙链已在运行，跳过 ufw 安装（避免两套防火墙混用）；端口放行请用现有防火墙管理	需 Adam 定夺	202	8.9 安装 Portal 时有条件安装 UFW；Go 不由 Portal 安装防火墙。是否恢复自动安装包及冲突判定？
+449	203	30-modules/01-nowhere.sh	3053	do_install	依赖安装完成	已有同义交互或诊断		Go 进度显示按需依赖与证书为同组，只有验证完成时可称部署成功。
+450	204	30-modules/01-nowhere.sh	3058	do_install	第 6 步：申请 TLS 证书	已有同义交互或诊断		Go 进度显示按需依赖与证书为同组，只有验证完成时可称部署成功。
+451		30-modules/01-nowhere.sh	3116	do_install	第 7 步：下载 Nowhere 二进制	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+452	205	30-modules/01-nowhere.sh	3124	do_install	无法获取版本号（GitHub API 与 releases/latest 跳转均失败），请检查网络	已有同义交互或诊断		查询官方发布错误由 GitHubRelease 返回、向导可重试下载或保留草稿。
+453	206	30-modules/01-nowhere.sh	3132	do_install	当前最新版为	拼接片段		版本号提示前缀；Go 在版本页和选择页显示实际版本。
+454		30-modules/01-nowhere.sh	3132	do_install	，低于 v3.0.0，与本脚本的 NW3 配置不兼容，已中止（请检查仓库状态）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+455		30-modules/01-nowhere.sh	3135	do_install	，已进入新的协议代（NW	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+456		30-modules/01-nowhere.sh	3135	do_install	）；本脚本的向导按 NW3 生成配置，可能无法直接使用	需 Adam 定夺	V01	Go 仅支持 NW3。Adam 是否希望允许安装 NW1/NW2 或未来 NW4，范围、配置迁移和回退如何处理？
+457		30-modules/01-nowhere.sh	3136	do_install	仍要继续安装该版本吗？	需 Adam 定夺	V01	Go 仅支持 NW3。Adam 是否希望允许安装 NW1/NW2 或未来 NW4，范围、配置迁移和回退如何处理？
+458		30-modules/01-nowhere.sh	3148	do_install	第 8 步：安装前端口占用检测	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+459	207	30-modules/01-nowhere.sh	3161	do_install	检测到目标端口已被其他进程占用：	已有同义交互或诊断		Go 冲突端口列表、修改／重查／继续对话完整可见。
+460		30-modules/01-nowhere.sh	3184	do_install	服务启动失败，已保留安装草稿；排查后重新运行安装可直接续装	已恢复交互		上轮核对记录。服务启动失败，已保留安装草稿；排查后重新运行安装可直接续装
+461	208	30-modules/01-nowhere.sh	3195	do_install	服务启动成功，且已确认端口正在监听	已恢复交互		core/internal/nowhere/install.go after activate。Portal 启动并确认端口后报告成功。
+462	209	30-modules/01-nowhere.sh	3209	do_install	第 13 步：安装快捷命令	已有同义交互或诊断		nowhere.go 的第 13 步核对快捷命令；快捷命令实际由 Go bootstrap 或 adam shortcuts 安装。
+463		30-modules/01-nowhere.sh	3213	do_install	安装完成，但快捷命令校验未通过（服务本身不受影响），请稍后执行 adam shortcuts 重新安装	已恢复交互		上轮核对记录。安装完成，但快捷命令校验未通过（服务本身不受影响），请稍后执行 adam shortcuts 重新安装
+464	210	30-modules/01-nowhere.sh	3404	load_saved_config	配置文件安全校验失败（包含非法或可疑语句），已拒绝加载：	已有同义交互或诊断		config.ParseSafeEnvFile 拒绝非法配置，保留文件／行号。草稿恢复另见第 159 条。
+465	211	30-modules/01-nowhere.sh	3436	load_saved_config	检测到旧版配置：SOCKS5 已由 socks= 迁移为 Portal 的 out=，已自动沿用该地址	需 Adam 定夺	211	旧版主动把 Bash NW1 配置的 socks 参数迁移到 NW3 并告知修订。Go 解析安全 env 后要求 NW3 配置。Adam 是否要增加旧配置自动迁移与对端升级策略？
+466	212	30-modules/01-nowhere.sh	3441	load_saved_config	检测到旧版（NW1）配置文件。v3 还要求：密钥改为 32 位十六进制、删除 alpn/net/log/pool 参数，建议用Nowhere 菜单「3	需 Adam 定夺	212	旧版主动把 Bash NW1 配置的 socks 参数迁移到 NW3 并告知修订。Go 解析安全 env 后要求 NW3 配置。Adam 是否要增加旧配置自动迁移与对端升级策略？
+467	213	30-modules/01-nowhere.sh	3441	load_saved_config	重新配置」按 v3 向导重装一次	需 Adam 定夺	213	旧版主动把 Bash NW1 配置的 socks 参数迁移到 NW3 并告知修订。Go 解析安全 env 后要求 NW3 配置。Adam 是否要增加旧配置自动迁移与对端升级策略？
+468	214	30-modules/01-nowhere.sh	3480	load_saved_config	当前保存的共享密钥不符合 v3 规范（必须是恰好 32 位小写十六进制字符）	已有同义交互或诊断		当前运行输入不兼容旧密钥，reconfig 与安装时提示 NW3 格式以及同步客户端链接。
+469	215	30-modules/01-nowhere.sh	3481	load_saved_config	v3 会直接拒绝用该密钥启动。请用Nowhere 菜单「3	已有同义交互或诊断		当前运行输入不兼容旧密钥，reconfig 与安装时提示 NW3 格式以及同步客户端链接。
+470	216	30-modules/01-nowhere.sh	3481	load_saved_config	重新配置」生成新密钥，并同步更新所有 Vector/Egress/Anywhere 对端	已有同义交互或诊断		当前运行输入不兼容旧密钥，reconfig 与安装时提示 NW3 格式以及同步客户端链接。
+471	217	30-modules/01-nowhere.sh	3491	install_nowhere_binary_only	无法获取版本号，请检查网络	已有同义交互或诊断		latest release 错误中包含来源或网络原因，向导会询问重试。
+472		30-modules/01-nowhere.sh	3494	install_nowhere_binary_only	，低于 v3.0.0，与 NW3 配置不兼容，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+473		30-modules/01-nowhere.sh	3642	do_install_egress_service	连接串里的 grade 不合法（仅支持 full / core），已重置为 full	已恢复交互		上轮核对记录。连接串里的 grade 不合法（仅支持 full / core），已重置为 full
+474		30-modules/01-nowhere.sh	3643	do_install_egress_service	连接串里的 cipher 不合法（仅支持 chacha / aes），已重置为 chacha	已恢复交互		上轮核对记录。连接串里的 cipher 不合法（仅支持 chacha / aes），已重置为 chacha
+475		30-modules/01-nowhere.sh	3644	do_install_egress_service	连接串里的 SNI 格式不合法，已忽略	已恢复交互		上轮核对记录。连接串里的 SNI 格式不合法，已忽略
+476		30-modules/01-nowhere.sh	3645	do_install_egress_service	连接串里的 pin 不是 64 位小写十六进制，已忽略	已恢复交互		上轮核对记录。连接串里的 pin 不是 64 位小写十六进制，已忽略
+477		30-modules/01-nowhere.sh	3646	do_install_egress_service	连接串里的 dial 不是合法 IP，已重置为 auto	已恢复交互		上轮核对记录。连接串里的 dial 不是合法 IP，已重置为 auto
+478		30-modules/01-nowhere.sh	3647	do_install_egress_service	连接串里的 dial4 不是合法 IPv4，已重置为 auto	已恢复交互		上轮核对记录。连接串里的 dial4 不是合法 IPv4，已重置为 auto
+479		30-modules/01-nowhere.sh	3648	do_install_egress_service	连接串里的 dial6 不是合法 IPv6，已重置为 auto	已恢复交互		上轮核对记录。连接串里的 dial6 不是合法 IPv6，已重置为 auto
+480		30-modules/01-nowhere.sh	3649	do_install_egress_service	连接串里的上行限速不合法，已重置为 0	已恢复交互		上轮核对记录。连接串里的上行限速不合法，已重置为 0
+481		30-modules/01-nowhere.sh	3650	do_install_egress_service	连接串里的下行限速不合法，已重置为 0	已恢复交互		上轮核对记录。连接串里的下行限速不合法，已重置为 0
+482		30-modules/01-nowhere.sh	3666	do_install_egress_service	握手超时 NOW_HANDSHAKE_TIMEOUT（回车默认 auto=按 Shared Key 派生 3s–30s；或自定义如 10s/500ms/1m/1h）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+483	218	30-modules/01-nowhere.sh	3671	do_install_egress_service	连接串格式不合法（应为 egress://32位hex密钥	已恢复交互		core/cmd/adam/nowhere_egress_ui.go connection templates and manual key guidance。一个无秘密示例，展示 UDP 和 TLS 连接语法与逐项填写。
+484	219	30-modules/01-nowhere.sh	3671	do_install_egress_service	主机/udp	已恢复交互		core/cmd/adam/nowhere_egress_ui.go connection templates and manual key guidance。一个无秘密示例，展示 UDP 和 TLS 连接语法与逐项填写。
+485	220	30-modules/01-nowhere.sh	3671	do_install_egress_service	tcp:端口	已恢复交互		core/cmd/adam/nowhere_egress_ui.go connection templates and manual key guidance。一个无秘密示例，展示 UDP 和 TLS 连接语法与逐项填写。
+486	221	30-modules/01-nowhere.sh	3671	do_install_egress_service	参数），改为逐项填写	已恢复交互		core/cmd/adam/nowhere_egress_ui.go connection templates and manual key guidance。一个无秘密示例，展示 UDP 和 TLS 连接语法与逐项填写。
+487		30-modules/01-nowhere.sh	3677	do_install_egress_service	Portal 公网地址（域名或 IP，Egress 回连用）:	已有同义交互或诊断		上轮核对记录。Portal 公网地址（域名或 IP，Egress 回连用）
+488		30-modules/01-nowhere.sh	3683	do_install_egress_service	回连载体（须与 Portal 已开放的监听对应；v3.3.0 起两种都可用）：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+489		30-modules/01-nowhere.sh	3684	do_install_egress_service	udp / QUIC（默认）- 一条连接承载多条 Flow	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+490	222	30-modules/01-nowhere.sh	3685	do_install_egress_service	tcp / TLS        - 每条 Flow 独占一条 TLS 连接，自动维护预建连接池（Hydra）；UDP 被限制的网络选这个	已恢复交互		core/cmd/adam/nowhere_egress_ui.go connection templates and manual key guidance。Egress 载体菜单已说明每 Flow 独占 TLS、预建连接池和最低版本。
+491		30-modules/01-nowhere.sh	3688	do_install_egress_service	端口（回车默认 443）:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+492		30-modules/01-nowhere.sh	3691	do_install_egress_service	地址族（回车=不限；4=仅 IPv4；6=仅 IPv6）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+493	223	30-modules/01-nowhere.sh	3698	do_install_egress_service	密钥不符合 v3 规范：必须是恰好 32 位小写十六进制字符，不能回车自动生成（必须与 Portal 一致）	已恢复交互		core/cmd/adam/nowhere_egress_ui.go connection templates and manual key guidance。手工 Egress 密钥不合法时说明长度、与 Portal 一致及不能自动生成。
+494	224	30-modules/01-nowhere.sh	3704	do_install_egress_service	Morph 档位 grade=（须与 Portal 一致，无协商/回退）：1) full（默认）  2) core（需 ≥ v3.5.0）	已有同义交互或诊断		morph() 同时展示 grade/cipher 的兼容性及对端一致性。
+495	225	30-modules/01-nowhere.sh	3707	do_install_egress_service	Morph 算法 cipher=（须与 Portal 一致，无协商/回退）：1) chacha（默认）  2) aes（需 ≥ v3.4.0）	已有同义交互或诊断		morph() 同时展示 grade/cipher 的兼容性及对端一致性。
+496		30-modules/01-nowhere.sh	3730	do_install_egress_service	pin 必须是 64 位小写十六进制字符	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+497		30-modules/01-nowhere.sh	3734	do_install_egress_service	SNI（证书域名与回连地址不一致时填，回车=用回连地址）:	已有同义交互或诊断		上轮核对记录。SNI（证书域名与回连地址不一致时填，回车=用回连地址）
+498	226	30-modules/01-nowhere.sh	3736	do_install_egress_service	SNI 格式不合法，已忽略	需 Adam 定夺	226	粘贴链中的 SNI、dial6 和限速已经逐字段修复。8.9 手工也会忽略 SNI 或自动重置 dial6/限速，Go 重问。Adam 是否授权手工也改为自动容错？
+499		30-modules/01-nowhere.sh	3741	do_install_egress_service	Egress 到目标的出站源 IP dial（回车默认 auto，只影响目标连接，不影响回连 Portal）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+500		30-modules/01-nowhere.sh	3744	do_install_egress_service	是否改用 dial4/dial6 分别绑定 IPv4/IPv6 目标出站源地址？	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+501	227	30-modules/01-nowhere.sh	3752	do_install_egress_service	dial6 不是合法 IPv6 字面量，已重置为 auto	需 Adam 定夺	227	粘贴链中的 SNI、dial6 和限速已经逐字段修复。8.9 手工也会忽略 SNI 或自动重置 dial6/限速，Go 重问。Adam 是否授权手工也改为自动容错？
+502		30-modules/01-nowhere.sh	3755	do_install_egress_service	上行限速 Mbps（0=不限速）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+503	228	30-modules/01-nowhere.sh	3757	do_install_egress_service	输入不合法，重置为 0	需 Adam 定夺	228	粘贴链中的 SNI、dial6 和限速已经逐字段修复。8.9 手工也会忽略 SNI 或自动重置 dial6/限速，Go 重问。Adam 是否授权手工也改为自动容错？
+504		30-modules/01-nowhere.sh	3758	do_install_egress_service	下行限速 Mbps（0=不限速）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+505	229	30-modules/01-nowhere.sh	3781	do_install_egress_service	（Egress 是发起端，这个设置在本机生效；Portal 三种都收，两端无需一致）：	已有同义交互或诊断		Egress Prelude 菜单明确由发起端使用，Portal 支持三种。
+506		30-modules/01-nowhere.sh	3782	do_install_egress_service	fade（默认）  2	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+507		30-modules/01-nowhere.sh	3789	do_install_egress_service	Portal 地址 :	已有同义交互或诊断		上轮核对记录。Portal 地址
+508		30-modules/01-nowhere.sh	3790	do_install_egress_service	共享密钥    :	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+509	230	30-modules/01-nowhere.sh	3798	do_install_egress_service	部分依赖安装失败，继续尝试	需 Adam 定夺	230	8.9 Egress 依赖安装失败后继续。Go 按需处理依赖并保留失败；Adam 是否允许继续某些包失败，以及哪些属于可选依赖？
+510		30-modules/01-nowhere.sh	3805	do_install_egress_service	本机现有二进制版本过低或无法识别（需要 Nowhere v3 及以上），将下载最新版	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+511		30-modules/01-nowhere.sh	3807	do_install_egress_service	Morph grade=core 需要 Nowhere	已恢复交互		上轮核对记录。Morph grade=core 需要 Nowhere
+512	231	30-modules/01-nowhere.sh	3807	do_install_egress_service	v3.5.0，本机现有二进制为	已有同义交互或诊断		Egress 安装界面显示 v3.5/v3.4/v3.3 最低要求和当前二进制。
+513		30-modules/01-nowhere.sh	3807	do_install_egress_service	，将下载最新版	已恢复交互		上轮核对记录。将下载最新版
+514		30-modules/01-nowhere.sh	3809	do_install_egress_service	Morph cipher=aes 需要 Nowhere	已恢复交互		上轮核对记录。Morph cipher=aes 需要 Nowhere
+515	232	30-modules/01-nowhere.sh	3809	do_install_egress_service	v3.4.0，本机现有二进制为	已有同义交互或诊断		Egress 安装界面显示 v3.5/v3.4/v3.3 最低要求和当前二进制。
+516		30-modules/01-nowhere.sh	3811	do_install_egress_service	TLS 载体的 Egress 需要 Nowhere	已恢复交互		上轮核对记录。TLS 载体的 Egress 需要 Nowhere
+517	233	30-modules/01-nowhere.sh	3811	do_install_egress_service	v3.3.0，本机现有二进制为	已有同义交互或诊断		Egress 安装界面显示 v3.5/v3.4/v3.3 最低要求和当前二进制。
+518		30-modules/01-nowhere.sh	3813	do_install_egress_service	已检测到 nowhere 二进制（	已有同义交互或诊断		上轮核对记录。已检测到 Nowhere 二进制 %s
+519		30-modules/01-nowhere.sh	3813	do_install_egress_service	），是否跳过下载直接使用？	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+520		30-modules/01-nowhere.sh	3816	do_install_egress_service	复用现有二进制:	已恢复交互		上轮核对记录。复用现有二进制:
+521		30-modules/01-nowhere.sh	3824	do_install_egress_service	二进制下载失败，安装中止	已恢复交互		上轮核对记录。二进制下载失败，安装中止
+522	234	30-modules/01-nowhere.sh	3827	do_install_egress_service	保存 Egress 配置并创建 systemd 服务	已有同义交互或诊断		Egress 仍分阶段打印保存配置及创建系统服务，覆盖 OpenRC 与无 init。
+523		30-modules/01-nowhere.sh	3831	do_install_egress_service	Egress 服务未能启动，日志如下：	已恢复交互		上轮核对记录。Egress 服务未能启动，日志如下：
+524		30-modules/01-nowhere.sh	3848	do_install_egress_service	，Prelude 策略	已有同义交互或诊断		上轮核对记录。Prelude 策略
+525		30-modules/01-nowhere.sh	3875	do_install_egress_service	常用命令：systemctl status nowhere / journalctl -u nowhere -f /	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+526	235	30-modules/01-nowhere.sh	4024	do_update	这是跨协议代升级（NW	需 Adam 定夺	235	跨 NW 大代的升级警告伴随允许选择目标。Go 禁止选择非 NW3，Adam 是否授权跨代？单靠警告不能完成旧流程。
+527	236	30-modules/01-nowhere.sh	4024	do_update	）：新旧对端不互通，Vector/Egress/Anywhere 必须一起升级	需 Adam 定夺	236	跨 NW 大代的升级警告伴随允许选择目标。Go 禁止选择非 NW3，Adam 是否授权跨代？单靠警告不能完成旧流程。
+528	237	30-modules/01-nowhere.sh	4025	do_update	且不同协议代的密钥格式、URL 参数可能不兼容，仅换二进制不重配大概率启动失败或连不上	需 Adam 定夺	237	跨 NW 大代的升级警告伴随允许选择目标。Go 禁止选择非 NW3，Adam 是否授权跨代？单靠警告不能完成旧流程。
+529		30-modules/01-nowhere.sh	4026	do_update	确认跨代升级	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+530	238	30-modules/01-nowhere.sh	4029	do_update	稳妥做法：先把对端升级到	已有同义交互或诊断		printNowhereUpgradeNotes 显示 v3.1 对端和 v3.2 Morph TCP Prelude 兼容性确认。
+531	239	30-modules/01-nowhere.sh	4029	do_update	v3.1.0，再升级本机 Portal	已有同义交互或诊断		printNowhereUpgradeNotes 显示 v3.1 对端和 v3.2 Morph TCP Prelude 兼容性确认。
+532	240	30-modules/01-nowhere.sh	4035	do_update	跨代升级后请接着用Nowhere 菜单「3	需 Adam 定夺	240	跨大代升级后旧版指引重配和换密钥。是否允许跨代才决定何时显示；参见第 235 条。
+533	241	30-modules/01-nowhere.sh	4035	do_update	重新配置」按新版向导重建配置（新密钥 + 新 URL），再同步更新所有对端	需 Adam 定夺	241	跨大代升级后旧版指引重配和换密钥。是否允许跨代才决定何时显示；参见第 235 条。
+534	242	30-modules/01-nowhere.sh	4047	nowhere_autoupdate	未能获取官方版本信息，本次跳过；当前	已有同义交互或诊断		Nowhere AutoUpdate 查询异常由每日维护日志提示。
+535	243	30-modules/01-nowhere.sh	4053	nowhere_autoupdate	最新版本属于另一个大版本（v	需 Adam 定夺	243	AutoUpdate 目前仅接受 NW3 候选并跳过其他大代。是否要专门上报跨代可用版本，或发展支持分支？不属于强制安装。
+536		30-modules/01-nowhere.sh	4053	nowhere_autoupdate	），不自动跨大版本，当前	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+537		30-modules/01-nowhere.sh	4057	nowhere_autoupdate	，不自动跨大版本	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+538		30-modules/01-nowhere.sh	4073	nowhere_autoupdate	发现新版本:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+539	244	30-modules/01-nowhere.sh	4090	do_show_version	当前运行的二进制  :	已恢复交互		core/cmd/adam/nowhere.go showVersion。nowhere.Version 读取磁盘二进制版本；版本页面同时显示已记录版本与未安装情况。
+540	245	30-modules/01-nowhere.sh	4092	do_show_version	未检测到已安装的 Nowhere 二进制	已恢复交互		core/cmd/adam/nowhere.go showVersion。nowhere.Version 读取磁盘二进制版本；版本页面同时显示已记录版本与未安装情况。
+541	246	30-modules/01-nowhere.sh	4094	do_show_version	记录的版本 tag    :	已恢复交互		core/cmd/adam/nowhere.go showVersion。nowhere.Version 读取磁盘二进制版本；版本页面同时显示已记录版本与未安装情况。
+542		30-modules/01-nowhere.sh	4095	do_show_version	上一个版本 tag    :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+543	247	30-modules/01-nowhere.sh	4095	do_show_version	（可用「版本回退」快速切回）	已有同义交互或诊断		版本回退菜单已显示本地上一版和确认。
+544	248	30-modules/01-nowhere.sh	4096	do_show_version	本机角色          :	已恢复交互		core/cmd/adam/nowhere.go showVersion。版本页显示当前角色。
+545		30-modules/01-nowhere.sh	4097	do_show_version	管理脚本版本      :	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+546	249	30-modules/01-nowhere.sh	4107	do_show_version	），可用 Nowhere 菜单「13	已恢复交互		core/cmd/adam/nowhere.go showVersion。版本页发现更新时显示相应菜单和命令。
+547	250	30-modules/01-nowhere.sh	4107	do_show_version	更新 Nowhere 二进制」升级	已恢复交互		core/cmd/adam/nowhere.go showVersion。版本页发现更新时显示相应菜单和命令。
+548	251	30-modules/01-nowhere.sh	4128	do_select_version	（可能被 GitHub 限流，请稍后重试）	已有同义交互或诊断		未取到发布列表已提示检查网络，GitHub 限流保留在下载诊断。
+549	252	30-modules/01-nowhere.sh	4164	do_select_version	切换失败，服务可能未正常启动，请检查日志	已恢复交互		core/cmd/adam/nowhere.go update/select-version recovery logs。手工切换出错时给出服务日志和失败提示。
+550	253	30-modules/01-nowhere.sh	4181	do_rollback	当前版本 :	已有同义交互或诊断		回退确认页显示当前版本。
+551	254	30-modules/01-nowhere.sh	4187	do_rollback	新二进制试运行失败	已有同义交互或诊断		Rollback 验证本地备份 ELF 与版本，失败阻止覆盖，打印底层失败原因。
+552	255	30-modules/01-nowhere.sh	4188	do_rollback	备份二进制无法运行，回退已中止	已有同义交互或诊断		Rollback 验证本地备份 ELF 与版本，失败阻止覆盖，打印底层失败原因。
+553	256	30-modules/01-nowhere.sh	4227	do_show_config	未找到配置，请先安装	已有同义交互或诊断		showConfig 在未找到安全配置时返回路径错误。
+554	257	30-modules/01-nowhere.sh	4310	do_genkey	格式：32 位小写十六进制（16 随机字节）。Portal、Vector、Egress、Anywhere 四端必须填完全相同的这串字符	已恢复交互		core/cmd/adam/nowhere.go generate-key。显式 gen-key 输出旁补充四端一致和密钥格式（仅终端展示）。
+555	258	30-modules/01-nowhere.sh	4312	do_genkey	生成失败：openssl 与 nowhere 二进制均不可用	仅属旧实现		Go 直接调用 crypto/rand，因此没有 openssl 或 nowhere 工具都不存在的分支。
+556		30-modules/01-nowhere.sh	4407	do_migrate_tls2	本机不是 Portal 角色（当前：	已恢复交互		上轮核对记录。本机不是 Portal 角色（当前：
+557		30-modules/01-nowhere.sh	4407	do_migrate_tls2	），无需迁移证书	已恢复交互		上轮核对记录。），无需迁移证书
+558		30-modules/01-nowhere.sh	4413	do_migrate_tls2	当前已是 tls=2 真实证书模式，无需迁移（证书状态见 Nowhere 菜单 11）	已恢复交互		上轮核对记录。当前已是 tls=2 真实证书模式，无需迁移（证书状态见 Nowhere 菜单 11）
+559		30-modules/01-nowhere.sh	4416	do_migrate_tls2	迁移后 Portal 改用域名 + CA 证书（tls=2），Vector/Egress 不再需要 pin=；	已恢复交互		上轮核对记录。迁移后 Portal 改用域名 + CA 证书（tls=2），Vector/Egress 不再需要 pin=；
+560		30-modules/01-nowhere.sh	4417	do_migrate_tls2	旧的 pin= 连接串随即失效，需用新生成的连接串同步所有对端。	已恢复交互		上轮核对记录。旧的 pin= 连接串随即失效，需用新生成的连接串同步所有对端。
+561		30-modules/01-nowhere.sh	4419	do_migrate_tls2	s Encrypt HTTP-01 - 需要域名解析到本机 + 开放 80 端口（自动续期）	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+562	259	30-modules/01-nowhere.sh	4420	do_migrate_tls2	Cloudflare DNS-01 - 需要 CF API Key/Token（自动续期，推荐；80 端口可不开）	已有同义交互或诊断		专用 TLS 迁移屏幕显示 Cloudflare DNS-01、认证和无需 80 端口。
+563		30-modules/01-nowhere.sh	4421	do_migrate_tls2	（通用 DNS-01 / acme.sh 请用 Nowhere 菜单 3 重新配置）	已恢复交互		上轮核对记录。（通用 DNS-01 / acme.sh 请用 Nowhere 菜单 3 重新配置）
+564		30-modules/01-nowhere.sh	4422	do_migrate_tls2	1/2，回车取消	已有同义交互或诊断		上轮核对记录。TLS migration default 0 (Cancel)
+565		30-modules/01-nowhere.sh	4429	do_migrate_tls2	域名（须已解析到本机）:	已恢复交互		上轮核对记录。域名（须已解析到本机）
+566		30-modules/01-nowhere.sh	4436	do_migrate_tls2	ACME 邮箱（Let	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+567		30-modules/01-nowhere.sh	4436	do_migrate_tls2	s Encrypt 账户用）:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+568		30-modules/01-nowhere.sh	4448	do_migrate_tls2	的证书装到本 Portal 并重启服务？	已恢复交互		上轮核对记录。的证书装到本 Portal 并重启服务？
+569	260	30-modules/01-nowhere.sh	4458	do_migrate_tls2	certbot 安装失败	已有同义交互或诊断		configureCertificate 在安装 certbot 错误时进入同一证书重试流程，并显示软件包执行错误。
+570		30-modules/01-nowhere.sh	4468	do_migrate_tls2	重试当前方式	已恢复交互		上轮核对记录。重试当前方式
+571		30-modules/01-nowhere.sh	4469	do_migrate_tls2	切换为 Cloudflare DNS-01	已恢复交互		上轮核对记录。切换为 Cloudflare DNS-01
+572		30-modules/01-nowhere.sh	4470	do_migrate_tls2	切换为 HTTP-01	已恢复交互		上轮核对记录。切换为 HTTP-01
+573		30-modules/01-nowhere.sh	4496	do_migrate_tls2	迁移完成：已是 tls=2，服务运行中	已恢复交互		上轮核对记录。迁移完成：已是 tls=2，服务运行中
+574		30-modules/01-nowhere.sh	4503	do_migrate_tls2	请把上面新的连接串同步到全部 Vector / Egress / Anywhere 对端，旧 pin= 连接串已失效	已恢复交互		上轮核对记录。请把上面新的连接串同步到全部 Vector / Egress / Anywhere 对端，旧 pin= 连接串已失效
+575		30-modules/01-nowhere.sh	4567	do_cert_status	certbot.timer 运行中	已有同义交互或诊断		上轮核对记录。Adam renewal timer status
+576		30-modules/01-nowhere.sh	4574	do_cert_status	续期 deploy hook 存在（续期后自动重启 nowhere）	已有同义交互或诊断		上轮核对记录。Adam daily certificate synchronization and restart status
+577		30-modules/01-nowhere.sh	4576	do_cert_status	续期 deploy hook 缺失（续期后不会自动重启 nowhere）	已有同义交互或诊断		上轮核对记录。Adam certificate sync status
+578		30-modules/01-nowhere.sh	4581	do_cert_status	acme.sh cron 续期任务存在	已有同义交互或诊断		上轮核对记录。Adam cron status and acme.sh executable status
+579		30-modules/01-nowhere.sh	4583	do_cert_status	未发现 acme.sh 自动续期任务！	已有同义交互或诊断		上轮核对记录。Adam missing-scheduler status
+580	261	30-modules/01-nowhere.sh	4612	do_cert_status	续期检查完成（acme.sh 的 --reloadcmd 会自动重启 nowhere）	需 Adam 定夺	261	Go 的 Adam 续期和证书同步管理重启，不能声称使用 acme.sh reloadcmd。是否要切回外部 deploy hook 由 Adam 决定。
+581		30-modules/01-nowhere.sh	4615	do_cert_status	续期检查完成（证书尚未到期，无需续签）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+582		30-modules/02-snell.sh	15	snell_arch	Snell 官方未提供该架构的二进制:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+583	262	30-modules/02-snell.sh	79	snell_require	Snell 尚未安装，请先执行「1	已恢复交互		core/cmd/adam/snell.go config failure。Snell 未安装时补安装入口；CLI 现报 missing executable/listener。
+584	263	30-modules/02-snell.sh	79	snell_require	安装 Snell」（或 adam snell install）	已恢复交互		core/cmd/adam/snell.go config failure。Snell 未安装时补安装入口；CLI 现报 missing executable/listener。
+585		30-modules/02-snell.sh	239	snell_fetch	下载到的压缩包不完整或已损坏	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+586		30-modules/02-snell.sh	242	snell_fetch	压缩包里没有 snell-server	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+587		30-modules/02-snell.sh	244	snell_fetch	解压出的 snell-server 不是本机架构的 ELF 可执行文件，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+588		30-modules/02-snell.sh	251	snell_fetch	新二进制无法在本机运行（缺少依赖库或架构不符）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+589	264	30-modules/02-snell.sh	255	snell_fetch	（官方未公布校验值，仅供留档比对）	需 Adam 定夺	264	8.9 下载后可输出非可信本地摘要供存档；当前按 Snell 官方来源 HTTPS 加 ELF/版本验证。Adam 是否要记录仅供审计的 SHA-256，或要求出版社摘要？
+590	265	30-modules/02-snell.sh	390	snell_sync_extras_after_restore	已停用多余的 Snell 附加端口实例：	已恢复交互		core/internal/snell/repair.go and core/cmd/adam/backup.go progress。恢复 Snell 还原时附加实例处理状态；仅报告确实停用或已确认监听者。
+591	266	30-modules/02-snell.sh	410	snell_start_extras	已恢复附加端口	已恢复交互		core/internal/snell/repair.go and core/cmd/adam/backup.go progress。恢复 Snell 还原时附加实例处理状态；仅报告确实停用或已确认监听者。
+592	267	30-modules/02-snell.sh	412	snell_start_extras	启动后未正常监听，请检查日志：	已恢复交互		core/internal/snell/repair.go and core/cmd/adam/backup.go progress。恢复 Snell 还原时附加实例处理状态；仅报告确实停用或已确认监听者。
+593	268	30-modules/02-snell.sh	422	snell_rollback_binary	没有可回滚的备份二进制	已有同义交互或诊断		Snell 二进制更新的事务和失败检查区分当前服务、上一版与回滚结果；无独立 Snell 版本回退入口。
+594	269	30-modules/02-snell.sh	425	snell_rollback_binary	正在回滚到旧版本	已有同义交互或诊断		Snell 二进制更新的事务和失败检查区分当前服务、上一版与回滚结果；无独立 Snell 版本回退入口。
+595	270	30-modules/02-snell.sh	437	snell_rollback_binary	已回滚，服务恢复运行	已有同义交互或诊断		Snell 二进制更新的事务和失败检查区分当前服务、上一版与回滚结果；无独立 Snell 版本回退入口。
+596	271	30-modules/02-snell.sh	440	snell_rollback_binary	回滚后服务仍未启动，请查看: journalctl -u snell -n 50 --no-pager	已有同义交互或诊断		Snell 二进制更新的事务和失败检查区分当前服务、上一版与回滚结果；无独立 Snell 版本回退入口。
+597	272	30-modules/02-snell.sh	454	snell_upgrade_to	Snell 二进制已更新到	已恢复交互		core/cmd/adam/snell.go before returning from update。更新后打印版本与无 init 时的准确状态。
+598	273	30-modules/02-snell.sh	454	snell_upgrade_to	（未检测到 snell.service，未启动服务）	已恢复交互		core/cmd/adam/snell.go before returning from update。更新后打印版本与无 init 时的准确状态。
+599		30-modules/02-snell.sh	458	snell_upgrade_to	Snell 已更新:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+600		30-modules/02-snell.sh	465	snell_ensure_user	创建 snell 系统用户失败	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+601		30-modules/02-snell.sh	555	snell_client_line	未能确定公网地址，无法生成 Snell 分享行	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+602		30-modules/02-snell.sh	585	snell_add_port	现有端口配置：	已恢复交互		上轮核对记录。现有端口配置：
+603		30-modules/02-snell.sh	588	snell_add_port	新端口使用独立的 PSK 与 mode，和现有端口互不影响（可以给不同设备 / 不同用途各用一份）	已恢复交互		上轮核对记录。新端口使用独立的 PSK 与 mode，和现有端口互不影响（可以给不同设备 / 不同用途各用一份）
+604	274	30-modules/02-snell.sh	595	snell_add_port	随机 PSK 生成失败	仅属旧实现		Go 1.24 的 crypto/rand.Read 不依赖旧 PSK 工具。
+605		30-modules/02-snell.sh	601	snell_add_port	default（默认）  2	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+606		30-modules/02-snell.sh	602	snell_add_port	1/2/3，默认1	已有同义交互或诊断		上轮核对记录。Numbered choices render selected default
+607	275	30-modules/02-snell.sh	618	snell_add_port	新端口未能启动，已撤回。日志：	已恢复交互		core/cmd/adam/snell.go add/delete/config guidance。新增、删除或接替端口的失败指向对应单元日志；无配置时引导安装。
+608		30-modules/02-snell.sh	624	snell_add_port	已添加并监听	已恢复交互		上轮核对记录。已添加并监听
+609		30-modules/02-snell.sh	628	snell_add_port	Surge 节点配置：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+610	276	30-modules/02-snell.sh	645	snell_delete_port	没有找到任何端口配置	已恢复交互		core/cmd/adam/snell.go add/delete/config guidance。新增、删除或接替端口的失败指向对应单元日志；无配置时引导安装。
+611		30-modules/02-snell.sh	655	snell_delete_port	不是本机的 Snell 端口配置（现有:	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+612		30-modules/02-snell.sh	660	snell_delete_port	是唯一的一份配置，删除它等于卸载 Snell	已恢复交互		上轮核对记录。是唯一的一份配置，删除它等于卸载 Snell
+613		30-modules/02-snell.sh	666	snell_delete_port	确认删除附加端口	已恢复交互		上轮核对记录。确认删除附加端口
+614		30-modules/02-snell.sh	666	snell_delete_port	的配置？（使用该端口的客户端将无法连接）	已恢复交互		上轮核对记录。的配置？（使用该端口的客户端将无法连接）
+615		30-modules/02-snell.sh	671	snell_delete_port	是主端口配置：删除后由附加端口	已恢复交互		上轮核对记录。是主端口配置：删除后由附加端口
+616		30-modules/02-snell.sh	671	snell_delete_port	接替为主配置（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+617		30-modules/02-snell.sh	671	snell_delete_port	的端口与 PSK 不变）	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+618		30-modules/02-snell.sh	672	snell_delete_port	确认删除主端口	已恢复交互		上轮核对记录。确认删除主端口
+619	277	30-modules/02-snell.sh	679	snell_delete_port	接替后主服务未能启动，已恢复原样。日志：	已恢复交互		core/cmd/adam/snell.go add/delete/config guidance。新增、删除或接替端口的失败指向对应单元日志；无配置时引导安装。
+620		30-modules/02-snell.sh	689	snell_delete_port	的配置已删除	已恢复交互		上轮核对记录。的配置已删除
+621		30-modules/02-snell.sh	693	snell_delete_port	剩余端口配置：	已恢复交互		上轮核对记录。剩余端口配置：
+622	278	30-modules/02-snell.sh	704	snell_show_config	配置文件 :	已恢复交互		core/cmd/adam/snell.go add/delete/config guidance。Snell 配置页显示实际配置文件路径。
+623		30-modules/02-snell.sh	708	snell_show_config	DNS 偏好 :	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+624	279	30-modules/02-snell.sh	724	snell_show_config	· v6 已移除 QUIC Proxy Mode，UDP 走 UDP over TCP，防火墙只需放行 TCP	已有同义交互或诊断		snellCLI config 已说明 UDP over TCP、仅需 TCP 防火墙和 Surge v6 兼容性。
+625		30-modules/02-snell.sh	724	snell_show_config	；官方建议客户端屏蔽 QUIC 让应用回落到 HTTP/2	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+626	280	30-modules/02-snell.sh	725	snell_show_config	· 需要支持 Snell v6 的 Surge 版本；官方未说明 v6 服务端兼容 v4/v5 客户端，第三方客户端是否支持请以其文档为准	已有同义交互或诊断		snellCLI config 已说明 UDP over TCP、仅需 TCP 防火墙和 Surge v6 兼容性。
+627	281	30-modules/02-snell.sh	734	snell_enable_autoupdate	已开启 Snell 自动更新：每日维护任务（凌晨 4–6 点）检查官方发布，	已恢复交互		core/cmd/adam/snell.go auto menu and results。开启/关闭自动更新后说明每日维护、失败回滚、保活不受影响及查看日志命令。
+628	282	30-modules/02-snell.sh	734	snell_enable_autoupdate	新版本即自动升级，启动失败自动回滚	已恢复交互		core/cmd/adam/snell.go auto menu and results。开启/关闭自动更新后说明每日维护、失败回滚、保活不受影响及查看日志命令。
+629	283	30-modules/02-snell.sh	735	snell_enable_autoupdate	查看记录: adam maintain-log    或 journalctl -u adam-maintain --no-pager -n 30	已恢复交互		core/cmd/adam/snell.go auto menu and results。开启/关闭自动更新后说明每日维护、失败回滚、保活不受影响及查看日志命令。
+630	284	30-modules/02-snell.sh	743	snell_disable_autoupdate	已关闭 Snell 自动更新（保活巡检不受影响）	已恢复交互		core/cmd/adam/snell.go auto menu and results。开启/关闭自动更新后说明每日维护、失败回滚、保活不受影响及查看日志命令。
+631		30-modules/02-snell.sh	751	snell_toggle_autoupdate	自动更新当前为：开启（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+632	285	30-modules/02-snell.sh	752	snell_toggle_autoupdate	关闭自动更新	已恢复交互		core/cmd/adam/snell.go auto menu and results。自动更新菜单显示当前开关和通道，列 beta、stable 和关停动作。
+633	286	30-modules/02-snell.sh	753	snell_toggle_autoupdate	切换通道（当前	已恢复交互		core/cmd/adam/snell.go auto menu and results。自动更新菜单显示当前开关和通道，列 beta、stable 和关停动作。
+634	287	30-modules/02-snell.sh	753	snell_toggle_autoupdate	；beta=跟随最新测试版 b/rc 及正式版，stable=只跟正式版）	已恢复交互		core/cmd/adam/snell.go auto menu and results。自动更新菜单显示当前开关和通道，列 beta、stable 和关停动作。
+635	288	30-modules/02-snell.sh	767	snell_toggle_autoupdate	自动更新当前为：关闭	已恢复交互		core/cmd/adam/snell.go auto menu and results。自动更新菜单显示当前开关和通道，列 beta、stable 和关停动作。
+636	289	30-modules/02-snell.sh	780	autoupdate_check	官方暂无可用版本，当前	已有同义交互或诊断		Snell release 探测区分不可达、无发布和未安装；后台包含维护日志或空更新。
+637	290	30-modules/02-snell.sh	783	autoupdate_check	未能获取官方版本信息，本次跳过；当前	已有同义交互或诊断		Snell release 探测区分不可达、无发布和未安装；后台包含维护日志或空更新。
+638		30-modules/02-snell.sh	789	autoupdate_check	最新版本属于另一个大版本（v	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+639		30-modules/02-snell.sh	789	autoupdate_check	），不自动跨大版本，当前	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+640	291	30-modules/02-snell.sh	803	snell_autoupdate	Snell 未安装，跳过	已有同义交互或诊断		Snell release 探测区分不可达、无发布和未安装；后台包含维护日志或空更新。
+641	292	30-modules/02-snell.sh	810	snell_autoupdate	系列，自动更新不跨大版本，跳过	已有同义交互或诊断		更新拒绝跨 Snell 大代并提示客户端兼容；保留手动提示。
+642		30-modules/02-snell.sh	815	snell_autoupdate	提示：官方已发布更高大版本	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+643	293	30-modules/02-snell.sh	815	snell_autoupdate	，需要客户端同步升级，不会自动跨大版本	已有同义交互或诊断		更新拒绝跨 Snell 大代并提示客户端兼容；保留手动提示。
+644		30-modules/02-snell.sh	824	snell_autoupdate	发现新版本:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+645	294	30-modules/02-snell.sh	850	snell_update	版本；测试版最新为	已有同义交互或诊断		Snell 选择预览／稳定时可见发布，并报告官方不可达。
+646		30-modules/02-snell.sh	852	snell_update	未能获取官方版本信息（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+647	295	30-modules/02-snell.sh	852	snell_update	不可达或页面结构变化）	已有同义交互或诊断		Snell 选择预览／稳定时可见发布，并报告官方不可达。
+648	296	30-modules/02-snell.sh	876	snell_install	依赖安装失败，请检查 apt 源/网络	需 Adam 定夺	296	旧版为 Snell 自动安装 curl/unzip/CA/iproute2。Go 解包与下载不依赖前两项，仍使用宿主机网络工具。Adam 是否要求在向导中自动补装宿主机包，及允许哪些包？
+649		30-modules/02-snell.sh	882	snell_install	beta   - 跟随官方最新测试版（b / rc），正式版发布后自动转到正式版（默认）	已有同义交互或诊断		上轮核对记录。beta - 跟随官方最新测试版（b / rc），正式版发布后自动转到正式版（默认）
+650		30-modules/02-snell.sh	884	snell_install	1/2，默认	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+651	297	30-modules/02-snell.sh	894	snell_install	官方目前只有 v	拼接片段		Snell 测试版版本号的句首；InstallUI.ConfirmPreview 会显示实际 tag。
+652		30-modules/02-snell.sh	894	snell_install	），还没有正式版	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+653		30-modules/02-snell.sh	895	snell_install	？（之后的自动更新也会跟随测试通道）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+654		30-modules/02-snell.sh	904	snell_install	未能从官方发布页取得 v	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+655		30-modules/02-snell.sh	904	snell_install	的版本信息（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+656		30-modules/02-snell.sh	904	snell_install	不可达，或该架构	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+657		30-modules/02-snell.sh	906	snell_install	可手动输入版本号继续（如 v6.0.0，回车取消）:	已有同义交互或诊断		上轮核对记录。可手动输入版本号继续（如 v6.0.0，回车取消）
+658		30-modules/02-snell.sh	917	snell_install	本机已安装的	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+659		30-modules/02-snell.sh	917	snell_install	比发布页列出的	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+660	298	30-modules/02-snell.sh	923	snell_install	提示：官方已有更高大版本	已有同义交互或诊断		更高大版本提示已在 Snell 更新与安装的版本检查；自动升级不跨代。
+661		30-modules/02-snell.sh	923	snell_install	，本脚本按 v	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+662	299	30-modules/02-snell.sh	923	snell_install	的配置格式管理，不自动跨大版本	已有同义交互或诊断		更高大版本提示已在 Snell 更新与安装的版本检查；自动升级不跨代。
+663	300	30-modules/02-snell.sh	947	snell_install	已生成 PSK:	需 Adam 定夺	300	8.9 向导中回显生成的 PSK。Go 隐藏输入并在完成后的客户端配置提供 PSK。是否在成功部署前再次回显？
+664		30-modules/02-snell.sh	955	snell_install	default    - 流量整形混淆 + AES 加密（推荐）	已有同义交互或诊断		上轮核对记录。default - 流量整形混淆 + AES 加密（推荐）
+665		30-modules/02-snell.sh	956	snell_install	unshaped   - 仅 AES 加密、不做混淆，吞吐约高 10%（官方说明：相当于 Snell v3）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+666	301	30-modules/02-snell.sh	962	snell_install	unsafe-raw 下所有流量明文传输，公网使用等于裸奔	已有同义交互或诊断		unsafe-raw 的明文告警和确认已存在。
+667		30-modules/02-snell.sh	963	snell_install	确认使用 unsafe-raw？	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+668		30-modules/02-snell.sh	970	snell_install	1-5，默认1	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+669		30-modules/02-snell.sh	978	snell_install	客户端连接用的公网地址（回车使用	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+670		30-modules/02-snell.sh	978	snell_install	未探测到，请手动输入	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+671		30-modules/02-snell.sh	984	snell_install	节点名称（回车使用	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+672	302	30-modules/02-snell.sh	1010	snell_install	已启动并监听 TCP	已恢复交互		core/cmd/adam/snell_wizard.go printInstall and core/internal/snell/repair.go。安装完成要区分确认监听、无 init 和额外实例失败；现有 Go 安装失败会回滚整个事务。
+673		30-modules/02-snell.sh	1012	snell_install	Snell 未能正常启动，最近日志：	已恢复交互		上轮核对记录。Snell 未能正常启动，最近日志：
+674		30-modules/02-snell.sh	1015	snell_install	已恢复旧配置	已恢复交互		上轮核对记录。已恢复旧配置
+675		30-modules/02-snell.sh	1020	snell_install	首次安装启动失败，已清理本次新增文件	已恢复交互		上轮核对记录。首次安装启动失败，已清理本次新增文件
+676	303	30-modules/02-snell.sh	1027	snell_install	未检测到 systemd 运行环境，已写入二进制与配置但跳过启动服务	已恢复交互		core/cmd/adam/snell_wizard.go printInstall and core/internal/snell/repair.go。安装完成要区分确认监听、无 init 和额外实例失败；现有 Go 安装失败会回滚整个事务。
+677	304	30-modules/02-snell.sh	1032	snell_install	部分 Snell 附加端口未成功启动，请查看上方日志	已恢复交互		core/cmd/adam/snell_wizard.go printInstall and core/internal/snell/repair.go。安装完成要区分确认监听、无 init 和额外实例失败；现有 Go 安装失败会回滚整个事务。
+678		30-modules/02-snell.sh	1041	snell_install	开启自动更新？（每天检查一次官方发布，	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+679		30-modules/02-snell.sh	1041	snell_install	新版本就自动升级，失败自动回滚）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+680	305	30-modules/02-snell.sh	1048	snell_install	：客户端需使用支持该版本的 Surge 测试渠道，协议在正式版前仍可能变动，两端要同步	已有同义交互或诊断		Snell 预览选项以及新版 Surge 兼容性在向导和配置页。
+681		30-modules/02-snell.sh	1063	snell_reconfig	· DNS 偏好	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+682		30-modules/02-snell.sh	1064	snell_reconfig	（这里修改的是主端口配置；附加端口请用「删除端口配置」+「新增端口配置」）	已恢复交互		上轮核对记录。（这里修改的是主端口配置；附加端口请用「删除端口配置」+「新增端口配置」）
+683	306	30-modules/02-snell.sh	1066	snell_reconfig	重新生成 PSK（同时更换一套流量特征）	已有同义交互或诊断		Snell 编辑已有随机 PSK、传输模式选择，后台拒绝已配置端口和实时占用。
+684	307	30-modules/02-snell.sh	1068	snell_reconfig	修改 mode	已有同义交互或诊断		Snell 编辑已有随机 PSK、传输模式选择，后台拒绝已配置端口和实时占用。
+685		30-modules/02-snell.sh	1075	snell_reconfig	新的监听端口:	已有同义交互或诊断		上轮核对记录。新的监听端口
+686	308	30-modules/02-snell.sh	1078	snell_reconfig	已经是本机的一份 Snell 附加端口配置	已有同义交互或诊断		Snell 编辑已有随机 PSK、传输模式选择，后台拒绝已配置端口和实时占用。
+687	309	30-modules/02-snell.sh	1079	snell_reconfig	已被其他进程占用	已有同义交互或诊断		Snell 编辑已有随机 PSK、传输模式选择，后台拒绝已配置端口和实时占用。
+688		30-modules/02-snell.sh	1111	snell_reconfig	公网地址（回车保持	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+689		30-modules/02-snell.sh	1115	snell_reconfig	节点名称（回车保持	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+690	310	30-modules/02-snell.sh	1130	snell_reconfig	新配置启动失败，已恢复原配置。日志：	已恢复交互		core/cmd/adam/snell.go reconfig failure hints。Snell 编辑未生效后恢复提示指向日志；不隐去可能的回滚失败。
+691	311	30-modules/02-snell.sh	1178	health_check_common	服务运行中（systemd 自动重启次数:	已有同义交互或诊断		health/doctor 输出重启状态及缺内核保留端口故障。
+692		30-modules/02-snell.sh	1178	health_check_common	服务未运行（状态:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+693	312	30-modules/02-snell.sh	1199	snell_health_check	未加入内核保留端口（可能被出站连接占用导致重启后绑定失败）	已有同义交互或诊断		health/doctor 输出重启状态及缺内核保留端口故障。
+694	313	30-modules/02-snell.sh	1218	snell_health_check	运行并监听中	已有同义交互或诊断		Snell 健康报告已显示活动和监听检查。
+695		30-modules/02-snell.sh	1220	snell_health_check	防火墙未放行附加端口	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+696	314	30-modules/02-snell.sh	1250	snell_health_check	官方已有更高大版本	已有同义交互或诊断		更高版本提示与不自动跨大版本另见第 292、298 条。
+697	315	30-modules/02-snell.sh	1250	snell_health_check	（不自动跨大版本）	已有同义交互或诊断		更高版本提示与不自动跨大版本另见第 292、298 条。
+698	316	30-modules/02-snell.sh	1299	snell_repair	Snell 一键修复	已恢复交互		core/cmd/adam/snell.go and handleModuleRepair。手动 Snell 修复名称、结果和 stderr 日志提示。
+699	317	30-modules/02-snell.sh	1302	snell_repair	修复完成，服务运行正常	已恢复交互		core/cmd/adam/snell.go and handleModuleRepair。手动 Snell 修复名称、结果和 stderr 日志提示。
+700	318	30-modules/02-snell.sh	1305	snell_repair	修复后服务仍未正常监听，最近日志：	已恢复交互		core/cmd/adam/snell.go and handleModuleRepair。手动 Snell 修复名称、结果和 stderr 日志提示。
+701		30-modules/02-snell.sh	1312	snell_repair	未正常运行，最近日志：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+702		30-modules/02-snell.sh	1359	snell_uninstall	同时删除防火墙里 Snell 端口（	已有同义交互或诊断		上轮核对记录。同时删除防火墙里 Snell 端口的放行规则（
+703		30-modules/02-snell.sh	1359	snell_uninstall	）的放行规则？	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+704		30-modules/02-snell.sh	1399	snell_menu	Snell Server 管理（Surge 官方，v	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+705		30-modules/02-snell.sh	1402	snell_menu	/ 重装 Snell（自动获取官方最新版，默认跟随测试版）	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+706	319	30-modules/02-snell.sh	1406	snell_menu	端口配置（多端口：每个端口独立 PSK）	已有同义交互或诊断		已有端口清单、多端口添加与任意端口删除；添加向导展示各端口独立 PSK。
+707	320	30-modules/02-snell.sh	1407	snell_menu	某个端口配置（可选任意一个端口）	已有同义交互或诊断		已有端口清单、多端口添加与任意端口删除；添加向导展示各端口独立 PSK。
+708		30-modules/02-snell.sh	1408	snell_menu	自动更新 开 / 关 / 切换通道（beta	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+709		30-modules/02-snell.sh	1463	snell_cli	未知的 snell 子命令:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+710		30-modules/02-snell.sh	1463	snell_cli	（可用: install / update / config / reconfig / ports / add-port / del-port	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+711		30-modules/03-xray.sh	18	xray_asset_name	Xray 模块暂不支持该架构:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+712		30-modules/03-xray.sh	24	xray_require	Xray 尚未安装，请先执行「1	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+713	321	30-modules/03-xray.sh	24	xray_require	安装 Xray」（或 adam xray install）	已恢复交互		core/cmd/adam/xray.go no Adam-managed binary guidance。Xray 未安装时提示 adam xray install；缺程序/配置现在有后端错误。
+714		30-modules/03-xray.sh	116	xray_fetch	未能下载官方校验文件	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+715		30-modules/03-xray.sh	116	xray_fetch	.dgst，为安全起见中止	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+716	322	30-modules/03-xray.sh	122	xray_fetch	SHA256 校验失败（官方	已有同义交互或诊断		Xray FetchBinary 验证官方 .dgst 与发布摘要，详细下载错误由 CLI 返回。
+717		30-modules/03-xray.sh	128	xray_fetch	GitHub 资产 digest 与 .dgst 不一致，疑似被篡改，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+718	323	30-modules/03-xray.sh	131	xray_fetch	SHA256 校验通过（官方 .dgst）	已恢复交互		core/internal/xray/update.go verification, GeoIP/GeoSite and restart outcomes。候选安装实际验证摘要后可恢复进度提示。
+719		30-modules/03-xray.sh	135	xray_fetch	压缩包里没有 xray 二进制	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+720		30-modules/03-xray.sh	137	xray_fetch	下载到的 xray 不是本机架构的 ELF 可执行文件，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+721		30-modules/03-xray.sh	142	xray_fetch	下载到的 xray 无法在本机运行（架构不符？）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+722		30-modules/03-xray.sh	150	xray_ensure_user	创建 adam-xray 系统用户失败	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+723	324	30-modules/03-xray.sh	210	xray_ensure_geo_data	无法创建临时目录	已有同义交互或诊断		Xray geo 数据下载、临时文件和摘要错误保留在失败输出。
+724	325	30-modules/03-xray.sh	236	xray_ensure_geo_data	下载 geo 数据失败或 SHA256 校验不通过：	已有同义交互或诊断		Xray geo 数据下载、临时文件和摘要错误保留在失败输出。
+725		30-modules/03-xray.sh	236	xray_ensure_geo_data	，大陆拦截暂不可用	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+726		30-modules/03-xray.sh	242	xray_ensure_geo_data	下载 geo 数据失败：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+727	326	30-modules/03-xray.sh	248	xray_ensure_geo_data	geo 数据已就位（官方 .sha256sum 校验通过）	已恢复交互		core/internal/xray/repair.go ensureGeo。实际下载及校验 geo 文件成功时可显示已就位，勿把已有文件当成本次校验。
+728		30-modules/03-xray.sh	262	xray_cnblock	用法：xray cnblock on|off	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+729	327	30-modules/03-xray.sh	266	xray_cnblock	geo 数据缺失，大陆拦截未开启	已有同义交互或诊断		切换 cnblock 通过保存、重建测试及原子回滚，错误保留原因。
+730		30-modules/03-xray.sh	276	xray_cnblock	大陆流量拦截（geoip:cn / geosite:cn → 拦截）：	已有同义交互或诊断		上轮核对记录。大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关
+731	328	30-modules/03-xray.sh	278	xray_cnblock	配置重载失败，正在回滚拦截状态...	已有同义交互或诊断		切换 cnblock 通过保存、重建测试及原子回滚，错误保留原因。
+732	329	30-modules/03-xray.sh	413	xray_reload	当前没有节点与转发规则，Xray 服务已停止	已恢复交互		core/internal/xray/repair.go and core/cmd/adam/xray.go。Xray 恢复报告区分无规则停用、无 init、启动失败时看日志。
+733		30-modules/03-xray.sh	417	xray_reload	配置校验未通过：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+734	330	30-modules/03-xray.sh	422	xray_reload	未检测到 systemd 运行环境，已通过配置校验但跳过启动服务	已恢复交互		core/internal/xray/repair.go and core/cmd/adam/xray.go。Xray 恢复报告区分无规则停用、无 init、启动失败时看日志。
+735	331	30-modules/03-xray.sh	434	xray_reload	Xray 未能正常启动，最近日志：	已恢复交互		core/internal/xray/repair.go and core/cmd/adam/xray.go。Xray 恢复报告区分无规则停用、无 init、启动失败时看日志。
+736		30-modules/03-xray.sh	526	ask_free_port	监听端口（回车使用	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+737	332	30-modules/03-xray.sh	581	xray_new_node_begin	生成随机密钥/UUID 失败，请检查 openssl 与 Xray 二进制	仅属旧实现		节点的 UUID/随机字节由 Go 实现，旧 openssl 依赖不适用；Xray 的真实 CLI 失败独立返回。
+738	333	30-modules/03-xray.sh	654	xray_ask_sni	REALITY 伪装站点（需是境外、支持 TLS 1.3 + HTTP/2 的站点；握手会转发到它的 443 端口）：	已有同义交互或诊断		REALITY SNI 选择已有 TLS 1.3/HTTP2 候选筛选及自填风险提示。
+739		30-modules/03-xray.sh	658	xray_ask_sni	1-3，默认1	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+740		30-modules/03-xray.sh	677	xray_ask_sni	输入域名（不带 https:// 和端口）:	已有同义交互或诊断		上轮核对记录。输入域名（不带 https:// 和端口）
+741		30-modules/03-xray.sh	682	xray_ask_sni	该域名含 apple/icloud/microsoft 或属 .cn/.ru/.ir：Xray 会提示易被封 IP，不建议作 REALITY 伪装站点	已恢复交互		上轮核对记录。该域名含 apple/icloud/microsoft 或属 .cn/.ru/.ir：Xray 会提示易被封 IP，不建议作 REALITY 伪装站点
+742		30-modules/03-xray.sh	701	xray_ask_sni	正在实测候选伪装站点（TLS 1.3 + HTTP/2 + 延迟择优）...	已恢复交互		上轮核对记录。正在实测候选伪装站点（TLS 1.3 + HTTP/2 + 延迟择优）...
+743		30-modules/03-xray.sh	712	xray_ask_sni	不通过，换下一个	已恢复交互		上轮核对记录。不通过，换下一个
+744		30-modules/03-xray.sh	718	xray_ask_sni	已选定最低延迟伪装站点:	已恢复交互		上轮核对记录。已选定最低延迟伪装站点:
+745		30-modules/03-xray.sh	722	xray_ask_sni	候选站点均未通过本机实测（可能是本机出网受限），暂用	已恢复交互		上轮核对记录。候选站点均未通过本机实测（可能是本机出网受限），暂用
+746		30-modules/03-xray.sh	722	xray_ask_sni	，如连不上请换一个站点	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+747		30-modules/03-xray.sh	730	xray_ask_sni	支持 TLS 1.3 + HTTP/2，可用	已恢复交互		上轮核对记录。支持 TLS 1.3 + HTTP/2，可用
+748		30-modules/03-xray.sh	732	xray_ask_sni	从本机未能确认	已恢复交互		上轮核对记录。从本机未能确认
+749		30-modules/03-xray.sh	732	xray_ask_sni	支持 TLS 1.3 + HTTP/2（也可能只是本机到它的网络不通），如连不上请换一个站点	已恢复交互		上轮核对记录。支持 TLS 1.3 + HTTP/2（也可能只是本机到它的网络不通），如连不上请换一个站点
+750		30-modules/03-xray.sh	751	xray_pick_fp	1-7，默认1	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+751		30-modules/03-xray.sh	775	xray_pick_fp	Xray ≥ v26.9.8 的 REALITY 服务端会拒绝不带 X25519MLKEM768 的 ClientHello，	已恢复交互		上轮核对记录。Xray ≥ v26.9.8 的 REALITY 服务端会拒绝不带 X25519MLKEM768 的 ClientHello，
+752		30-modules/03-xray.sh	775	xray_pick_fp	指纹必然握手失败	已恢复交互		上轮核对记录。指纹必然握手失败
+753		30-modules/03-xray.sh	776	xray_pick_fp	仍要使用该指纹？（否则改用 chrome）	已恢复交互		上轮核对记录。仍要使用该指纹？（否则改用 chrome）
+754		30-modules/03-xray.sh	779	xray_pick_fp	randomized 需较新的 Xray 客户端（只从带 X25519MLKEM768 的指纹中随机），旧客户端可能偶发握手失败	已恢复交互		上轮核对记录。randomized 需较新的 Xray 客户端（只从带 X25519MLKEM768 的指纹中随机），旧客户端可能偶发握手失败
+755		30-modules/03-xray.sh	782	xray_pick_fp	提示：Mihomo / Clash Meta 客户端连 REALITY 只有 chrome 指纹可用，用这类客户端请改 fp=chrome	已恢复交互		上轮核对记录。提示：Mihomo / Clash Meta 客户端连 REALITY 只有 chrome 指纹可用，用这类客户端请改 fp=chrome
+756		30-modules/03-xray.sh	784	xray_pick_fp	已选 uTLS 指纹:	已恢复交互		上轮核对记录。已选 uTLS 指纹:
+757		30-modules/03-xray.sh	793	xray_ask_vlessenc	叠加 VLESS Encryption（抗量子密钥交换的应用层加密；客户端需较新的 Xray 内核）？	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+758		30-modules/03-xray.sh	795	xray_ask_vlessenc	认证方式：1	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+759		30-modules/03-xray.sh	795	xray_ask_vlessenc	ML-KEM-768（抗量子，默认）  2	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+760		30-modules/03-xray.sh	796	xray_ask_vlessenc	1/2，默认1	已有同义交互或诊断		上轮核对记录。Numbered choices render selected default
+761	334	30-modules/03-xray.sh	799	xray_ask_vlessenc	xray vlessenc 生成失败（当前内核版本可能不支持 VLESS Encryption）	已有同义交互或诊断		Xray vlessenc 解析与执行错误已包含命令，失败时不生成节点。
+762	335	30-modules/03-xray.sh	811	xray_commit_node	新节点未能生效，已撤回本次改动	已恢复交互		core/cmd/adam/xray.go guides on node failure。新节点配置写入／启动失败时解释 Go 的撤销与日志位置。
+763	336	30-modules/03-xray.sh	829	xray_commit_node	节点 tag 不合法，已跳过证书目录清理	已有同义交互或诊断		Xray DeleteNode 验证 tag 后才操作证书和配置，不接受非法参数。
+764	337	30-modules/03-xray.sh	844	xray_add_vision	REALITY 密钥生成失败	已有同义交互或诊断		Xray X25519 生成失败报告命令或解析错误。
+765	338	30-modules/03-xray.sh	874	xray_add_vision	检测到系统时钟未 NTP 同步！REALITY maxTimeDiff 仅容忍 ±60 秒偏差，建议运行 timedatectl set-ntp true 或 adam xray repair	已恢复交互		core/cmd/adam/xray.go read-only REALITY NTP check。使用 Go Xray 已有 maxTimeDiff=60000 及 ClockSync 状态，创建 REALITY 前发出未同步提示，未知状态不误报。
+766		30-modules/03-xray.sh	928	xray_install_cert	证书与私钥不匹配，已拒绝部署	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+767	339	30-modules/03-xray.sh	958	xray_sync_certs	自签证书生成失败	已有同义交互或诊断		xray.SyncCertificates 和 cert.SyncCertCopy 返回自签、外部过期、拷贝及重启失败；已有 cert sync 与 restore 诊断，日志位置可补充。
+768		30-modules/03-xray.sh	965	xray_sync_certs	外部证书与私钥不匹配，跳过同步	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+769	340	30-modules/03-xray.sh	971	xray_sync_certs	外部证书已过期，跳过同步	已有同义交互或诊断		xray.SyncCertificates 和 cert.SyncCertCopy 返回自签、外部过期、拷贝及重启失败；已有 cert sync 与 restore 诊断，日志位置可补充。
+770	341	30-modules/03-xray.sh	974	xray_sync_certs	证书同步失败	已有同义交互或诊断		xray.SyncCertificates 和 cert.SyncCertCopy 返回自签、外部过期、拷贝及重启失败；已有 cert sync 与 restore 诊断，日志位置可补充。
+771	342	30-modules/03-xray.sh	981	xray_sync_certs	证书同步后重启失败，请检查日志：journalctl -u adam-xray -n 20	已有同义交互或诊断		xray.SyncCertificates 和 cert.SyncCertCopy 返回自签、外部过期、拷贝及重启失败；已有 cert sync 与 restore 诊断，日志位置可补充。
+772	343	30-modules/03-xray.sh	1012	xray_ensure_certbot_timer	certbot.timer 启用失败，自动续期可能不工作	需 Adam 定夺	343	Go 通过 Adam 定时任务续期及同步，非针对 Xray 额外开启 certbot.timer。Adam 是否要外部并行调度？
+773	344	30-modules/03-xray.sh	1027	xray_obtain_cert	检测到该域名已有有效证书，直接复用	需 Adam 定夺	344	旧版 Xray 向导复用现有匹配证书，Go 允许手动证书或由 ACME 客户端处理。是否要新增自动查询与时效阈值？
+774	345	30-modules/03-xray.sh	1028	xray_obtain_cert	证书复制失败	已有同义交互或诊断		Xray AddNode 返回 CertificateSetupError 并进入同一重试，包含文件或软件包错误；错误不会作为成功部署。
+775		30-modules/03-xray.sh	1035	xray_obtain_cert	证书申请方式：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+776		30-modules/03-xray.sh	1036	xray_obtain_cert	HTTP-01（域名解析到本机 + 开放 80 端口，自动续期）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+777		30-modules/03-xray.sh	1037	xray_obtain_cert	Cloudflare DNS-01（需要 CF API Key/Token，自动续期，80 端口可不开）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+778		30-modules/03-xray.sh	1038	xray_obtain_cert	已有证书文件（fullchain.pem + privkey.pem）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+779		30-modules/03-xray.sh	1040	xray_obtain_cert	1/2/3，默认1	已有同义交互或诊断		上轮核对记录。Numbered choices render selected default
+780		30-modules/03-xray.sh	1045	xray_obtain_cert	证书文件路径（fullchain.pem）:	已有同义交互或诊断		上轮核对记录。证书文件路径（fullchain.pem）
+781		30-modules/03-xray.sh	1046	xray_obtain_cert	私钥文件路径（privkey.pem）:	已有同义交互或诊断		上轮核对记录。私钥文件路径（privkey.pem）
+782		30-modules/03-xray.sh	1052	xray_obtain_cert	证书与私钥不匹配	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+783		30-modules/03-xray.sh	1056	xray_obtain_cert	该证书的域名列表里没有	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+784	346	30-modules/03-xray.sh	1065	xray_obtain_cert	certbot 安装失败	已有同义交互或诊断		Xray AddNode 返回 CertificateSetupError 并进入同一重试，包含文件或软件包错误；错误不会作为成功部署。
+785	347	30-modules/03-xray.sh	1066	xray_obtain_cert	certbot Cloudflare 插件安装失败	已有同义交互或诊断		Xray AddNode 返回 CertificateSetupError 并进入同一重试，包含文件或软件包错误；错误不会作为成功部署。
+786	348	30-modules/03-xray.sh	1073	xray_obtain_cert	证书申请中（Cloudflare DNS-01，约需 30-60 秒）...	已恢复交互		core/cmd/adam/xray.go provider progress and deployed certificate result。Xray 签发开始按 issuer 显示进度，成功只在验证及部署后报告。
+787	349	30-modules/03-xray.sh	1078	xray_obtain_cert	证书申请成功	已恢复交互		core/cmd/adam/xray.go provider progress and deployed certificate result。Xray 签发开始按 issuer 显示进度，成功只在验证及部署后报告。
+788		30-modules/03-xray.sh	1084	xray_obtain_cert	证书申请失败：检查 CF 凭证与域名归属	已恢复交互		上轮核对记录。证书申请失败：检查 CF 凭证与域名归属
+789	350	30-modules/03-xray.sh	1098	xray_obtain_cert	证书申请中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...	已恢复交互		core/cmd/adam/xray.go provider progress and deployed certificate result。Xray 签发开始按 issuer 显示进度，成功只在验证及部署后报告。
+790		30-modules/03-xray.sh	1116	xray_obtain_cert	证书申请失败：检查域名解析与 80 端口	已恢复交互		上轮核对记录。证书申请失败：检查域名解析与 80 端口
+791		30-modules/03-xray.sh	1128	xray_add_xhttp_tls	域名（须已解析到本机，证书将签发给它）:	已有同义交互或诊断		上轮核对记录。域名（须已解析到本机，证书将签发给它）
+792		30-modules/03-xray.sh	1135	xray_add_xhttp_tls	ACME 邮箱（证书账户用）:	已有同义交互或诊断		上轮核对记录。ACME 邮箱（证书账户用）
+793		30-modules/03-xray.sh	1138	xray_add_xhttp_tls	邮箱格式不正确（例: admin@example.com）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+794		30-modules/03-xray.sh	1174	xray_add_xhttp_tls	同一节点两种连法：域名或本机 IP（SNI 始终为域名），用 Xray 菜单 13 切换分享链接地址	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+795		30-modules/03-xray.sh	1200	xray_sync_reality_snis	未找到 python3，无法同步 REALITY 域名	仅属旧实现		Go 原生处理加密、安全解包或配置编辑，或由 bootstrap 安装二进制；旧 Bash/Python 工具分支不存在。
+796	351	30-modules/03-xray.sh	1252	xray_sync_reality_snis	同步 REALITY 域名失败：	已有同义交互或诊断		Xray 修改和配置重载时重新构建实际 REALITY serverNames；失败由发布节点错误返回，不运行 Python。
+797	352	30-modules/03-xray.sh	1268	xray_sync_reality_snis	已同步 REALITY serverNames	已有同义交互或诊断		Xray 修改和配置重载时重新构建实际 REALITY serverNames；失败由发布节点错误返回，不运行 Python。
+798		30-modules/03-xray.sh	1301	xray_add_xhttp_cdn	已接入 CDN 的域名（如 cdn.example.com）:	已有同义交互或诊断		上轮核对记录。已接入 CDN 的域名（如 cdn.example.com）
+799		30-modules/03-xray.sh	1308	xray_add_xhttp_cdn	TLS 回源 + 自签证书（默认；Cloudflare 的 SSL/TLS 模式选「完全 Full」，不是「完全	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+800	353	30-modules/03-xray.sh	1309	xray_add_xhttp_cdn	TLS 回源 + 已有证书文件（「完全	已有同义交互或诊断		xrayWizard 提供已有证书文件和证书同步说明；旧版引号拆段。
+801	354	30-modules/03-xray.sh	1309	xray_add_xhttp_cdn	」可用；证书续期后每日维护会自动同步）	已有同义交互或诊断		xrayWizard 提供已有证书文件和证书同步说明；旧版引号拆段。
+802		30-modules/03-xray.sh	1310	xray_add_xhttp_cdn	明文 HTTP 回源（Cloudflare 选「灵活 Flexible」；回源端口须是 80/8080/8880/2052/2082/2086/2095 之一）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+803		30-modules/03-xray.sh	1329	xray_add_xhttp_cdn	提示：Cloudflare 回源 HTTPS 只支持 443/2053/2083/2087/2096/8443 这几个端口	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+804		30-modules/03-xray.sh	1333	xray_add_xhttp_cdn	客户端连接 CDN 的端口（回车默认 443）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+805	355	30-modules/03-xray.sh	1337	xray_add_xhttp_cdn	端口不合法（1-65535），已用默认 443	需 Adam 定夺	355	8.9 CDN 客户端端口无效后自动用 443；Go 保留校验重问。Adam 是否想改为自动回退？
+806		30-modules/03-xray.sh	1379	xray_add_xhttp_cdn	记得在 CDN 侧：把	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+807		30-modules/03-xray.sh	1379	xray_add_xhttp_cdn	的回源端口指到	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+808	356	30-modules/03-xray.sh	1379	xray_add_xhttp_cdn	（Cloudflare 可用 Origin Rules），并开启 gRPC / HTTP/2 回源以获得更好的 XHTTP 表现	已恢复交互		core/cmd/adam/xray.go post-add CDN instructions。XHTTP CDN 完成时补 Origin Rules 和 gRPC/HTTP2 回源说明。
+809	357	30-modules/03-xray.sh	1384	xray_add_venc	VLESS Encryption + XHTTP：不套 TLS / REALITY，由 VLESS 自身的加密保护（适合直连，或明文回源的 CDN 之后）。	已有同义交互或诊断		Xray VLESS Encryption 菜单描述不依赖 TLS 及回源用例。
+810		30-modules/03-xray.sh	1410	xray_add_ss	2022-blake3-aes-128-gcm（默认）  2	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+811	358	30-modules/03-xray.sh	1423	xray_add_ss	UDP 端口已被占用，请换一个	已有同义交互或诊断		SS2022 的 TCP 与 UDP 通过后端监听冲突检查；重复端口被拒绝。
+812		30-modules/03-xray.sh	1538	xray_show_node	（客户端端口	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+813		30-modules/03-xray.sh	1538	xray_show_node	）   回源:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+814		30-modules/03-xray.sh	1564	xray_show_node	分享链接较长（含后量子参数，共	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+815		30-modules/03-xray.sh	1564	xray_show_node	字符），已跳过二维码展示，请直接复制上方文本链接导入	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+816		30-modules/03-xray.sh	1678	xray_delete_node	节点 tag 不合法，已中止删除	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+817		30-modules/03-xray.sh	1694	xray_compat_notice	· Xray 官方近期的发布基本都标记为 Pre-release，「最新预发布版」通常就是官方最新一版	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+818		30-modules/03-xray.sh	1695	xray_compat_notice	· 较新版本的 REALITY 服务端要求客户端握手带 X25519MLKEM768（社区反馈自 v26.9.8 起）：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+819		30-modules/03-xray.sh	1696	xray_compat_notice	新版 Xray 内核客户端可连；mihomo 内核需较新版本并重新导入链接；部分客户端（如当时的 sing-box）连不上	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+820		30-modules/03-xray.sh	1697	xray_compat_notice	· 预发布版偶有不兼容改动：自动更新会先用新内核校验现有配置，校验不过就不换；启动失败会自动回滚	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+821		30-modules/03-xray.sh	1698	xray_compat_notice	· 如果你的客户端跟不上，可选「指定版本」固定在一个旧版本（如 v26.3.27）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+822	359	30-modules/03-xray.sh	1705	xray_choose_channel	stable     - 只跟官方标记为正式版的发布（官方近期没有这样的发布时会提示）	已有同义交互或诊断		stable 通道以及无正式版时转预发行询问已显示。
+823		30-modules/03-xray.sh	1706	xray_choose_channel	pin        - 指定一个版本并固定，不自动更新	已有同义交互或诊断		上轮核对记录。pin - 指定一个版本并固定，不自动更新
+824		30-modules/03-xray.sh	1713	xray_choose_channel	输入版本号（如 v26.3.27）:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+825	360	30-modules/03-xray.sh	1745	xray_install	依赖安装失败，请检查 apt 源/网络	需 Adam 定夺	360	旧版为 Xray 自动安装 curl/unzip/openssl/CA/iproute2/python3。Go 已原生处理下载、解包、密钥和配置。Adam 是否仍要从 Xray 向导安装其余宿主机包？
+826		30-modules/03-xray.sh	1747	xray_install	检测到本机还有其他 Xray（官方脚本安装的 xray.service 或 3x-ui）：本模块完全独立，互不影响，只需注意端口不要重复	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+827		30-modules/03-xray.sh	1752	xray_install	，将按所选通道重装 / 切换版本（节点配置保留）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+828		30-modules/03-xray.sh	1758	xray_install	没有找到标记为正式版的发布（最新为	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+829		30-modules/03-xray.sh	1758	xray_install	：官方标记为预发布，或当前取不到标记信息）	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+830	361	30-modules/03-xray.sh	1762	xray_install	未能获取 Xray 官方发布信息（GitHub 不可达或被限流），请稍后重试，或选「指定版本」	已有同义交互或诊断		Xray 发布错误与配置验证失败由安装报告，保留当前二进制。
+831	362	30-modules/03-xray.sh	1774	xray_install	新内核未通过现有配置校验，保持当前版本不变（上游可能有不兼容改动）	已有同义交互或诊断		Xray 发布错误与配置验证失败由安装报告，保留当前二进制。
+832	363	30-modules/03-xray.sh	1782	xray_install	geo 数据缺失：本次安装先不开启大陆拦截，稍后用 Xray 菜单 15 再开	已恢复交互		core/internal/xray/update.go verification, GeoIP/GeoSite and restart outcomes。现有 Go Xray 安装已在 geo 数据缺失时关大陆拦截；在发生这一路径时恢复提示。
+833		30-modules/03-xray.sh	1794	xray_install	生成分享链接用的公网地址（回车使用	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+834		30-modules/03-xray.sh	1794	xray_install	未探测到，请手动输入	已恢复交互		上轮核对记录。未探测到，请手动输入
+835		30-modules/03-xray.sh	1803	xray_install	仍要使用这个地址？	已恢复交互		上轮核对记录。仍要使用这个地址？
+836		30-modules/03-xray.sh	1808	xray_install	开启自动更新？（每日检查官方发布；先用新内核校验配置，失败不换，启动失败自动回滚）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+837	364	30-modules/03-xray.sh	1826	xray_install	现有节点已随新内核重启	已恢复交互		core/internal/xray/update.go verification, GeoIP/GeoSite and restart outcomes。Xray 更新结果区分旧节点已启动、失败查看日志和恢复失败；启动前错误不能误报为已回滚。
+838	365	30-modules/03-xray.sh	1829	xray_install	现有节点在该版本下未能启动，正在回滚到旧内核	已恢复交互		core/cmd/adam/xray.go install/update with ErrRolledBack and service logs。Xray 更新结果区分旧节点已启动、失败查看日志和恢复失败；启动前错误不能误报为已回滚。
+839		30-modules/03-xray.sh	1838	xray_install	已回滚到旧内核并重启	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+840	366	30-modules/03-xray.sh	1840	xray_install	回滚后仍未启动，请查看日志：journalctl -u adam-xray -n 50	已恢复交互		core/cmd/adam/xray.go install/update with ErrRolledBack and service logs。Xray 更新结果区分旧节点已启动、失败查看日志和恢复失败；启动前错误不能误报为已回滚。
+841	367	30-modules/03-xray.sh	1844	xray_install	现有节点在该版本下未能启动，请查看日志或换一个版本	已恢复交互		core/cmd/adam/xray.go install/update with ErrRolledBack and service logs。Xray 更新结果区分旧节点已启动、失败查看日志和恢复失败；启动前错误不能误报为已回滚。
+842		30-modules/03-xray.sh	1919	xray_autoupdate	发现新版本:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+843		30-modules/03-xray.sh	1933	xray_update	。要换版本或恢复跟随最新，请用「1	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+844	368	30-modules/03-xray.sh	1939	xray_update	通道的版本信息（GitHub 不可达 / 被限流，或该通道暂无发布）	已有同义交互或诊断		Xray 更新发布网络／通道错误保留。
+845	369	30-modules/03-xray.sh	2141	xray_repair	Xray 一键修复	已恢复交互		core/cmd/adam/xray.go repair title。手动 Xray 修复入口显示标题、完成或日志指引。
+846		30-modules/03-xray.sh	2169	xray_edit_node	节点 tag 不合法：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+847		30-modules/03-xray.sh	2175	xray_edit_node	节点元数据损坏或未通过安全检查	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+848		30-modules/03-xray.sh	2176	xray_edit_node	未找到 python3，无法编辑节点 JSON	仅属旧实现		Go 原生处理加密、安全解包或配置编辑，或由 bootstrap 安装二进制；旧 Bash/Python 工具分支不存在。
+849	370	30-modules/03-xray.sh	2210	xray_edit_node	更新节点 JSON 失败	已有同义交互或诊断		编辑节点的文件写入、随机源错误由 Go 返回并阻止修改。
+850	371	30-modules/03-xray.sh	2247	xray_edit_node	生成随机参数失败	已有同义交互或诊断		编辑节点的文件写入、随机源错误由 Go 返回并阻止修改。
+851	372	30-modules/03-xray.sh	2348	xray_edit_node	当前 Xray 内核不支持 mldsa65，请先升级内核	已有同义交互或诊断		已有 mldsa65 二进制调用并返回缺支持或输出无效错误。
+852	373	30-modules/03-xray.sh	2382	xray_edit_node	重载失败，正在自动回滚节点配置...	已恢复交互		core/cmd/adam/xray_nodes_ui.go precise node failure and recovery logs。编辑/转发事务失败后可提示具体日志和当前配置检查。
+853	374	30-modules/03-xray.sh	2453	xray_uninstall	未检测到本模块安装的 Xray	已恢复交互		core/cmd/adam/xray.go no Adam-managed binary guidance。Xray 卸载目标不存在时提示；保留实际服务检查。
+854	375	30-modules/03-xray.sh	2474	xray_uninstall	Cloudflare 凭证仍被 Nowhere 使用（域名证书续期），未删除	已有同义交互或诊断		凭证管理现按共享 cert 状态保留其他模块使用的 credentials；不会在卸载 Xray 时无条件删除。
+855	376	30-modules/03-xray.sh	2483	xray_uninstall	已移除 Xray 的 certbot 续期 cron 任务	仅属旧实现		Xray 的 Go 续期没有独立 certbot cron 文件；由 Adam 统一管理。
+856		30-modules/03-xray.sh	2584	xray_cli	未知的 xray 子命令:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+857		30-modules/03-xray.sh	2584	xray_cli	（可用: install / add / edit / list / links / delete / update / health / repair / status / logs / restart / cnblock / fwd / uninstall）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+858		30-modules/04-tuning.sh	17	tcpfit_fetch	下载 tcpfit 失败（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+859	377	30-modules/04-tuning.sh	17	tcpfit_fetch	/tcpfit.sh），请检查到 GitHub 的网络	已恢复交互		core/cmd/adam/tuning.go tcpfit staged verification。tcpfit 下载或摘要失败提示检查 GitHub 和仓库摘要，保留底层报错。
+860		30-modules/04-tuning.sh	22	tcpfit_fetch	下载到的 tcpfit 不完整或不是脚本（传输被截断或被网关拦截），已放弃	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+861		30-modules/04-tuning.sh	29	tcpfit_fetch	取不到仓库里的 SHA256SUMS，无法核对校验值（SHA256:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+862		30-modules/04-tuning.sh	34	tcpfit_fetch	SHA256 与仓库 SHA256SUMS 不一致（仓库	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+863	378	30-modules/04-tuning.sh	35	tcpfit_fetch	可能是作者刚更新、两个文件的缓存不同步，也可能是下载被篡改	已恢复交互		core/cmd/adam/tuning.go tcpfit staged verification。tcpfit 下载或摘要失败提示检查 GitHub 和仓库摘要，保留底层报错。
+864	379	30-modules/04-tuning.sh	38	tcpfit_fetch	SHA256 与仓库 SHA256SUMS 一致	已恢复交互		core/cmd/adam/tuning.go tcpfit staged verification。tcpfit 确认更新前显示官方摘要匹配和候选版本。
+865		30-modules/04-tuning.sh	53	tcpfit_install	tcpfit 是第三方开源脚本（	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+866		30-modules/04-tuning.sh	53	tcpfit_install	），将以 root 运行并修改 sysctl / qdisc 等网络参数	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+867		30-modules/04-tuning.sh	54	tcpfit_install	它的改动只写在自己的文件里（/etc/sysctl.d/99-tcpfit.conf 等），可用 tcpfit rollback 整体回滚	已恢复交互		上轮核对记录。它的改动只写在自己的文件里（/etc/sysctl.d/99-tcpfit.conf 等），可用 tcpfit rollback 整体回滚
+868		30-modules/04-tuning.sh	68	tcpfit_run	tcpfit 的菜单需要在终端里运行，请直接执行: tcpfit	已恢复交互		上轮核对记录。tcpfit 的菜单需要在终端里运行，请直接执行: tcpfit
+869		30-modules/04-tuning.sh	71	tcpfit_run	tcpfit 以非 0 状态退出（如果是你主动退出菜单可忽略）	已恢复交互		上轮核对记录。tcpfit 以非 0 状态退出（如果是你主动退出菜单可忽略）
+870		30-modules/04-tuning.sh	76	tcpfit_menu_entry	TCP 调优（tcpfit）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+871		30-modules/04-tuning.sh	78	tcpfit_menu_entry	tcpfit 会按本机实测结果推导缓冲区、BBR/fq、限速器拐点与整形参数，而不是套固定值。	已恢复交互		上轮核对记录。tcpfit 会按本机实测结果推导缓冲区、BBR/fq、限速器拐点与整形参数，而不是套固定值。
+872		30-modules/04-tuning.sh	79	tcpfit_menu_entry	进入后选「1 一键调优」即可；所有改动可用其菜单 7 或 tcpfit rollback 回滚。	已恢复交互		上轮核对记录。进入后选「1 一键调优」即可；所有改动可用其菜单 7 或 tcpfit rollback 回滚。
+873		30-modules/04-tuning.sh	86	tcpfit_update	当前 tcpfit 版本:	已恢复交互		上轮核对记录。当前 tcpfit 版本:
+874		30-modules/04-tuning.sh	89	tcpfit_update	已是仓库最新（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+875		30-modules/04-tuning.sh	94	tcpfit_update	tcpfit 已更新到	已恢复交互		上轮核对记录。tcpfit 已更新到
+876		30-modules/04-tuning.sh	119	xanmod_install	安装 / 更新 XanMod 内核（内置 BBR v3）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+877	380	30-modules/04-tuning.sh	128	xanmod_install	XanMod 官方只提供 x86_64 构建，本机是	已有同义交互或诊断		XanmodHost 明确要求 amd64、受支持发行版、自有内核。
+878	381	30-modules/04-tuning.sh	129	xanmod_install	ARM 机器的发行版内核自带 BBR + fq，直接用「1	已恢复交互		core/cmd/adam/tuning.go XanMod ARM actionable hint。ARM 不支持 XanMod 时指向现有 TCP 调优入口。
+879	382	30-modules/04-tuning.sh	129	xanmod_install	TCP 调优」即可	已恢复交互		core/cmd/adam/tuning.go XanMod ARM actionable hint。ARM 不支持 XanMod 时指向现有 TCP 调优入口。
+880		30-modules/04-tuning.sh	135	xanmod_install	当前是容器类虚拟化（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+881	383	30-modules/04-tuning.sh	135	xanmod_install	），与宿主机共用内核，无法更换内核	已有同义交互或诊断		XanmodHost 对共享内核与非 Debian/Ubuntu 同一限制；实际检测能力不变。
+882	384	30-modules/04-tuning.sh	143	xanmod_install	仅支持 Debian / Ubuntu（当前:	已有同义交互或诊断		XanmodHost 对共享内核与非 Debian/Ubuntu 同一限制；实际检测能力不变。
+883		30-modules/04-tuning.sh	146	xanmod_install	无法识别发行版代号，不能添加 XanMod 软件源	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+884	385	30-modules/04-tuning.sh	158	xanmod_install	已安装的 XanMod 包:	已恢复交互		core/cmd/adam/tuning.go installed XanMod packages。XanMod 可呈现当前安装包列表。
+885	386	30-modules/04-tuning.sh	162	xanmod_install	依赖安装失败	已恢复交互		core/internal/tuning/tools.go dependency and package-refresh messages。依赖、不可用软件源发行版及更新软件包表阶段补准确的进度或错误。
+886	387	30-modules/04-tuning.sh	171	xanmod_install	XanMod 官方仓库暂不提供当前系统代号（	已恢复交互		core/internal/tuning/tools.go architecture/repository/package outcomes。依赖、不可用软件源发行版及更新软件包表阶段补准确的进度或错误。
+887	388	30-modules/04-tuning.sh	171	xanmod_install	）的软件包，已跳过写入软件源（避免污染 apt）	已恢复交互		core/internal/tuning/tools.go architecture/repository/package outcomes。依赖、不可用软件源发行版及更新软件包表阶段补准确的进度或错误。
+888		30-modules/04-tuning.sh	180	xanmod_install	XanMod 仓库密钥下载或导入失败	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+889	389	30-modules/04-tuning.sh	185	xanmod_install	正在更新软件包列表 ...	已恢复交互		core/internal/tuning/tools.go dependency and package-refresh messages。依赖、不可用软件源发行版及更新软件包表阶段补准确的进度或错误。
+890	390	30-modules/04-tuning.sh	186	xanmod_install	apt-get update 部分失败，继续尝试	需 Adam 定夺	390	8.9 apt-get update 部分失败后继续装 XanMod；Go 回滚仓库配置并退出。Adam 是否允许安装时忽略索引刷新失败？
+891	391	30-modules/04-tuning.sh	198	xanmod_install	软件源里没有适合 x86-64-v	已恢复交互		core/internal/tuning/tools.go architecture/repository/package outcomes。缺兼容包与内核包安装失败保留原错误，补可操作说明。
+892	392	30-modules/04-tuning.sh	198	xanmod_install	的 XanMod 内核包（发行版	已恢复交互		core/internal/tuning/tools.go architecture/repository/package outcomes。缺兼容包与内核包安装失败保留原错误，补可操作说明。
+893	393	30-modules/04-tuning.sh	198	xanmod_install	可能不在 XanMod 支持列表里）	已恢复交互		core/internal/tuning/tools.go architecture/repository/package outcomes。缺兼容包与内核包安装失败保留原错误，补可操作说明。
+894	394	30-modules/04-tuning.sh	204	xanmod_install	内核包安装失败	已恢复交互		core/internal/tuning/tools.go package failure, repository rollback and uninstall outcomes。缺兼容包与内核包安装失败保留原错误，补可操作说明。
+895	395	30-modules/04-tuning.sh	207	xanmod_install	已清理失败的 XanMod 软件源配置	已恢复交互		core/internal/tuning/tools.go package failure, repository rollback and uninstall outcomes。真正成功恢复旧源之后报告恢复；可能恢复失败需要显式区分。
+896	396	30-modules/04-tuning.sh	227	xanmod_uninstall	没有检测到已安装的 XanMod 内核包	已恢复交互		core/internal/tuning/tools.go package failure, repository rollback and uninstall outcomes。XanMod 卸载报告没包可卸、使用其他内核的保护要求、保留内核、update-grub 失败与成功重启提示。
+897		30-modules/04-tuning.sh	236	xanmod_uninstall	系统里没有其他真实可启动内核镜像（/boot/vmlinuz-*），卸载 XanMod 后将无法启动，已拒绝	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+898	397	30-modules/04-tuning.sh	237	xanmod_uninstall	请先安装发行版内核：Debian 用 apt install linux-image-amd64，Ubuntu 用 apt install linux-image-generic	已恢复交互		core/internal/tuning/tools.go package failure, repository rollback and uninstall outcomes。XanMod 卸载报告没包可卸、使用其他内核的保护要求、保留内核、update-grub 失败与成功重启提示。
+899	398	30-modules/04-tuning.sh	244	xanmod_uninstall	保留的其他内核:	已恢复交互		core/internal/tuning/tools.go package failure, repository rollback and uninstall outcomes。XanMod 卸载报告没包可卸、使用其他内核的保护要求、保留内核、update-grub 失败与成功重启提示。
+900	399	30-modules/04-tuning.sh	251	xanmod_uninstall	update-grub 执行失败！请手动检查 /boot/grub/grub.cfg 后再重启	已恢复交互		core/internal/tuning/tools.go package failure, repository rollback and uninstall outcomes。XanMod 卸载报告没包可卸、使用其他内核的保护要求、保留内核、update-grub 失败与成功重启提示。
+901	400	30-modules/04-tuning.sh	255	xanmod_uninstall	XanMod 内核已卸载，重启后生效	已恢复交互		core/internal/tuning/tools.go package failure, repository rollback and uninstall outcomes。XanMod 卸载报告没包可卸、使用其他内核的保护要求、保留内核、update-grub 失败与成功重启提示。
+902		30-modules/04-tuning.sh	300	dns_set	/etc/resolv.conf 被加了不可修改属性（chattr +i）—— 通常是 cnblock 的 DNS 黑洞在接管解析	已恢复交互		上轮核对记录。/etc/resolv.conf 被加了不可修改属性（chattr +i）—— 通常是 cnblock 的 DNS 黑洞在接管解析
+903		30-modules/04-tuning.sh	301	dns_set	此时改系统 DNS 会让它失效或互相打架，已中止。请先执行 cnblock close，或改它的上游 DNS	已恢复交互		上轮核对记录。此时改系统 DNS 会让它失效或互相打架，已中止。请先执行 cnblock close，或改它的上游 DNS
+904		30-modules/04-tuning.sh	364	dns_set	已通过 systemd-resolved 设置 DNS:	已恢复交互		上轮核对记录。已通过 systemd-resolved 设置 DNS:
+905	401	30-modules/04-tuning.sh	371	dns_set	创建临时文件失败	已有同义交互或诊断		DNS 原子写和临时文件错误含具体路径，恢复无中间污染。
+906	402	30-modules/04-tuning.sh	373	dns_set	由 Adam 管理脚本生成；原文件备份在	仅属旧实现		旧生成 resolv.conf 注释模板；Go 文件使用 Managed by Adam 标记并用自己的原始副本路径。
+907	403	30-modules/04-tuning.sh	390	dns_set	写入 /etc/resolv.conf 失败（只读文件系统或权限受限）	已恢复交互		core/cmd/adam/tuning.go resolver diagnostics and core/internal/tuning/network.go priority reports。DNS 写或恢复失败提供权限、只读挂载及路径指引。
+908		30-modules/04-tuning.sh	397	dns_set	已写入 /etc/resolv.conf:	已恢复交互		上轮核对记录。已写入 /etc/resolv.conf:
+909		30-modules/04-tuning.sh	398	dns_set	如果本机用 DHCP，续租或重启网络时该文件可能被改回（那种情况需在 DHCP / 网络配置里固定 DNS）	已恢复交互		上轮核对记录。如果本机用 DHCP，续租或重启网络时该文件可能被改回（那种情况需在 DHCP / 网络配置里固定 DNS）
+910		30-modules/04-tuning.sh	401	dns_set	解析测试通过	已恢复交互		上轮核对记录。解析测试通过
+911		30-modules/04-tuning.sh	401	dns_set	解析测试失败，请检查，或用「恢复 DNS」撤销	已恢复交互		上轮核对记录。解析测试失败，请检查，或用「恢复 DNS」撤销
+912		30-modules/04-tuning.sh	408	dns_restore	/etc/resolv.conf 被加了不可修改属性（chattr +i），无法恢复，请先解除锁定	已恢复交互		上轮核对记录。/etc/resolv.conf 被加了不可修改属性（chattr +i），无法恢复，请先解除锁定
+913		30-modules/04-tuning.sh	420	dns_restore	已移除本脚本的 systemd-resolved 配置，DNS 恢复为系统原设置	已恢复交互		上轮核对记录。已移除本脚本的 systemd-resolved 配置，DNS 恢复为系统原设置
+914	404	30-modules/04-tuning.sh	428	dns_restore	恢复 /etc/resolv.conf 失败	已恢复交互		core/cmd/adam/tuning.go resolver diagnostics and core/internal/tuning/network.go priority reports。DNS 写或恢复失败提供权限、只读挂载及路径指引。
+915		30-modules/04-tuning.sh	434	dns_restore	已从备份恢复 /etc/resolv.conf	已恢复交互		上轮核对记录。已从备份恢复 /etc/resolv.conf
+916		30-modules/04-tuning.sh	438	dns_restore	没有本脚本做过的 DNS 改动可恢复	已恢复交互		上轮核对记录。没有本脚本做过的 DNS 改动可恢复
+917		30-modules/04-tuning.sh	445	dns_menu	查看当前 DNS    2	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+918		30-modules/04-tuning.sh	445	dns_menu	设置 DNS    3	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+919		30-modules/04-tuning.sh	445	dns_menu	恢复为修改前    0	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+920		30-modules/04-tuning.sh	463	ip_priority_current	IPv6 优先（系统默认）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+921	405	30-modules/04-tuning.sh	491	ip_priority_set	优先（新启动的程序生效；已在运行的服务重启后生效）	已恢复交互		core/cmd/adam/tuning.go resolver diagnostics and core/internal/tuning/network.go priority reports。地址族优先级应用、恢复与没有变更可恢复的状态。
+922	406	30-modules/04-tuning.sh	498	ip_priority_restore	已恢复原来的 /etc/gai.conf	已恢复交互		core/cmd/adam/tuning.go resolver diagnostics and core/internal/tuning/network.go priority reports。地址族优先级应用、恢复与没有变更可恢复的状态。
+923	407	30-modules/04-tuning.sh	501	ip_priority_restore	已恢复（原系统没有 /etc/gai.conf，已删除）	已恢复交互		core/cmd/adam/tuning.go resolver diagnostics and core/internal/tuning/network.go priority reports。地址族优先级应用、恢复与没有变更可恢复的状态。
+924	408	30-modules/04-tuning.sh	503	ip_priority_restore	没有本脚本做过的优先级改动可恢复	已恢复交互		core/cmd/adam/tuning.go resolver diagnostics and core/internal/tuning/network.go priority reports。地址族优先级应用、恢复与没有变更可恢复的状态。
+925		30-modules/04-tuning.sh	511	ip_priority_menu	IPv4 优先    2	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+926		30-modules/04-tuning.sh	511	ip_priority_menu	IPv6 优先    3	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+927	409	30-modules/04-tuning.sh	529	ipv6_state_text	已禁用（永久）	已有同义交互或诊断		IPv6 永久模式完成和当前 status 已覆盖。
+928		30-modules/04-tuning.sh	529	ipv6_state_text	已禁用（临时，重启恢复）	已恢复交互		上轮核对记录。已禁用（临时，重启恢复）
+929	410	30-modules/04-tuning.sh	553	services_adapt_ipv6	Snell 的监听地址已按当前 IPv6 状态调整	已恢复交互		core/cmd/adam/tuning.go and Snell/Xray adapter status。IPv6 调整需报告真正应用的 Snell/Xray/Realm 服务，而非无该服务时声称成功。
+930	411	30-modules/04-tuning.sh	577	services_adapt_ipv6	Xray 节点的监听地址已按当前 IPv6 状态调整	已恢复交互		core/cmd/adam/tuning.go and Snell/Xray adapter status。IPv6 调整需报告真正应用的 Snell/Xray/Realm 服务，而非无该服务时声称成功。
+931	412	30-modules/04-tuning.sh	579	services_adapt_ipv6	Xray 配置改动后校验或重启失败，已恢复原文件	已有同义交互或诊断		tuning.SetIPv6 回滚此前适配器，失败保留模块和恢复错误。
+932	413	30-modules/04-tuning.sh	605	services_adapt_ipv6	Xray 转发监听地址调整失败，已恢复原规则配置	已有同义交互或诊断		tuning.SetIPv6 回滚此前适配器，失败保留模块和恢复错误。
+933	414	30-modules/04-tuning.sh	629	services_adapt_ipv6	Realm 监听地址调整失败，已恢复原规则配置	已有同义交互或诊断		tuning.SetIPv6 回滚此前适配器，失败保留模块和恢复错误。
+934	415	30-modules/04-tuning.sh	636	services_adapt_ipv6	检测到 Nowhere 配置含显式 IPv6 地址，禁用 IPv6 后可能需要通过 adam reconfig 调整监听/出站地址	已恢复交互		core/cmd/adam/tuning.go and Snell/Xray adapter status。如果配置实际有 IPv6 字面地址，停用后提示检查 Nowhere reconfig。
+935		30-modules/04-tuning.sh	649	ipv6_ssh_guard	你当前是通过 IPv6（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+936		30-modules/04-tuning.sh	649	ipv6_ssh_guard	）登录的：禁用 IPv6 会立刻断开，且之后只能用 IPv4 登录	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+937		30-modules/04-tuning.sh	650	ipv6_ssh_guard	确认本机有可用的 IPv4 登录方式并继续？	已恢复交互		上轮核对记录。确认本机有可用的 IPv4 登录方式并继续？
+938		30-modules/04-tuning.sh	654	ipv6_ssh_guard	未检测到本机 IPv4 默认路由（疑似纯 IPv6 VPS）：禁用 IPv6 将导致本机完全失联！	已恢复交互		上轮核对记录。未检测到本机 IPv4 默认路由（疑似纯 IPv6 VPS）：禁用 IPv6 将导致本机完全失联！
+939		30-modules/04-tuning.sh	655	ipv6_ssh_guard	仍要强制禁用 IPv6？	已恢复交互		上轮核对记录。仍要强制禁用 IPv6？
+940		30-modules/04-tuning.sh	664	ipv6_disable	永久禁用 IPv6（写入	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+941		30-modules/04-tuning.sh	664	ipv6_disable	，重启后仍然生效）？	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+942		30-modules/04-tuning.sh	672	ipv6_disable	临时禁用 IPv6（重启后自动恢复）？	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+943		30-modules/04-tuning.sh	681	ipv6_disable	禁用失败（内核可能未编译 IPv6 或 sysctl 被限制）	已恢复交互		上轮核对记录。禁用失败（内核可能未编译 IPv6 或 sysctl 被限制）
+944		30-modules/04-tuning.sh	694	ipv6_enable	IPv6 已恢复启用（网卡的 IPv6 地址可能需要几秒，或重启网络 / 重启系统后才重新获取）	已恢复交互		上轮核对记录。IPv6 已恢复启用（网卡的 IPv6 地址可能需要几秒，或重启网络 / 重启系统后才重新获取）
+945		30-modules/04-tuning.sh	697	ipv6_enable	恢复失败：可能有其他 sysctl 配置文件也禁用了 IPv6（grep -r disable_ipv6 /etc/sysctl.d /etc/sysctl.conf）	已恢复交互		上轮核对记录。恢复失败：可能有其他 sysctl 配置文件也禁用了 IPv6（grep -r disable_ipv6 /etc/sysctl.d /etc/sysctl.conf）
+946	416	30-modules/04-tuning.sh	705	ipv6_menu	当前: IPv6	已有同义交互或诊断		IPv6 状态栏和启停选择已有状态。
+947		30-modules/04-tuning.sh	706	ipv6_menu	临时禁用（重启恢复）    2	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+948		30-modules/04-tuning.sh	706	ipv6_menu	永久禁用    3	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+949		30-modules/04-tuning.sh	706	ipv6_menu	恢复启用    0	拼接片段		上轮核对记录。Reviewed in the legacy action and Go flow
+950		30-modules/04-tuning.sh	768	tcpfit_sub_menu	查看 tcpfit 状态    2	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+951		30-modules/04-tuning.sh	768	tcpfit_sub_menu	回滚 tcpfit 的全部改动    3	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+952		30-modules/04-tuning.sh	768	tcpfit_sub_menu	检查并更新 tcpfit    0	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+953		30-modules/04-tuning.sh	809	tune_cli	未知的 tune 子命令:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+954	417	30-modules/04-tuning.sh	809	tune_cli	（可用: tcp	拼接片段		旧帮助在单行合成 tcp/tcpfit 子命令；现有 tuning CLI 和帮助给出路由。
+955	418	30-modules/04-tuning.sh	809	tune_cli	tcpfit 子命令	拼接片段		旧帮助在单行合成 tcp/tcpfit 子命令；现有 tuning CLI 和帮助给出路由。
+956	419	30-modules/04-tuning.sh	814	do_update_script	更新管理脚本	已恢复交互		core/cmd/adam/update.go interactive progress and diagnostics。手动 Adam 自更新显示查询及下载，错误给出网络或摘要指引。
+957	420	30-modules/04-tuning.sh	827	do_update_script	下载 ...	已恢复交互		core/cmd/adam/update.go interactive progress and diagnostics。手动 Adam 自更新显示查询及下载，错误给出网络或摘要指引。
+958	421	30-modules/04-tuning.sh	830	do_update_script	下载失败或远端内容未通过完整性校验，请检查网络或脚本地址（现有脚本未改动）	已恢复交互		core/cmd/adam/update.go interactive progress and diagnostics。手动 Adam 自更新显示查询及下载，错误给出网络或摘要指引。
+959		30-modules/04-tuning.sh	836	do_update_script	本地已是仓库最新版本	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+960		30-modules/04-tuning.sh	845	do_update_script	版本号相同，仍要用远端内容覆盖本地脚本？	需 Adam 定夺	A01	现行更新在候选与已安装版本相同时结束。Adam 是否允许用户用官方候选覆盖同版本，允许哪些签发来源？
+961	422	30-modules/04-tuning.sh	852	do_update_script	新脚本冒烟自检失败，已中止更新	已有同义交互或诊断		selfupdate 先验证候选发布身份，安装后校验失败恢复上一版；底层错误保留。
+962	423	30-modules/04-tuning.sh	860	do_update_script	新脚本安装或安装后自检失败，正在自动回滚...	已有同义交互或诊断		selfupdate 先验证候选发布身份，安装后校验失败恢复上一版；底层错误保留。
+963		30-modules/04-tuning.sh	869	do_update_script	管理脚本已更新到	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+964	424	30-modules/04-tuning.sh	869	do_update_script	（旧版备份在	需 Adam 定夺	424	旧版脚本公开持久 .bak；Go 自更新事务在同目录保留中间备份并清理，是否需要用户可手工恢复的持久 Adam 二进制备份？
+965		30-modules/04-tuning.sh	869	do_update_script	.bak），重新运行 adam 生效	需 Adam 定夺	A02	旧脚本公开持久 .bak。Adam 是否要保留可手动回退的旧 Adam 二进制及保留期？
+966		30-modules/04-tuning.sh	871	do_update_script	管理脚本已安装到	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+967		30-modules/05-realm.sh	179	realm_fetch_binary	Realm 暂不支持该架构：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+968		30-modules/05-realm.sh	200	realm_fetch_binary	SHA256 校验失败（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+969		30-modules/05-realm.sh	200	realm_fetch_binary	），尝试另一构建	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+970		30-modules/05-realm.sh	203	realm_fetch_binary	SHA256 校验通过（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+971		30-modules/05-realm.sh	205	realm_fetch_binary	未取到官方 SHA256 摘要（	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+972		30-modules/05-realm.sh	206	realm_fetch_binary	未能获取官方摘要，是否仍继续安装？	需 Adam 定夺	S01	8.9 允许明确确认后安装缺官方摘要的 Realm。Go 要求可信摘要。Adam 是否授权例外，采用何种可信验证？
+973		30-modules/05-realm.sh	214	realm_fetch_binary	下载到的二进制不是本机架构的 ELF 可执行文件，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+974		30-modules/05-realm.sh	218	realm_fetch_binary	下载的 realm 无法在本机运行，尝试另一构建	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+975	425	30-modules/05-realm.sh	228	realm_fetch_binary	下载 Realm 	已恢复交互		core/cmd/adam/realm.go and core/internal/realm/repair.go。Realm 获取候选前显示下载阶段及 tag。
+976	426	30-modules/05-realm.sh	311	realm_write_service	创建 adam-realm 用户失败，改以 root 运行服务	已恢复交互		core/cmd/adam/realm.go and core/internal/realm/repair.go。Realm 创建专用用户失败但确实改 root 时给出警告。
+977		30-modules/05-realm.sh	411	realm_rebuild_all	规则文件内容非法，已跳过：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+978		30-modules/05-realm.sh	417	realm_rebuild_all	规则渲染失败，已跳过：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+979		30-modules/05-realm.sh	459	realm_rebuild_all	配置校验未通过：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+980	427	30-modules/05-realm.sh	477	realm_reload_service	Realm 未安装，规则配置已保存，安装后生效	需 Adam 定夺	427	旧版 Realm 允许未安装时写入规则；Go 变更前要求程序或后端，Adam 是否授权未安装暂存、校验以及首次安装时应用？
+981	428	30-modules/05-realm.sh	487	realm_reload_service	当前没有已启用的转发规则，adam-realm 已停止	已恢复交互		core/internal/realm/repair.go and core/cmd/adam/realm.go。Realm 重载阶段显示零规则、无 init、低权失败改 root、root 标记及最终失败日志；不改变 fallback 条件。
+982	429	30-modules/05-realm.sh	495	realm_reload_service	未检测到 systemd 运行环境，已更新 Realm 配置但跳过启动服务	已恢复交互		core/internal/realm/repair.go and core/cmd/adam/realm.go。Realm 重载阶段显示零规则、无 init、低权失败改 root、root 标记及最终失败日志；不改变 fallback 条件。
+983	430	30-modules/05-realm.sh	511	realm_reload_service	adam-realm 以专用用户启动失败，改以 root 重试	已恢复交互		core/internal/realm/repair.go and core/cmd/adam/realm.go。Realm 重载阶段显示零规则、无 init、低权失败改 root、root 标记及最终失败日志；不改变 fallback 条件。
+984	431	30-modules/05-realm.sh	513	realm_reload_service	改写服务文件失败	已恢复交互		core/internal/realm/repair.go and core/cmd/adam/realm.go。Realm 重载阶段显示零规则、无 init、低权失败改 root、root 标记及最终失败日志；不改变 fallback 条件。
+985	432	30-modules/05-realm.sh	520	realm_reload_service	已记录 root 运行标记，下次安装不再写入专用用户：	已恢复交互		core/internal/realm/repair.go and core/cmd/adam/realm.go。Realm 重载阶段显示零规则、无 init、低权失败改 root、root 标记及最终失败日志；不改变 fallback 条件。
+986	433	30-modules/05-realm.sh	528	realm_reload_service	adam-realm 启动失败，请查看日志：journalctl -u adam-realm -n 20 --no-pager	已恢复交互		core/internal/realm/repair.go and core/cmd/adam/realm.go。Realm 重载阶段显示零规则、无 init、低权失败改 root、root 标记及最终失败日志；不改变 fallback 条件。
+987	434	30-modules/05-realm.sh	549	_realm_repair_core	当前无已启用的 Realm 规则，已完成权限与配置修复	已恢复交互		core/internal/realm/repair.go and core/cmd/adam/realm.go。手动 Realm 修复显示准确状态与失败日志。
+988		30-modules/05-realm.sh	558	realm_repair	尚未安装 Realm，请先安装	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+989	435	30-modules/05-realm.sh	563	realm_repair	Realm 修复完成，状态正常	已恢复交互		core/internal/realm/repair.go and core/cmd/adam/realm.go。手动 Realm 修复显示准确状态与失败日志。
+990	436	30-modules/05-realm.sh	566	realm_repair	Realm 修复后仍未恢复正常，最近日志：	已恢复交互		core/internal/realm/repair.go and core/cmd/adam/realm.go。手动 Realm 修复显示准确状态与失败日志。
+991		30-modules/05-realm.sh	579	realm_install	缺少必需工具：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+992	437	30-modules/05-realm.sh	584	realm_install	无法获取 Realm 最新版本号，请检查网络	已有同义交互或诊断		Realm 最新版本获取、目录写入、旧二进制快照及发布的错误已经透传，前缀可提供操作上下文。
+993		30-modules/05-realm.sh	594	realm_install	Realm 下载或校验失败	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+994	438	30-modules/05-realm.sh	596	realm_install	创建 Realm 配置目录失败	已有同义交互或诊断		Realm 最新版本获取、目录写入、旧二进制快照及发布的错误已经透传，前缀可提供操作上下文。
+995	439	30-modules/05-realm.sh	598	realm_install	备份旧二进制失败	已有同义交互或诊断		Realm 最新版本获取、目录写入、旧二进制快照及发布的错误已经透传，前缀可提供操作上下文。
+996	440	30-modules/05-realm.sh	599	realm_install	安装 Realm 二进制失败	已有同义交互或诊断		Realm 最新版本获取、目录写入、旧二进制快照及发布的错误已经透传，前缀可提供操作上下文。
+997	441	30-modules/05-realm.sh	607	realm_install	新版本启动失败，自动回滚到旧二进制...	已恢复交互		core/cmd/adam/realm.go and core/internal/service/service.go typed outcomes。区分已回滚的 Realm 更新及首次安装失败情况，保留回滚错误。
+998	442	30-modules/05-realm.sh	612	realm_install	首次安装启动失败，已删除新二进制	已恢复交互		core/cmd/adam/realm.go and core/internal/service/service.go typed outcomes。区分已回滚的 Realm 更新及首次安装失败情况，保留回滚错误。
+999	443	30-modules/05-realm.sh	615	realm_install	Realm 更新失败	已有同义交互或诊断		Realm 更新命令已返回实因并设置非零码。
+1000		30-modules/05-realm.sh	624	realm_install	 安装完成（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1001	444	30-modules/05-realm.sh	641	realm_prompt_transport	标准透传（推荐，性能最高，适用于已加密协议）	已有同义交互或诊断		Realm transport 菜单已有标准透传和加密选项。
+1002		30-modules/05-realm.sh	645	realm_prompt_transport	选择 [1-4，默认 1]: 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1003		30-modules/05-realm.sh	650	realm_prompt_transport	伪装 Host（如 cdn.example.com）: 	已有同义交互或诊断		上轮核对记录。伪装 Host（如 cdn.example.com）
+1004		30-modules/05-realm.sh	651	realm_prompt_transport	WS Path（回车默认随机路径 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1005		30-modules/05-realm.sh	651	realm_prompt_transport	；对端须填写一致）: 	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1006	445	30-modules/05-realm.sh	653	realm_prompt_transport	Host 格式不合法，已中止以避免明文降级	已有同义交互或诊断		Host、域名由 Go 域名及 TOML 校验阻止错误输入，不允许降级。
+1007		30-modules/05-realm.sh	655	realm_prompt_transport	路径含 ; 或 =，已中止以避免明文降级	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1008		30-modules/05-realm.sh	660	realm_prompt_transport	TLS SNI / 域名（如 example.com）: 	已有同义交互或诊断		上轮核对记录。TLS SNI / 域名（如 example.com）
+1009	446	30-modules/05-realm.sh	661	realm_prompt_transport	域名格式不合法，已中止以避免明文降级	已有同义交互或诊断		Host、域名由 Go 域名及 TOML 校验阻止错误输入，不允许降级。
+1010		30-modules/05-realm.sh	663	realm_prompt_transport	证书文件路径（回车使用 Realm 内置自签）: 	已有同义交互或诊断		上轮核对记录。证书文件路径（回车使用 Realm 内置自签）
+1011	447	30-modules/05-realm.sh	665	realm_prompt_transport	"路径含非法字符（\"" 或 \），回退内置自签"	需 Adam 定夺	447	旧版非法 WS Path 可以回退内置自签；Go 阻止无效路径。Adam 是否授权该回退？将改变 TLS/WS 配置，而非补文字。
+1012	448	30-modules/05-realm.sh	666	realm_prompt_transport	路径含 ; 或 =，回退内置自签	需 Adam 定夺	448	旧版非法 WS Path 可以回退内置自签；Go 阻止无效路径。Adam 是否授权该回退？将改变 TLS/WS 配置，而非补文字。
+1013		30-modules/05-realm.sh	689	realm_prompt_transport	伪装域名 Host/SNI（如 cdn.example.com）: 	已有同义交互或诊断		上轮核对记录。伪装域名 Host/SNI（如 cdn.example.com）
+1014		30-modules/05-realm.sh	736	realm_add_rule	规则备注（可选，如 香港VPC落地）: 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1015		30-modules/05-realm.sh	738	realm_add_rule	"备注含非法字符（\"" 或 \），请去掉后重试"	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1016		30-modules/05-realm.sh	745	realm_add_rule	选择 [1-3，默认 1]: 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1017		30-modules/05-realm.sh	750	realm_add_rule	本机监听 IP（回车默认 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1018	449	30-modules/05-realm.sh	771	realm_add_rule	该端口已被本模块其他规则占用，请换一个	已有同义交互或诊断		重复端口使用同一个端口注册检查，后端在写入前拒绝，错误给出冲突详情。
+1019		30-modules/05-realm.sh	779	realm_add_rule	 已被其他进程占用：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1020		30-modules/05-realm.sh	781	realm_add_rule	仍要继续添加？	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+1021		30-modules/05-realm.sh	788	realm_add_rule	目标地址（域名、公网 IP 或同区免费内网 IP）: 	已有同义交互或诊断		上轮核对记录。目标地址（域名、公网 IP 或同区免费内网 IP）
+1022		30-modules/05-realm.sh	794	realm_add_rule	目标端口 (1-65535): 	已有同义交互或诊断		上轮核对记录。目标端口 (1-65535)
+1023		30-modules/05-realm.sh	802	realm_add_rule	  额外目标列表（逗号分隔，格式 host:port,host2:port）: 	已有同义交互或诊断		上轮核对记录。额外目标列表（逗号分隔，格式 host:port,host2:port）
+1024		30-modules/05-realm.sh	821	realm_add_rule	  负载策略：1) roundrobin（加权轮询）  2) iphash（源 IP 哈希）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1025		30-modules/05-realm.sh	823	realm_add_rule	  选择 [1/2，默认 1]: 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1026		30-modules/05-realm.sh	825	realm_add_rule	  各目标权重（逗号分隔，含主目标，如 2,1；回车全部等权 1）: 	已有同义交互或诊断		上轮核对记录。各目标权重（逗号分隔，含主目标，如 2,1；回车全部等权 1）
+1027		30-modules/05-realm.sh	859	realm_add_rule	  当前机器角色：1) 中转入口机（向外加密 remote_transport）  2) 落地出口机（入站解密 listen_transport）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1028		30-modules/05-realm.sh	873	realm_add_rule	  出站源 IP through（回车默认自动）: 	已有同义交互或诊断		上轮核对记录。出站源 IP through（回车默认自动）
+1029		30-modules/05-realm.sh	876	realm_add_rule	  出站网卡 interface（如 eth1，回车默认自动）: 	已有同义交互或诊断		上轮核对记录。出站网卡 interface（如 eth1，回车默认自动）
+1030		30-modules/05-realm.sh	878	realm_add_rule	  入站网卡 listen_interface（如 eth0，回车默认自动）: 	已有同义交互或诊断		上轮核对记录。入站网卡 listen_interface（如 eth0，回车默认自动）
+1031		30-modules/05-realm.sh	881	realm_add_rule	  向目标发送 Proxy Protocol v2（send_proxy）？	已有同义交互或诊断		上轮核对记录。向目标发送 Proxy Protocol v2（send_proxy）？
+1032		30-modules/05-realm.sh	882	realm_add_rule	  接收来源 Proxy Protocol（accept_proxy）？	已有同义交互或诊断		上轮核对记录。接收来源 Proxy Protocol（accept_proxy）？
+1033		30-modules/05-realm.sh	883	realm_add_rule	  启用出站 MPTCP（send_mptcp）？	已有同义交互或诊断		上轮核对记录。启用出站 MPTCP（send_mptcp）？
+1034		30-modules/05-realm.sh	884	realm_add_rule	  启用入站 MPTCP（accept_mptcp）？	已有同义交互或诊断		上轮核对记录。启用入站 MPTCP（accept_mptcp）？
+1035	450	30-modules/05-realm.sh	917	realm_add_rule	规则渲染失败，已中止	已有同义交互或诊断		Realm 渲染错误退出且保留具体规则。
+1036		30-modules/05-realm.sh	971	realm_pick_rule_file	输入规则序号（回车取消）: 	已有同义交互或诊断		上轮核对记录。输入规则序号（回车取消）:
+1037		30-modules/05-realm.sh	1085	realm_export_rules	未找到 Realm 配置目录	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1038		30-modules/05-realm.sh	1097	realm_import_rules	找不到文件: 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1039		30-modules/05-realm.sh	1143	realm_import_rules	备份归档未通过安全校验，已拒绝导入: 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1040		30-modules/05-realm.sh	1145	realm_import_rules	压缩包损坏或格式无效	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1041		30-modules/05-realm.sh	1148	realm_import_rules	备份为空或格式无效	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1042		30-modules/05-realm.sh	1151	realm_import_rules	备份文件包含符号链接、特殊设备或 SUID/SGID 权限，已拒绝导入	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1043		30-modules/05-realm.sh	1155	realm_import_rules	备份文件包含非法路径，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1044		30-modules/05-realm.sh	1164	realm_import_rules	创建临时文件失败	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1045	451	30-modules/05-realm.sh	1168	realm_import_rules	解包失败，已恢复原配置	仅属旧实现		Go 先在安全区验证归档再替换，Bash 先解包覆盖后还原的单独分支不存在。
+1046		30-modules/05-realm.sh	1177	realm_import_rules	规则文件内容非法，已恢复原配置	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1047		30-modules/05-realm.sh	1183	realm_import_rules	导入的规则文件内容非法，已恢复原配置	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1048	452	30-modules/05-realm.sh	1266	realm_autoupdate	未能获取官方版本信息，本次跳过；当前	已有同义交互或诊断		Realm 自动更新发布查询失败记入维护日志。
+1049		30-modules/05-realm.sh	1277	realm_autoupdate	发现新版本:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1050		30-modules/05-realm.sh	1370	realm_add_batch_rules	目标端口模式：1) 同端口一对一映射（推荐）  2) 全部指向同一个目标端口	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1051		30-modules/05-realm.sh	1521	realm_edit_rule	  额外目标列表（逗号分隔，回车保持，输入 - 清空）: 	已有同义交互或诊断		上轮核对记录。额外目标列表（逗号分隔，回车保持，输入 - 清空）
+1052		30-modules/05-realm.sh	1586	realm_edit_rule	  出站源 IP through（回车保持，输入 - 清空）: 	已有同义交互或诊断		上轮核对记录。出站源 IP through（回车保持，输入 - 清空）
+1053		30-modules/05-realm.sh	1592	realm_edit_rule	  出站网卡 interface（回车保持，输入 - 清空）: 	已有同义交互或诊断		上轮核对记录。出站网卡 interface（回车保持，输入 - 清空）
+1054		30-modules/05-realm.sh	1597	realm_edit_rule	  入站网卡 listen_interface（回车保持，输入 - 清空）: 	已有同义交互或诊断		上轮核对记录。入站网卡 listen_interface（回车保持，输入 - 清空）
+1055		30-modules/05-realm.sh	1804	realm_cli	未知的 realm 子命令:	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1056		30-modules/05-realm.sh	1804	realm_cli	（可用: install / add / batch / edit / list / toggle / delete / test / config / tune / auto / repair / restart / status / logs / export / import / uninstall）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1057	453	30-modules/06-xray-fwd.sh	143	xray_fwd_rebuild	创建临时文件失败	已有同义交互或诊断		Xray 转发文件使用原子写入，临时文件或写入错误返回实际路径。
+1058	454	30-modules/06-xray-fwd.sh	160	xray_fwd_rebuild	转发配置文件写入失败	已有同义交互或诊断		Xray 转发文件使用原子写入，临时文件或写入错误返回实际路径。
+1059	455	30-modules/06-xray-fwd.sh	169	xray_fwd_rebuild	Xray 未安装，转发配置已保存，重装 Xray 后生效	已有同义交互或诊断		Xray 尚未安装时当前 CLI 已显示转发规则保存与后续生效说明。
+1060	456	30-modules/06-xray-fwd.sh	176	xray_fwd_rebuild	转发配置重载失败，恢复上一版本	已恢复交互		core/cmd/adam/xray_forward.go failure diagnostics preserving actual rollback error。Xray 转发失败显示重载和回滚日志指引，保留后端真实失败。
+1061	457	30-modules/06-xray-fwd.sh	181	xray_fwd_rebuild	恢复后重载仍失败，请检查 Xray 配置与日志	已恢复交互		core/cmd/adam/xray_forward.go failure diagnostics preserving actual rollback error。Xray 转发失败显示重载和回滚日志指引，保留后端真实失败。
+1062		30-modules/06-xray-fwd.sh	199	xray_fwd_add	选择 [1-3，默认 1]: 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1063		30-modules/06-xray-fwd.sh	204	xray_fwd_add	本机监听 IP（回车默认 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1064	458	30-modules/06-xray-fwd.sh	216	xray_fwd_add	该端口已被本模块其他规则占用，请换一个	已有同义交互或诊断		Xray 监听校验重复转发规则，已拒绝并提示端口归属。
+1065		30-modules/06-xray-fwd.sh	224	xray_fwd_add	 已被其他进程占用：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1066		30-modules/06-xray-fwd.sh	226	xray_fwd_add	仍要继续添加？	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+1067		30-modules/06-xray-fwd.sh	233	xray_fwd_add	目标地址（域名或 IP）: 	已有同义交互或诊断		上轮核对记录。目标地址（域名或 IP）
+1068		30-modules/06-xray-fwd.sh	239	xray_fwd_add	目标端口 (1-65535): 	已有同义交互或诊断		上轮核对记录。目标端口 (1-65535)
+1069	459	30-modules/06-xray-fwd.sh	266	xray_fwd_add	新转发规则未能生效，已自动撤回	已恢复交互		core/cmd/adam/xray_forward.go failure diagnostics preserving actual rollback error。添加转发失败时显示未生效、检查配置和日志；只在回滚成功时声称撤回。
+1070		30-modules/06-xray-fwd.sh	311	xray_fwd_pick	输入规则序号（回车取消）: 	已有同义交互或诊断		上轮核对记录。输入规则序号（回车取消）:
+1071	460	30-modules/06-xray-fwd.sh	322	xray_fwd_toggle	规则文件内容非法，已跳过：	已有同义交互或诊断		转发规则严格解析安全 env，错误指明配置文件和非法行。
+1072	461	30-modules/06-xray-fwd.sh	450	xray_fwd_cli	非 systemd 环境	已有同义交互或诊断		OpenRC 已受支持；无 init 与未安装的报告保留真实分支。
+1073		30-modules/06-xray-fwd.sh	451	xray_fwd_cli	未知的 xray fwd 子命令:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1074		30-modules/06-xray-fwd.sh	451	xray_fwd_cli	（可用: add / list / toggle / delete / test / restart / status）	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1075		30-modules/07-proxy.sh	119	caddy_fetch_binary	不支持的架构:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1076		30-modules/07-proxy.sh	140	caddy_fetch_binary	SHA256 校验失败（官方	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1077		30-modules/07-proxy.sh	143	caddy_fetch_binary	SHA256 校验通过（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1078	462	30-modules/07-proxy.sh	154	caddy_fetch_binary	SHA512 校验失败（官方	需 Adam 定夺	462	旧版 Caddy 逐项核对 SHA256 或 SHA512；Go 支持受信的 GitHub asset digest，Caddy 独立校验文件回退读取 SHA256。Adam 是否在无 asset digest 时也接受官方 SHA512 清单？
+1079		30-modules/07-proxy.sh	157	caddy_fetch_binary	SHA512 校验通过（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1080		30-modules/07-proxy.sh	159	caddy_fetch_binary	未取到官方校验摘要（	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1081		30-modules/07-proxy.sh	160	caddy_fetch_binary	未能获取官方摘要，是否仍继续安装？	需 Adam 定夺	S02	8.9 允许明确确认后安装缺官方摘要的 Caddy。Go 要求可信摘要。Adam 是否授权例外，采用何种可信验证？
+1082		30-modules/07-proxy.sh	167	caddy_fetch_binary	下载到的二进制不是本机架构的 ELF 可执行文件，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1083		30-modules/07-proxy.sh	170	caddy_fetch_binary	下载到的二进制无法在本机运行（架构或 libc 不匹配），已中止，现有安装未被改动	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1084	463	30-modules/07-proxy.sh	272	caddy_write_main_config	忽略非法 CADDY_EMAIL 值	已有同义交互或诊断		Caddy 配置解析对邮件合法性有 Go 校验。不能提示忽略如果实际拒绝。
+1085		30-modules/07-proxy.sh	378	caddy_rebuild_all	渲染站点配置失败:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1086		30-modules/07-proxy.sh	404	caddy_reload_service	配置校验未通过：	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1087	464	30-modules/07-proxy.sh	410	caddy_reload_service	未检测到 systemd 运行环境，已通过 Caddy 配置校验但跳过启动服务	已恢复交互		core/internal/proxy/caddy_repair.go and core/cmd/adam/proxy.go。Caddy 实际成功验证配置但无 init 时显示跳过启动。
+1088	465	30-modules/07-proxy.sh	458	_caddy_repair_core	当前无已启用的 Caddy 站点，已完成权限与配置修复	已恢复交互		core/internal/proxy/caddy_repair.go and core/cmd/adam/proxy.go。Caddy 修复显示零启用站点／结果及单位日志。
+1089		30-modules/07-proxy.sh	467	caddy_repair	尚未安装 Caddy，请先安装	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1090	466	30-modules/07-proxy.sh	472	caddy_repair	Caddy 修复完成，状态正常	已恢复交互		core/internal/proxy/caddy_repair.go and core/cmd/adam/proxy.go。Caddy 修复显示零启用站点／结果及单位日志。
+1091	467	30-modules/07-proxy.sh	475	caddy_repair	Caddy 修复后仍未恢复正常，最近日志：	已恢复交互		core/internal/proxy/caddy_repair.go and core/cmd/adam/proxy.go。Caddy 修复显示零启用站点／结果及单位日志。
+1092	468	30-modules/07-proxy.sh	489	caddy_install	无法获取 Caddy 最新版本号，请检查网络	已有同义交互或诊断		Caddy release 查询、发布错误和自动更新失败均由命令／维护输出显示。
+1093		30-modules/07-proxy.sh	498	caddy_install	下载或校验失败，已中止	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1094	469	30-modules/07-proxy.sh	503	caddy_install	安装 Caddy 二进制失败	已有同义交互或诊断		Caddy release 查询、发布错误和自动更新失败均由命令／维护输出显示。
+1095		30-modules/07-proxy.sh	507	caddy_install	ACME 邮箱（证书账户用）:	已有同义交互或诊断		上轮核对记录。ACME 邮箱（证书账户用）
+1096	470	30-modules/07-proxy.sh	536	caddy_autoupdate	未能获取官方版本信息，本次跳过；当前	已有同义交互或诊断		Caddy release 查询、发布错误和自动更新失败均由命令／维护输出显示。
+1097		30-modules/07-proxy.sh	580	caddy_add_site	请输入域名（如: nhk.example.com）:	已有同义交互或诊断		上轮核对记录。请输入域名（如: nhk.example.com）
+1098		30-modules/07-proxy.sh	591	caddy_add_site	选择 [1-3，默认 1]: 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1099		30-modules/07-proxy.sh	597	caddy_add_site	本机监听端口 (1-65535，回车默认 80): 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1100	471	30-modules/07-proxy.sh	608	caddy_add_site	该域名与端口组合已存在反代配置，请改用「编辑反代站点」	已恢复交互		core/internal/proxy/sites.go typed duplicate and core/cmd/adam/proxy.go guidance。Caddy 拒绝重复域名与端口时指向编辑入口。
+1101		30-modules/07-proxy.sh	617	caddy_add_site	 已被其他进程占用：	拼接片段		上轮核对记录。Composed with adjacent legacy literals
+1102		30-modules/07-proxy.sh	619	caddy_add_site	仍要继续添加？	已恢复交互		上轮核对记录。Reviewed in the legacy action and Go flow
+1103	472	30-modules/07-proxy.sh	669	caddy_add_site	Caddy 配置校验失败，已自动撤回改动	已恢复交互		core/internal/proxy/sites.go typed duplicate and core/cmd/adam/proxy.go guidance。Caddy 配置失败补日志／回滚提示，保留实际错误。
+1104		30-modules/07-proxy.sh	708	caddy_pick_site	输入站点序号（回车取消）: 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1105		30-modules/07-proxy.sh	719	caddy_toggle_site	站点配置文件格式异常	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1106		30-modules/07-proxy.sh	740	caddy_toggle_site	站点状态已切换为：	已恢复交互		上轮核对记录。站点状态已切换为：
+1107		30-modules/07-proxy.sh	832	caddy_delete_site	确认删除反代站点 	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1108		30-modules/07-proxy.sh	850	caddy_delete_site	已删除反代站点 	已恢复交互		上轮核对记录。已删除反代站点
+1109		30-modules/07-proxy.sh	971	cf_tunnel_fetch_binary	未取到官方 SHA256 摘要（	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1110	473	30-modules/07-proxy.sh	996	cf_tunnel_install	无法获取 cloudflared 最新版本号，请检查网络	已有同义交互或诊断		Cloudflare Tunnel release 查询与安装失败保留资产、二进制及网络错误。
+1111	474	30-modules/07-proxy.sh	1010	cf_tunnel_install	安装 cloudflared 二进制失败	已有同义交互或诊断		Cloudflare Tunnel release 查询与安装失败保留资产、二进制及网络错误。
+1112		30-modules/07-proxy.sh	1017	cf_tunnel_install	服务重启失败，已回滚到旧二进制	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1113	475	30-modules/07-proxy.sh	1156	_cf_tunnel_repair_core	未检测到持久化 Tunnel Token，已完成权限收敛	已恢复交互		core/internal/proxy/tunnel_repair.go and core/cmd/adam/proxy.go。Cloudflare Tunnel 修复按有无 Token、修复结果和日志显示。
+1114		30-modules/07-proxy.sh	1164	cf_tunnel_repair	尚未安装 cloudflared，请先安装	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1115	476	30-modules/07-proxy.sh	1169	cf_tunnel_repair	Cloudflare Tunnel 修复完成，状态正常	已恢复交互		core/internal/proxy/tunnel_repair.go and core/cmd/adam/proxy.go。Cloudflare Tunnel 修复按有无 Token、修复结果和日志显示。
+1116	477	30-modules/07-proxy.sh	1172	cf_tunnel_repair	Cloudflare Tunnel 修复后仍未恢复正常，最近日志：	已恢复交互		core/internal/proxy/tunnel_repair.go and core/cmd/adam/proxy.go。Cloudflare Tunnel 修复按有无 Token、修复结果和日志显示。
+1117	478	30-modules/07-proxy.sh	1184	cf_tunnel_quick	按 Ctrl+C 停止临时隧道 ...	已恢复交互		core/internal/proxy/tunnel_repair.go and core/cmd/adam/proxy.go。Quick Tunnel 真正启动前说明用 Ctrl+C 停止。
+1118		30-modules/07-proxy.sh	1306	proxy_cli	未知的 proxy 子命令:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
+1119		30-modules/07-proxy.sh	1324	cf_tunnel_cli	未知的 tunnel 子命令:	已有同义交互或诊断		上轮核对记录。Reviewed in the legacy action and Go flow
