@@ -28,8 +28,13 @@ func TestStopManagedRecoversFromOpenRCLauncherMismatch(t *testing.T) {
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	t.Setenv("MOCK_COMMAND_LOG", logPath)
 	t.Setenv("MOCK_RC_STOP_FAILURE", "1")
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
 
 	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sleep, err = filepath.EvalSymlinks(sleep)
 	if err != nil {
 		t.Fatal(err)
 	}
