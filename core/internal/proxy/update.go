@@ -45,15 +45,16 @@ func caddyAsset(ctx context.Context, client *netdl.Client, release netdl.Release
 	}
 
 	if binary.Digest == "" {
-		list, found := release.Asset("caddy_" + version + "_checksums.txt")
-		if !found {
-			return spec, fmt.Errorf("Caddy release %s has no checksum listing", release.Tag)
-		}
-		content, err := client.Read(ctx, list.URL, 256<<10)
+		list := "caddy_" + version + "_checksums.txt"
+		address := "https://github.com/" + caddyRelease.repo + "/releases/download/" + release.Tag + "/" + list
+		content, err := client.Read(ctx, address, 256<<10)
 		if err != nil {
-			return spec, err
+			return spec, fmt.Errorf("Caddy checksum listing: %w", err)
 		}
 		spec.Digest = netdl.FileChecksum(string(content), name, false)
+		if spec.Digest == "" {
+			return spec, fmt.Errorf("Caddy release asset %s has no trusted checksum", name)
+		}
 	}
 	return spec, nil
 }
