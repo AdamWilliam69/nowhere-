@@ -579,9 +579,20 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, opti
 			case "edit":
 				w.certificate()
 			case "credentials":
-				*w.dns = acme.DNSOptions{Plugin: w.v["DNS_API_VALUE"]}
-				w.err = promptDNS(g, w.v["CERT_METHOD_VALUE"], w.dns)
+				method := w.v["CERT_METHOD_VALUE"]
+				if method == "cloudflare-dns" || method == "letsencrypt-dns" {
+					*w.dns = acme.DNSOptions{Plugin: w.v["DNS_API_VALUE"]}
+					w.err = promptDNS(g, method, w.dns)
+				} else {
+					g.print("当前证书方式无需 DNS 凭证，请重新选择证书方式")
+					next = "edit"
+					w.certificate()
+				}
 			}
+		}
+		if errors.Is(w.err, errWizardCanceled) {
+			g.print("已取消")
+			return "", errWizardCanceled
 		}
 		if promptErr != nil || w.err != nil {
 			return "", errors.Join(promptErr, w.err)

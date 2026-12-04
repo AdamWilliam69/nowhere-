@@ -382,6 +382,7 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 			}
 			n.loc.Lang = lang
 			g.loc = n.loc
+			n.control.Progress = g.serviceProgress
 			if _, err := i18n.SetLang(languageFile(), lang); err != nil {
 				return err
 			}
@@ -430,7 +431,7 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	var err error
 	if interactive {
 		version, err = n.installGuidedPortal(ctx, action, &options, install)
-		if err == errWizardCanceled {
+		if errors.Is(err, errWizardCanceled) {
 			return nil
 		}
 	} else {
@@ -443,6 +444,11 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 			}
 			var field *nowhere.InstallFieldError
 			if errors.As(err, &field) && field.Step == "activation" {
+				g.print("常见原因：证书路径错误、端口被抢占、密钥格式不合 v3 规范（必须 32 位小写十六进制）")
+				if n.control.Init == "systemd" {
+					g.print("服务未能启动，查看日志排查：")
+					_ = n.control.Runner.Run(ctx, "journalctl", "-u", "nowhere", "-n", "30", "--no-pager")
+				}
 				g.print("服务启动失败，已保留安装草稿；排查后重新运行安装可直接续装")
 			}
 		}

@@ -202,6 +202,21 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(certFailure, "3) Switch certificate method / domain", "3) 更换证书方式 / 域名")
 	expect(certFailure, "0) Pause and keep draft", "0) 暂停并保留安装草稿")
 	f.checkFile(draftPath, "-f", true)
+	f.touch(filepath.Join(tmp, "certbot-fail-once"))
+	recoverCert := f.terminal("1\ny\n2\n4\nportal.example.test\nadmin@example.test\n1\nq\n", adam, "nowhere", "install")
+	expect(recoverCert, "This certificate method needs no DNS credentials", "当前证书方式无需 DNS 凭证")
+	expect(recoverCert, "Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式")
+	expect(recoverCert, "Cancelled", "已取消")
+	f.checkFile(draftPath, "-f", true)
+	f.remove(draftPath)
+	f.copy("/etc/nowhere/nowhere.env", draftPath)
+	f.touch(filepath.Join(tmp, "fail"))
+	failedPortal := f.terminal("1\ny\n", adam, "nowhere", "install")
+	f.reject(failedPortal, "the simulated Portal activation failure should return an error")
+	f.require(strings.Contains(failedPortal.stdout, "journalctl -u nowhere") ||
+		strings.Contains(failedPortal.stdout, "证书路径错误") || strings.Contains(failedPortal.stdout, "wrong certificate path"),
+		"the failed Portal activation should show the troubleshooting guidance")
+	f.checkFile(draftPath, "-f", true)
 	f.remove(draftPath)
 	lineage := "/etc/letsencrypt/live/portal.example.test"
 	f.mkdirAll(lineage)
