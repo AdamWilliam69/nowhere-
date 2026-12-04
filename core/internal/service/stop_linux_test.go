@@ -42,8 +42,18 @@ func TestStopManagedRecoversFromOpenRCLauncherMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executable := filepath.Join(dir, "managed-daemon")
-	if err := os.WriteFile(executable, raw, 0o700); err != nil {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkedDir := filepath.Join(dir, "linked-directory")
+	if err := os.Symlink(realDir, linkedDir); err != nil {
+		t.Fatal(err)
+	}
+	const daemon = "managed-daemon"
+	executable := filepath.Join(linkedDir, daemon)
+	actual := filepath.Join(realDir, daemon)
+	if err := os.WriteFile(actual, raw, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	managed := exec.Command(executable, "30")
@@ -54,6 +64,9 @@ func TestStopManagedRecoversFromOpenRCLauncherMismatch(t *testing.T) {
 		_ = managed.Process.Kill()
 		_ = managed.Wait()
 	}()
+	if matches, err := managedExecutable(managed.Process.Pid, actual, false); err != nil || !matches {
+		t.Fatalf("managed fixture was not identified before stop: matches=%t error=%v", matches, err)
+	}
 	unrelated := exec.Command(sleep, "30")
 	if err := unrelated.Start(); err != nil {
 		t.Fatal(err)
@@ -70,7 +83,7 @@ func TestStopManagedRecoversFromOpenRCLauncherMismatch(t *testing.T) {
 	if err := ctl.StopManaged(ctx, executable, "managed-test-unit"); err != nil {
 		t.Fatal(err)
 	}
-	if matches, err := managedExecutable(managed.Process.Pid, executable, false); err != nil || matches {
+	if matches, err := managedExecutable(managed.Process.Pid, actual, false); err != nil || matches {
 		t.Fatalf("managed process was not stopped: matches=%t error=%v", matches, err)
 	}
 	if matches, err := managedExecutable(unrelated.Process.Pid, sleep, false); err != nil || !matches {

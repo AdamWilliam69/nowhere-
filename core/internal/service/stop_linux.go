@@ -21,6 +21,10 @@ func (c Controller) StopManaged(ctx context.Context, executable string, units ..
 			return fmt.Errorf("invalid service name %q", unit)
 		}
 	}
+	executable, err := managedExecutablePath(executable)
+	if err != nil {
+		return err
+	}
 	tracked, err := managedPIDs(units)
 	if err != nil {
 		return err
@@ -117,6 +121,19 @@ func (c Controller) StopManaged(ctx context.Context, executable string, units ..
 		}
 	}
 	return nil
+}
+
+// procfs reports the resolved parent directory. Never follow a symlink at the
+// executable itself, which could point at a program Adam does not own.
+func managedExecutablePath(path string) (string, error) {
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if os.IsNotExist(err) {
+		return filepath.Clean(path), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, filepath.Base(path)), nil
 }
 
 func managedUnitExists(init, unit string) bool {
