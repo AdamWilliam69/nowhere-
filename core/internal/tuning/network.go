@@ -36,20 +36,35 @@ type Manager struct {
 	Runner  execx.Runner
 }
 
+var ErrResolverImmutable = errors.New("/etc/resolv.conf is immutable")
+
 func acquire(ctx context.Context) (*os.File, error) {
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	return lock.Acquire(wait, "/run/adam-tuning.lock")
 }
 
-func (m Manager) SetPreference(ctx context.Context, family string) error {
+func (m Manager) SetPreference(ctx context.Context, family string, report func(string)) error {
 	lease, err := acquire(ctx)
 	if err != nil {
 		return err
 	}
 	defer lease.Close()
 	if family == "restore" {
-		return restoreOriginal(gai, gaiBackup, false)
+		_, saved := os.Lstat(gaiBackup)
+		_, absent := os.Lstat(gaiBackup + ".absent")
+		err := restoreOriginal(gai, gaiBackup, false)
+		if err == nil && report != nil {
+			switch {
+			case saved == nil:
+				report("已恢复原来的 /etc/gai.conf")
+			case absent == nil:
+				report("已恢复（原系统没有 /etc/gai.conf，已删除）")
+			default:
+				report("没有本脚本做过的优先级改动可恢复")
+			}
+		}
+		return err
 	}
 	if family != "ipv4" && family != "ipv6" {
 		return fmt.Errorf("IP preference must be ipv4, ipv6 or restore")
@@ -91,7 +106,7 @@ func (m Manager) SetPreference(ctx context.Context, family string) error {
 }
 
 func (m Manager) DNSStatus(ctx context.Context, out io.Writer) error {
-	if m.resolved(ctx) {
+	if m.UsesResolved(ctx) {
 		if data, err := m.Runner.Output(ctx, "resolvectl", "status"); err == nil {
 			for line := range strings.SplitSeq(string(data), "\n") {
 				for _, field := range []string{"Link ", "Global", "DNS Servers", "Current DNS Server", "DNSOverTLS", "DNS Domain", "resolv.conf mode"} {
@@ -115,20 +130,25 @@ func (m Manager) DNSStatus(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
-func (m Manager) SetDNS(ctx context.Context, servers []string, dot bool) error {
+type DNSChange struct {
+	Resolved bool
+	Servers  []string
+}
+
+func (m Manager) SetDNS(ctx context.Context, servers []string, dot bool) (DNSChange, error) {
 	lease, err := acquire(ctx)
 	if err != nil {
-		return err
+		return DNSChange{}, err
 	}
 	defer lease.Close()
 	if err := resolverWritable(ctx); err != nil {
-		return err
+		return DNSChange{}, err
 	}
 	var v4, v6 []string
 	for _, value := range servers {
 		address, err := netip.ParseAddr(strings.TrimSpace(value))
 		if err != nil || address.Zone() != "" || address.IsUnspecified() || address.IsMulticast() {
-			return fmt.Errorf("invalid DNS server %q", value)
+			return DNSChange{}, fmt.Errorf("invalid DNS server %q", value)
 		}
 		if address.Is4() {
 			v4 = append(v4, address.String())
@@ -142,16 +162,16 @@ func (m Manager) SetDNS(ctx context.Context, servers []string, dot bool) error {
 	}
 	selected = slices.Compact(selected)
 	if len(selected) == 0 {
-		return fmt.Errorf("at least one DNS server is required")
+		return DNSChange{}, fmt.Errorf("at least one DNS server is required")
 	}
-	if m.resolved(ctx) {
+	if m.UsesResolved(ctx) {
 		dir := filepath.Dir(resolverDropIn)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
+			return DNSChange{}, err
 		}
 		previous, err := os.ReadFile(resolverDropIn)
 		if err != nil && !os.IsNotExist(err) {
-			return err
+			return DNSChange{}, err
 		}
 		tls := "no"
 		if dot {
@@ -159,43 +179,50 @@ func (m Manager) SetDNS(ctx context.Context, servers []string, dot bool) error {
 		}
 		data := fmt.Sprintf("# Managed by Adam\n[Resolve]\nDNS=%s\nFallbackDNS=1.1.1.1 8.8.8.8\nDomains=~.\nDNSOverTLS=%s\n", strings.Join(selected, " "), tls)
 		if err := config.WriteAtomic(resolverDropIn, []byte(data), 0o644); err != nil {
-			return err
+			return DNSChange{}, err
 		}
 		if err := m.Control.Control(ctx, "restart", "systemd-resolved"); err != nil {
-			return errors.Join(err, replaceFile(resolverDropIn, previous), m.Control.Control(context.WithoutCancel(ctx), "restart", "systemd-resolved"))
+			return DNSChange{}, errors.Join(err, replaceFile(resolverDropIn, previous), m.Control.Control(context.WithoutCancel(ctx), "restart", "systemd-resolved"))
 		}
 		for _, iface := range m.defaultInterfaces(ctx) {
 			_ = m.Runner.Run(ctx, "resolvectl", append([]string{"dns", iface}, selected...)...)
 			_ = m.Runner.Run(ctx, "resolvectl", "domain", iface, "~.")
 		}
 		_ = m.Runner.Run(ctx, "resolvectl", "flush-caches")
-		return nil
+		return DNSChange{Resolved: true, Servers: selected}, nil
 	}
 	prior, err := readOriginal(resolver)
 	if err != nil && !os.IsNotExist(err) {
-		return err
+		return DNSChange{}, err
 	}
 	if err := backupOriginal(resolver, resolverBackup); err != nil {
-		return err
+		return DNSChange{}, err
 	}
+	selected = selected[:min(len(selected), 3)]
 	var buf strings.Builder
 	buf.WriteString("# Managed by Adam\n")
-	for _, address := range selected[:min(len(selected), 3)] {
+	for _, address := range selected {
 		fmt.Fprintln(&buf, "nameserver "+address)
 	}
 	buf.WriteString("options timeout:2 attempts:2\n")
-	return writeHostFile(resolver, []byte(buf.String()), prior, true)
+	return DNSChange{Servers: selected}, writeHostFile(resolver, []byte(buf.String()), prior, true)
 }
 
-func (m Manager) RestoreDNS(ctx context.Context) error {
+type DNSRestore struct {
+	DropInRemoved bool
+	FileRestored  bool
+}
+
+func (m Manager) RestoreDNS(ctx context.Context) (DNSRestore, error) {
 	lease, err := acquire(ctx)
 	if err != nil {
-		return err
+		return DNSRestore{}, err
 	}
 	defer lease.Close()
 	if err := resolverWritable(ctx); err != nil {
-		return err
+		return DNSRestore{}, err
 	}
+	var restored DNSRestore
 	var result error
 	if _, err := os.Lstat(resolverDropIn); err == nil {
 		if previous, err := os.ReadFile(resolverDropIn); err == nil {
@@ -208,16 +235,22 @@ func (m Manager) RestoreDNS(ctx context.Context) error {
 					result = errors.Join(err, replaceFile(resolverDropIn, previous))
 				}
 			}
+			restored.DropInRemoved = result == nil
 		} else {
 			result = err
 		}
 	} else if !os.IsNotExist(err) {
 		result = err
 	}
-	return errors.Join(result, restoreOriginal(resolver, resolverBackup, true))
+	_, backupErr := os.Lstat(resolverBackup)
+	_, absentErr := os.Lstat(resolverBackup + ".absent")
+	restoreErr := restoreOriginal(resolver, resolverBackup, true)
+	restored.FileRestored = (backupErr == nil || absentErr == nil) && restoreErr == nil
+	return restored, errors.Join(result, restoreErr)
 }
 
-func (m Manager) resolved(ctx context.Context) bool {
+// UsesResolved reports whether the host resolver is managed by systemd-resolved.
+func (m Manager) UsesResolved(ctx context.Context) bool {
 	if m.Control.Init != "systemd" || m.Control.Control(ctx, "is-active", "systemd-resolved") != nil {
 		return false
 	}
@@ -260,7 +293,7 @@ func (m Manager) defaultInterfaces(ctx context.Context) []string {
 func resolverWritable(ctx context.Context) error {
 	output, err := (execx.Runner{}).Output(ctx, "lsattr", resolver)
 	if fields := strings.Fields(string(output)); err == nil && len(fields) > 0 && strings.Contains(fields[0], "i") {
-		return fmt.Errorf("%s is immutable", resolver)
+		return ErrResolverImmutable
 	}
 	return nil
 }

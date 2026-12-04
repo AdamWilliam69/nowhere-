@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
@@ -84,7 +85,7 @@ func (rule ForwardRule) settings() map[string]string {
 	}
 }
 
-func ManageForward(ctx context.Context, ctl service.Controller, action string, rule ForwardRule) (string, error) {
+func ManageForward(ctx context.Context, ctl service.Controller, action string, rule ForwardRule, confirm ports.ConfirmOccupied) (string, error) {
 	err := withConfig(ctx, func(gid int) error {
 		var previous []inbound
 		switch action {
@@ -143,7 +144,7 @@ func ManageForward(ctx context.Context, ctl service.Controller, action string, r
 				if err != nil {
 					return err
 				}
-				if err := checkListeners(ctx, listeners(nil, []inbound{in}), listeners(nil, previous)); err != nil {
+				if err := checkListeners(ctx, listeners(nil, []inbound{in}), listeners(nil, previous), confirm); err != nil {
 					return err
 				}
 				rule.Listen, rule.Target = in.Listen, in.Settings.Address

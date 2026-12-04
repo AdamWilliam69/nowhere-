@@ -3,15 +3,18 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/ports"
@@ -36,11 +39,14 @@ func handleRealm(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n
 		},
 		ui: opts.prompter(stderr), opts: opts, loc: loc, output: stdout,
 	}
+	if screen.ui.IsTerminal() && !opts.NonInteractive {
+		screen.control.Progress = (guide{stdout, screen.ui, loc}).serviceProgress
+	}
 	if len(args) > 0 && args[0] == "auto" {
 		return handleMaintenanceSettings([]string{"setting", "realm", "toggle"}, stdout, stderr, opts, loc)
 	}
 	if len(args) > 0 && args[0] == "repair" {
-		return handleMaintenanceJob("realm-repair", stdout, stderr)
+		return handleModuleRepair("realm-repair", "Realm 一键修复", stdout, stderr, opts, loc)
 	}
 	var err error
 	if len(args) == 0 || args[0] == "menu" {
@@ -58,20 +64,62 @@ func handleRealm(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n
 func (r realmCLI) run(action string, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	g := guide{r.output, r.ui, r.loc}
+	interactive := r.ui.IsTerminal() && !r.opts.NonInteractive
 	switch action {
 	case "list":
 		return r.list(len(args) == 1 && args[0] == "--json")
 	case "config":
 		cfg, err := realm.Config()
+		if interactive {
+			g.heading("查看完整有效配置（TOML）")
+			if os.IsNotExist(err) {
+				cfg, err = os.ReadFile("/etc/adam-realm/conf.d/00-base.toml")
+				if os.IsNotExist(err) {
+					err = nil
+				}
+			}
+		}
 		if err == nil {
 			_, err = r.output.Write(cfg)
+		}
+		if interactive && err == nil {
+			rules, err := realm.Rules()
+			if err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(rules, func(rule realm.SavedRule) bool { return rule.Values["RULE_ENABLED"] == "1" }) {
+				g.print("暂无转发规则")
+			}
 		}
 		return err
 	case "status":
 		return realm.ServiceStatus(ctx, r.control)
 	case "logs":
-		return realm.ServiceLogs(context.Background(), r.control, r.ui.IsTerminal() && !r.opts.NonInteractive)
+		g := guide{r.output, r.ui, r.loc}
+		return g.serviceLogs(r.ui.IsTerminal() && !r.opts.NonInteractive, "实时日志（Ctrl+C 返回）", realm.ServiceLogs, r.control)
 	case "test":
+		if interactive {
+			rules, err := realm.Rules()
+			if err != nil {
+				return err
+			}
+			var targets []forwardTarget
+			for _, rule := range rules {
+				v := rule.Values
+				target := forwardTarget{rule.ID, v["RULE_REMARK"], v["RULE_PROTO"],
+					net.JoinHostPort(strings.Trim(v["RULE_RHOST"], "[]"), v["RULE_RPORT"]), nil}
+				for extra := range strings.SplitSeq(v["RULE_EXTRA_REMOTES"], ",") {
+					extra = strings.TrimSpace(extra)
+					if host, port, err := net.SplitHostPort(extra); err == nil && config.IsSafeHost(host) && validPort(port) {
+						target.extra = append(target.extra, extra)
+					}
+				}
+				targets = append(targets, target)
+			}
+			g.forwardTargets(ctx, targets)
+			return ctx.Err()
+		}
 		return realm.TestConnections(ctx, r.output)
 	}
 	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
@@ -93,12 +141,21 @@ func (r realmCLI) run(action string, args []string) error {
 		var confirm func(string, string, bool) (bool, error)
 		if action == "install" && len(args) == 0 && !r.opts.NonInteractive && r.ui.IsTerminal() {
 			g.heading("安装 / 更新 Realm")
-			g.preflight("Realm", "/usr/local/bin/realm", "/etc/adam-realm")
+			if err := g.preflight("Realm", "/usr/local/bin/realm", "/etc/adam-realm", r.opts.AssumeYes); err != nil {
+				if err == errWizardCanceled {
+					g.print("已取消")
+					return nil
+				}
+				return err
+			}
 			g.print("正在查询 Realm 官方最新版本...")
 			confirm = func(current, latest string, same bool) (bool, error) {
 				fmt.Fprintf(r.output, "%s %s\n", r.loc.T("最新版本:"), latest)
 				if current != "" {
 					fmt.Fprintf(r.output, "%s %s\n", r.loc.T("当前版本:"), current)
+				}
+				if !same {
+					fmt.Fprintln(r.output, r.loc.T("下载 Realm"), latest)
 				}
 				if same && !r.opts.AssumeYes {
 					return g.confirm("已是最新版本，仍要重新安装？", false)
@@ -117,6 +174,15 @@ func (r realmCLI) run(action string, args []string) error {
 			version, installErr = install()
 		}
 		if installErr != nil {
+			if confirm != nil {
+				if errors.Is(installErr, service.ErrRolledBack) {
+					g.print("新版本失败，已回滚到旧二进制")
+				}
+				if errors.Is(installErr, service.ErrRemovedFailedInstall) {
+					g.print("首次安装失败，已删除新二进制")
+				}
+				return g.serviceFailure(installErr, r.control, "adam-realm", "Realm 安装或更新失败")
+			}
 			return installErr
 		}
 		if version != "" {
@@ -129,14 +195,23 @@ func (r realmCLI) run(action string, args []string) error {
 	case "add", "batch", "edit":
 		return r.changeRules(ctx, action, args)
 	case "toggle", "delete":
-		id, err := r.ruleID(args)
-		if err != nil || id == "" {
-			return err
-		}
-		_, err = realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id}})
-		return err
+		return r.toggleOrDelete(ctx, action, args)
 	case "restart", "repair":
-		return realm.Repair(ctx, r.control)
+		if interactive && action == "repair" {
+			g.heading("Realm 一键修复")
+		}
+		err := realm.Repair(ctx, r.control)
+		if interactive {
+			if err == nil {
+				if action == "restart" {
+					g.print("Realm 已重启")
+				} else {
+					g.print("已修复")
+				}
+			}
+			return g.serviceFailure(err, r.control, "adam-realm", "Realm 服务操作失败")
+		}
+		return err
 	case "auto":
 		if handleMaintenanceSettings([]string{"setting", "realm", "toggle"}, r.output, r.control.Runner.Err, r.opts, r.loc) != 0 {
 			return fmt.Errorf("could not change scheduled Realm updates")
@@ -157,31 +232,47 @@ func (r realmCLI) run(action string, args []string) error {
 			}
 		}
 		if action == "import" {
-			return realm.Import(ctx, r.control, file)
+			var confirm func() (bool, error)
+			if interactive {
+				if file == "" {
+					g.print("已取消")
+					return nil
+				}
+				confirm = func() (bool, error) {
+					// Replacing a live forwarding table always needs an explicit answer.
+					ok, err := g.confirm("导入将覆盖 /etc/adam-realm 现有规则并重启服务，确认？", false)
+					if err == nil && !ok {
+						g.print("已取消")
+					}
+					return ok, err
+				}
+			}
+			imported, err := realm.Import(ctx, r.control, file, confirm)
+			if interactive && err != nil {
+				return r.ruleChangeError(err, "规则已导入，但服务重载失败，请检查日志")
+			}
+			if interactive && imported {
+				g.print("规则导入完成")
+			}
+			return err
 		}
 		out, err := realm.Export(ctx, file)
-		if err == nil {
+		if err == nil && interactive {
+			fmt.Fprint(r.output, r.loc.T("规则已导出至: "), out, "\n")
+		} else if err == nil {
 			fmt.Fprintln(r.output, out)
 		}
 		return err
 	case "tune":
 		return r.tune(ctx, args)
 	case "uninstall":
-		if !r.ui.IsTerminal() || r.opts.NonInteractive || r.opts.AssumeYes {
-			return fmt.Errorf("Realm uninstall requires interactive confirmation")
-		}
-		answer, err := r.line("确认卸载 Realm（含服务与二进制）？")
-		if !yes(answer) && err == nil {
-			fmt.Fprintln(r.output, r.loc.T("已取消"))
-		}
-		if err != nil || !yes(answer) {
+		g := guide{r.output, r.ui, r.loc}
+		g.heading("卸载 Realm")
+		ok, err := r.opts.confirmUninstall(r.ui, r.loc, r.output, r.loc.T("确认卸载 Realm（含服务与二进制）？")+" [y/N]: ")
+		if err != nil || !ok {
 			return err
 		}
-		answer, err = r.line("同时删除规则配置目录")
-		if err != nil {
-			return err
-		}
-		return realm.Uninstall(ctx, r.control, yes(answer))
+		return r.uninstall(ctx)
 	default:
 		return fmt.Errorf("unknown Realm command %q", action)
 	}
@@ -214,6 +305,10 @@ func (r realmCLI) list(asJSON bool) error {
 		}
 		return json.NewEncoder(r.output).Encode(rules)
 	}
+	if r.ui.IsTerminal() && !r.opts.NonInteractive {
+		r.printRules(rules)
+		return nil
+	}
 	fmt.Fprintln(r.output, "ID     LISTEN                     REMOTE                     PROTO  STATE")
 	for _, rule := range rules {
 		v := rule.Values
@@ -225,13 +320,78 @@ func (r realmCLI) list(asJSON bool) error {
 	return nil
 }
 
+func (r realmCLI) printRules(rules []realm.SavedRule) {
+	g := guide{r.output, r.ui, r.loc}
+	g.heading("Realm 转发规则列表")
+	for i, rule := range rules {
+		v := rule.Values
+		state := "停用"
+		if v["RULE_ENABLED"] == "1" {
+			state = "启用"
+		}
+		fmt.Fprintf(r.output, "  %d) [%s] %s %s -> %s", i+1, rule.ID, r.loc.T(state),
+			net.JoinHostPort(strings.Trim(v["RULE_LIP"], "[]"), v["RULE_LPORT"]),
+			net.JoinHostPort(strings.Trim(v["RULE_RHOST"], "[]"), v["RULE_RPORT"]))
+		switch v["RULE_PROTO"] {
+		case "tcp":
+			fmt.Fprint(r.output, " [", r.loc.T("纯TCP"), "]")
+		case "udp":
+			fmt.Fprint(r.output, " [", r.loc.T("纯UDP"), "]")
+		}
+		if v["RULE_EXTRA_REMOTES"] != "" {
+			fmt.Fprint(r.output, " [LB]")
+		}
+		for _, part := range []struct{ key, label string }{
+			{"RULE_LTRANS", "入站:"}, {"RULE_RTRANS", "出站:"}, {"RULE_THROUGH", "源IP:"}, {"RULE_OUT_IF", "出网卡:"},
+		} {
+			if value := v[part.key]; value != "" {
+				fmt.Fprint(r.output, " [", r.loc.T(part.label), value, "]")
+			}
+		}
+		if remark := v["RULE_REMARK"]; remark != "" {
+			fmt.Fprint(r.output, " # ", remark)
+		}
+		fmt.Fprintln(r.output)
+	}
+	if len(rules) == 0 {
+		g.print("暂无转发规则")
+	}
+}
+
 func (r realmCLI) ruleID(args []string) (string, error) {
 	switch len(args) {
 	case 0:
-		if err := r.list(false); err != nil {
+		rules, err := realm.Rules()
+		if err != nil {
 			return "", err
 		}
-		return r.line("请选择")
+		if !r.ui.IsTerminal() || r.opts.NonInteractive {
+			if err := r.list(false); err != nil {
+				return "", err
+			}
+			return r.line("请选择")
+		}
+		g := guide{r.output, r.ui, r.loc}
+		if len(rules) == 0 {
+			g.print("暂无规则")
+			return "", nil
+		}
+		r.printRules(rules)
+		answer, err := g.line("输入规则序号（回车取消）:")
+		if err != nil || answer == "" {
+			return "", err
+		}
+		for _, rule := range rules {
+			if answer == rule.ID {
+				return answer, nil
+			}
+		}
+		n, err := strconv.Atoi(answer)
+		if err != nil || n < 1 || n > len(rules) {
+			g.print("序号无效")
+			return "", nil
+		}
+		return rules[n-1].ID, nil
 	case 1:
 		return args[0], nil
 	default:
@@ -252,8 +412,12 @@ func (r realmCLI) tune(ctx context.Context, args []string) error {
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected Realm tuning arguments")
 	}
-	if len(args) == 0 && r.ui.IsTerminal() && !r.opts.NonInteractive {
-		answer, err := r.line("DNS 解析策略: 1) ipv4_and_ipv6  2) ipv4_only  3) ipv6_only  4) ipv4_then_ipv6  5) ipv6_then_ipv4")
+	guided := len(args) == 0 && r.ui.IsTerminal() && !r.opts.NonInteractive
+	g := guide{r.output, r.ui, r.loc}
+	if guided {
+		g.heading("全局网络 / DNS 参数调优")
+		g.print("DNS 解析策略: 1) ipv4_and_ipv6  2) ipv4_only  3) ipv6_only  4) ipv4_then_ipv6  5) ipv6_then_ipv4")
+		answer, err := r.line("选择 DNS 策略 [1-5，默认 1]: ")
 		if err != nil {
 			return err
 		}
@@ -273,15 +437,19 @@ func (r realmCLI) tune(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			if answer != "" {
-				*entry.dest, err = strconv.Atoi(answer)
-				if err != nil {
-					return err
-				}
+			if next, err := strconv.Atoi(answer); err == nil && next > 0 {
+				*entry.dest = next
 			}
 		}
 	}
-	return realm.Configure(ctx, r.control, *dns, *tcp, *udp, *keepalive)
+	err := realm.Configure(ctx, r.control, *dns, *tcp, *udp, *keepalive)
+	if guided {
+		if err != nil {
+			return r.ruleChangeError(err, "配置更新失败，已恢复原配置")
+		}
+		g.print("配置已更新并重启")
+	}
+	return err
 }
 
 var realmRuleFlags = []struct {
@@ -305,6 +473,7 @@ var realmRuleFlags = []struct {
 
 func (r realmCLI) changeRules(ctx context.Context, action string, args []string) error {
 	id := ""
+	guided := len(args) == 0 && r.ui.IsTerminal() && !r.opts.NonInteractive
 	if action == "edit" {
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 			id, args = args[0], args[1:]
@@ -314,6 +483,14 @@ func (r realmCLI) changeRules(ctx context.Context, action string, args []string)
 			if err != nil || id == "" {
 				return err
 			}
+		}
+	}
+	if len(args) == 0 && r.ui.IsTerminal() && !r.opts.NonInteractive {
+		switch action {
+		case "batch":
+			return r.batchWizard(ctx)
+		case "edit":
+			return r.editRuleWizard(ctx, id)
 		}
 	}
 	fs := flag.NewFlagSet("realm "+action, flag.ContinueOnError)
@@ -330,7 +507,11 @@ func (r realmCLI) changeRules(ctx context.Context, action string, args []string)
 	}
 	if len(args) == 0 {
 		var err error
-		args, err = r.promptRule(action)
+		if action == "add" && r.ui.IsTerminal() && !r.opts.NonInteractive {
+			args, err = r.addRuleWizard()
+		} else {
+			args, err = r.promptRule(action)
+		}
 		if err != nil {
 			return err
 		}
@@ -383,7 +564,14 @@ func (r realmCLI) changeRules(ctx context.Context, action string, args []string)
 		}
 		fields["RULE_LIP"], fields["RULE_LPORT"] = host, port
 	}
-	ids, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id, Fields: fields}})
+	var confirm ports.ConfirmOccupied
+	if guided {
+		confirm = guide{r.output, r.ui, r.loc}.confirmOccupied
+	}
+	ids, err := realm.Mutate(ctx, r.control, []realm.Change{{Action: action, ID: id, Fields: fields}}, confirm)
+	if err == errWizardCanceled {
+		return nil
+	}
 	if err == nil {
 		fmt.Fprintln(r.output, strings.Join(ids, " "))
 	}
@@ -420,7 +608,7 @@ func (r realmCLI) batch(ctx context.Context, host, selection string, fields map[
 			ops = append(ops, realm.Change{Action: "add", Fields: values})
 		}
 	}
-	ids, err := realm.Mutate(ctx, r.control, ops)
+	ids, err := realm.Mutate(ctx, r.control, ops, nil)
 	if err == nil {
 		fmt.Fprintln(r.output, strings.Join(ids, " "))
 	}
@@ -498,13 +686,27 @@ func (r realmCLI) menu() error {
 		{"export", "导出规则（迁移备份）"},
 		{"import", "导入规则（从备份恢复）"},
 		{"repair", "修复 Realm（重建配置 / 权限收敛 / 同步防火墙并重启）"},
-		{"uninstall", "卸载"},
+		{"uninstall", "卸载 Realm"},
 	}
 	for {
 		g := guide{r.output, r.ui, r.loc}
-		g.heading("Realm 端口转发管理")
+		g.menuHeading("Realm 端口转发管理")
+		rules, _ := realm.Rules()
+		active := 0
+		for _, rule := range rules {
+			if rule.Values["RULE_ENABLED"] == "1" {
+				active++
+			}
+		}
+		fmt.Fprintf(r.output, "  %s %s · %d/%d %s\n", r.loc.T("当前状态:"),
+			firstValue(menuVersion("/etc/adam-realm/version.txt"), r.loc.T("未安装")), active, len(rules), r.loc.T("条规则"))
+		g.print(menuDivider)
 		for i, item := range items {
-			fmt.Fprintf(r.output, "  %d) %s\n", i+1, r.loc.T(item.label))
+			label := r.loc.T(item.label)
+			if item.command == "auto" {
+				label += preferenceStatus(r.loc, "realm")
+			}
+			fmt.Fprintf(r.output, "  %2d) %s\n", i+1, label)
 		}
 		fmt.Fprintln(r.output, "  0) "+r.loc.T("返回主菜单"))
 		answer, err := r.line("请选择 [0-16]: ")
@@ -516,6 +718,7 @@ func (r realmCLI) menu() error {
 		}
 		n, err := strconv.Atoi(answer)
 		if err != nil || n < 1 || n > len(items) {
+			g.print("无效选择")
 			continue
 		}
 		action := items[n-1].command
@@ -525,6 +728,9 @@ func (r realmCLI) menu() error {
 		if action == "restart" {
 			_ = r.run("status", nil)
 			_ = realm.ServiceLogs(context.Background(), r.control, false)
+		}
+		if err := g.pause(); err != nil {
+			return nil
 		}
 	}
 }

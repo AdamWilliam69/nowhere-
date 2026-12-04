@@ -14,7 +14,9 @@ import (
 func (n nowhereCLI) guidedEgress(previous string) (uri, prelude, timeout string, err error) {
 	g := guide{n.out, n.ui, n.loc}
 	g.heading("本机安装为 Egress 服务")
-	g.preflight("Nowhere Egress", "/usr/local/bin/nowhere", "/etc/nowhere")
+	if err := g.preflight("Nowhere Egress", "/usr/local/bin/nowhere", "/etc/nowhere", n.opts.AssumeYes); err != nil {
+		return "", "", "", err
+	}
 	g.print("本机将作为出口机（Egress），主动回连 Portal；这会覆盖本机现有的 nowhere.service",
 		"Portal 侧必须已设 out=egress，并放行所选载体的端口（QUIC = UDP 端口，TLS = TCP 端口）")
 	if nowhere.Role() == "portal" {
@@ -42,9 +44,11 @@ func (n nowhereCLI) guidedEgress(previous string) (uri, prelude, timeout string,
 		}
 	}
 	uri = strings.TrimSpace(uri)
-	parsed, parseErr := egress.Parse(uri)
-	if uri != "" && parseErr != nil {
+	pasted := uri != ""
+	uri, parsed, parseErr := g.repairEgressPaste(uri)
+	if pasted && parseErr != nil {
 		g.print("连接串格式不合法，请逐项填写")
+		g.print("连接串格式：", "  egress://KEY@HOST/udp:PORT?PARAMS", "  egress://KEY@HOST/tcp:PORT?PARAMS")
 	}
 	if parseErr == nil {
 		fmt.Fprintf(n.out, "%s %s/%s%s:%d\n", n.loc.T("连接串解析通过："), parsed.Host, parsed.Carrier, parsed.Family, parsed.Port)
@@ -88,11 +92,12 @@ func egressFields(g guide) (string, error) {
 	w.field("host", "Portal 公网地址（域名或 IP，Egress 回连用）", "", config.IsSafeHost, "地址格式不合法，请输入有效的域名或 IP")
 	w.choose("carrier", "回连载体（须与 Portal 已开放的监听对应）：", "udp",
 		choice{"udp", "udp / QUIC - 一条连接承载多条 Flow（推荐）"},
-		choice{"tcp", "tcp / TLS - 每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）"})
+		choice{"tcp", egressTLSCarrier})
 	w.field("port", "Portal 载体监听端口", "443", validPort, "端口不合法（1-65535）")
 	w.field("family", "地址族（auto=不限；4=仅 IPv4；6=仅 IPv6）", "auto",
 		func(s string) bool { return s == "auto" || s == "4" || s == "6" }, "无效选择")
-	w.secret("key", "共享密钥（必须与 Portal 完全一致，32 位小写十六进制，输入不回显）:", config.IsValidKey, "共享密钥必须是 32 位小写十六进制字符")
+	w.secret("key", "共享密钥（必须与 Portal 完全一致，32 位小写十六进制，输入不回显）:", config.IsValidKey,
+		"密钥不符合 v3 规范：必须是恰好 32 位小写十六进制字符，不能回车自动生成（必须与 Portal 一致）")
 	w.v["MORPH_VALUE"] = "0"
 	if w.confirm("Morph 是否开启（须与 Portal 一致）", true) {
 		w.v["MORPH_VALUE"] = "1"
@@ -102,8 +107,14 @@ func egressFields(g guide) (string, error) {
 		choice{"ca", "tls=2 真实证书：走系统 CA + 主机名校验（默认）"},
 		choice{"pin", "tls=1 自签证书：必须用 pin= 锁定 Portal 证书指纹（指纹随 Portal 重启变化）"})
 	if w.v["trust"] == "pin" {
-		w.secret("pin", "Portal 自签证书指纹 pin（64 位十六进制，可从 Portal 机 Nowhere 菜单 10 查看，输入不回显）:",
-			func(s string) bool { return len(s) == 64 && strings.Trim(s, "0123456789abcdefABCDEF") == "" }, "pin 必须是 64 位十六进制字符")
+		w.secret("pin", "Portal 自签证书指纹 pin（64 位 hex，可从 Portal 机 Nowhere 菜单 10 查看，输入不回显，回车=暂不填）:",
+			func(s string) bool { return s == "" || len(s) == 64 && strings.Trim(s, "0123456789abcdefABCDEF") == "" }, "pin 必须是 64 位十六进制字符")
+		if w.err == nil && w.v["pin"] == "" {
+			w.print("未填 pin：自签证书走系统 CA 校验必然失败，服务会反复重连")
+			if !w.confirm("仍要继续（稍后需手动改 egress.env 补 pin）？", false) && w.err == nil {
+				return "", errWizardCanceled
+			}
+		}
 	} else {
 		w.field("sni", "SNI（证书域名与回连地址不一致时填，回车=用回连地址）", "",
 			func(s string) bool { return s == "" || config.IsSafeHost(s) }, "地址格式不合法，请输入有效的域名或 IP")

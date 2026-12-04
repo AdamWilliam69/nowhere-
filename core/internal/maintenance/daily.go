@@ -48,7 +48,10 @@ func (m Manager) Daily(ctx context.Context) error {
 		run        func(context.Context, service.Controller) (string, error)
 	}{
 		{"Nowhere", "MAINT_NOWHERE_AUTO", nowhere.AutoUpdate},
-		{"Snell", "", snell.AutoUpdate},
+		{"Snell", "", func(ctx context.Context, control service.Controller) (string, error) {
+			control.Runner.Out = m.Output
+			return snell.AutoUpdate(ctx, control)
+		}},
 		{"Xray", "", xray.AutoUpdate},
 		{"Realm", "MAINT_REALM_AUTO", realm.AutoUpdate},
 		{"Caddy", "MAINT_CADDY_AUTO", proxy.AutoUpdateCaddy},
@@ -86,11 +89,13 @@ func (m Manager) Daily(ctx context.Context) error {
 	if err := xray.Daily(ctx, m.Control); err != nil {
 		m.log(ctx, "[daily] Xray reconciliation: "+err.Error())
 	}
-	if err := acme.RenewPortalIfDue(ctx, m.Control); err != nil {
-		m.log(ctx, "[daily] Nowhere certificate renewal: "+err.Error())
-	}
-	if err := cert.SyncNowhere(ctx, "/etc/nowhere", m.Control); err != nil {
-		m.log(ctx, "[daily] Nowhere certificate sync: "+err.Error())
+	if hasComponent(Component{Name: "nowhere", Unit: "nowhere", binary: "/usr/local/bin/nowhere"}) {
+		if err := acme.RenewPortalIfDue(ctx, m.Control); err != nil {
+			m.log(ctx, "[daily] Nowhere certificate renewal: "+err.Error())
+		}
+		if err := cert.SyncNowhere(ctx, "/etc/nowhere", m.Control); err != nil {
+			m.log(ctx, "[daily] Nowhere certificate sync: "+err.Error())
+		}
 	}
 	if err := CheckCertificates(ctx, m.Output, ""); err != nil {
 		m.log(ctx, "[daily] Certificate checks: "+err.Error())

@@ -78,17 +78,11 @@ var certificateChoices = []choice{
 	{"manual", "使用已有的证书和私钥文件"},
 }
 
-func (w *portalWizard) certificate(tlsOnly bool) {
+func (w *portalWizard) certificate() {
 	w.heading("第 1 步：选择证书获取方式")
-	choices := certificateChoices
-	if !tlsOnly {
-		choices = append([]choice{{"self-signed", "自签证书 tls=1  - 无需域名，快速测试（Vector/Egress 必须用 pin= 锁定指纹，指纹随重启变化）"}}, choices...)
-	}
-	if w.v["TLS_MODE_VALUE"] == "1" && !tlsOnly {
+	choices := append([]choice{{"self-signed", "自签证书 tls=1  - 无需域名，快速测试（Vector/Egress 必须用 pin= 锁定指纹，指纹随重启变化）"}}, certificateChoices...)
+	if w.v["TLS_MODE_VALUE"] == "1" {
 		w.v["CERT_METHOD_VALUE"] = "self-signed"
-	}
-	if w.v["CERT_METHOD_VALUE"] == "self-signed" && tlsOnly {
-		w.v["CERT_METHOD_VALUE"] = ""
 	}
 	w.choose("CERT_METHOD_VALUE", "TLS 证书方式：", "cloudflare-dns", choices...)
 	method := w.v["CERT_METHOD_VALUE"]
@@ -181,6 +175,7 @@ func (w *portalWizard) listeners() {
 
 const preludeInfo = "Morph Prelude 策略（只在发起端 Vector / Egress 生效，写入启动命令。Portal 接收三种策略，两端可分别设置，此值不写入分享链接）："
 const timeoutInfo = "握手超时（NOW_HANDSHAKE_TIMEOUT；auto 按 Shared Key 派生 3s–30s。也可填 10s / 500ms / 1m / 1h）"
+const egressTLSCarrier = "tcp / TLS - UDP 受限时可用。每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）"
 
 var preludeChoices = []choice{
 	{"fade", "fade - ASCII → 低 7 位 → 全 8 位渐变（默认，推荐）"},
@@ -224,7 +219,7 @@ func (w *portalWizard) outbound() {
 		choice{"egress", "egress - 目标解析/拨号在主动回连的远程出口机上，出口机无需开放入站端口，可接多台"})
 	switch w.v["OUT_TYPE_VALUE"] {
 	case "socks":
-		w.secret("SOCKS_VALUE", "SOCKS5 地址，格式 user:pass@host:port（输入不回显）:", validSOCKS, "SOCKS5 格式不合法")
+		w.outboundSOCKS()
 	case "egress":
 		w.print("out=egress 时 Portal 不能再设置 dial/dial4/dial6（与官方约束一致），目标源地址请在 Egress 端配置")
 	}
@@ -232,6 +227,32 @@ func (w *portalWizard) outbound() {
 		w.dial("", "出站源 IP dial（auto 由系统选址；指定 IP 会限定地址族，绑定失败不回退）")
 	}
 	w.rates()
+}
+
+func (w *portalWizard) outboundSOCKS() {
+	for w.err == nil {
+		var answer string
+		answer, w.err = w.ui.Secret(w.loc.T("SOCKS5 地址，格式 user:pass@host:port（输入不回显）:") + " ")
+		if w.err != nil {
+			return
+		}
+		if answer == "" && validSOCKS(w.v["SOCKS_VALUE"]) {
+			return
+		}
+		if validSOCKS(answer) {
+			w.v["SOCKS_VALUE"] = answer
+			return
+		}
+		w.v["SOCKS_VALUE"] = "none"
+		if answer == "" {
+			break
+		}
+		w.print("SOCKS5 格式不合法，已重置为 none 并改回 direct")
+		if !w.confirm("是否重新输入 SOCKS5 地址？", true) {
+			break
+		}
+	}
+	w.v["OUT_TYPE_VALUE"] = "direct"
 }
 
 func (w *portalWizard) dial(prefix, label string) {
@@ -290,7 +311,7 @@ func (w *portalWizard) carrier(prefix, label, fallback string) {
 		return
 	}
 	w.choose(key, label, fallback, choice{"udp", "udp / QUIC - 一条连接承载多条 Flow（推荐）"},
-		choice{"tcp", "tcp / TLS - 每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）"})
+		choice{"tcp", egressTLSCarrier})
 }
 
 func nonempty(s string) bool { return s != "" }
@@ -363,11 +384,12 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 		}
 	}
 	w := portalWizard{guide: guide{n.out, n.ui, n.loc}, ctx: ctx, v: values, dns: dns}
-	w.preflight("Nowhere Portal", "/usr/local/bin/nowhere", "/etc/nowhere")
-	certificate := func() { w.certificate(action == "migrate-tls2") }
+	if err := w.preflight("Nowhere Portal", "/usr/local/bin/nowhere", "/etc/nowhere", n.opts.AssumeYes); err != nil {
+		return err
+	}
 	if !resumed || action != "install" {
-		certificate()
-		if action != "migrate-tls2" && w.err == nil {
+		w.certificate()
+		if w.err == nil {
 			w.listeners()
 			w.security()
 			w.outbound()
@@ -383,15 +405,6 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 	}
 	if w.err != nil {
 		return w.err
-	}
-	if action == "migrate-tls2" {
-		if ok, err := n.confirm("应用 Nowhere Portal 配置? [y/N] "); err != nil || !ok {
-			if err != nil {
-				return err
-			}
-			return errWizardCanceled
-		}
-		return nil
 	}
 	for {
 		w.summary()
@@ -423,6 +436,7 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 					if err := portal.SaveDraft(values); err != nil {
 						return err
 					}
+					fmt.Fprintln(w.out, w.loc.T("草稿已保留："), portal.DraftPath)
 					return errWizardCanceled
 				}
 				if err := portal.ClearDraft(); err != nil {
@@ -432,7 +446,7 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 			return errWizardCanceled
 		}
 		index, err := strconv.Atoi(answer)
-		steps := []func(){certificate, w.listeners, w.security, w.outbound, w.clients}
+		steps := []func(){w.certificate, w.listeners, w.security, w.outbound, w.clients}
 		if err != nil || index < 1 || index > len(steps) {
 			w.print("无效选择")
 			continue
@@ -441,38 +455,123 @@ func (n nowhereCLI) guidedPortal(ctx context.Context, action string, values map[
 		if w.err != nil {
 			return w.err
 		}
+		w.print("已更新安装配置，请再次核对")
 	}
 }
 
-func (n nowhereCLI) installGuidedPortal(ctx context.Context, options *nowhere.InstallOptions, install func() (string, error)) (string, error) {
+func (n nowhereCLI) guidedTLSMigration(options *nowhere.InstallOptions) error {
+	g := guide{n.out, n.ui, n.loc}
+	g.print("迁移后 Portal 改用域名 + CA 证书（tls=2），Vector/Egress 不再需要 pin=；",
+		"旧的 pin= 连接串随即失效，需用新生成的连接串同步所有对端。",
+		"（通用 DNS-01 / acme.sh 请用 Nowhere 菜单 3 重新配置）")
+	method, err := g.choose("TLS 证书方式：", "0", certificateChoices[0], certificateChoices[2], choice{"0", "取消"})
+	if err != nil {
+		return err
+	}
+	if method == "0" {
+		return errWizardCanceled
+	}
+	domain, err := g.field("域名（须已解析到本机）", "", config.IsValidDomain, "域名格式不正确")
+	if err != nil {
+		return err
+	}
+	email, err := g.field("ACME 邮箱（证书账户用）", "", config.IsValidEmail, "邮箱格式不正确")
+	if err != nil {
+		return err
+	}
+	v := options.Values
+	v["DOMAIN_VALUE"], v["PUBLIC_HOST_VALUE"], v["CERT_EMAIL_VALUE"] = strings.ToLower(domain), strings.ToLower(domain), email
+	v["CERT_METHOD_VALUE"] = method
+	v["CRT_VALUE"], v["KEY_PEM_VALUE"] = "", ""
+	if err := promptDNS(g, method, &options.DNS); err != nil {
+		return err
+	}
+	if !n.opts.AssumeYes {
+		label := n.loc.T("确认把") + " " + domain + " " + n.loc.T("的证书装到本 Portal 并重启服务？")
+		ok, err := g.confirm(label, false)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errWizardCanceled
+		}
+	}
+	return nil
+}
+
+func (n nowhereCLI) installGuidedPortal(ctx context.Context, action string, options *nowhere.InstallOptions, install func() (string, error)) (string, error) {
 	g := guide{n.out, n.ui, n.loc}
 	for {
 		version, err := g.retryDownloads(ctx, install)
 		var field *nowhere.InstallFieldError
-		if ctx.Err() != nil || !errors.As(err, &field) {
+		if ctx.Err() != nil || !errors.As(err, &field) || (field.Step != "listeners" && field.Step != "certificate") {
 			return version, err
 		}
 		fmt.Fprintln(n.control.Runner.Err, err)
+		if field.Step == "certificate" {
+			switch options.Values["CERT_METHOD_VALUE"] {
+			case "cloudflare-dns":
+				g.print("签发失败，请检查 Cloudflare 凭证、域名归属和 Token 的 Zone:DNS:Edit 权限")
+			case "letsencrypt-dns":
+				g.print("证书签发失败：请检查 DNS API 凭证是否正确、域名 DNS 是否由所选服务商托管")
+			}
+		}
 		w := portalWizard{guide: g, ctx: ctx, v: options.Values, dns: &options.DNS}
 		var next string
 		var promptErr error
+		stop := choice{"0", "取消"}
+		stopWithDraft := stop
+		if action == "install" {
+			stop = choice{"0", "暂停并保留安装草稿"}
+			stopWithDraft = choice{"0", "暂停并保留安装草稿（修好 DNS/80端口 后重新运行安装即可继续）"}
+		}
+		if action == "migrate-tls2" {
+			if field.Step != "certificate" {
+				return version, err
+			}
+			retry, promptErr := g.confirm("证书获取失败，是否重试或更换证书方式？", true)
+			if promptErr != nil {
+				return "", promptErr
+			}
+			if !retry {
+				return "", errWizardCanceled
+			}
+			current := w.v["CERT_METHOD_VALUE"]
+			method, promptErr := g.choose("TLS 证书方式：", "retry",
+				choice{"retry", g.loc.T("重试当前方式") + " (" + current + ")"},
+				choice{"cloudflare-dns", "切换为 Cloudflare DNS-01"}, choice{"letsencrypt-http", "切换为 HTTP-01"})
+			if promptErr != nil {
+				return "", promptErr
+			}
+			w.v["CERT_METHOD_VALUE"] = firstValue(map[string]string{"retry": current}[method], method)
+			options.DNS = acme.DNSOptions{}
+			if err := promptDNS(g, w.v["CERT_METHOD_VALUE"], &options.DNS); err != nil {
+				return "", err
+			}
+			continue
+		}
 		if field.Step == "listeners" {
 			next, promptErr = g.choose("目标端口被占用，请选择处理方式（无需从头填写）：", "edit",
 				choice{"edit", "立即更换监听端口并重新检测（推荐）"},
 				choice{"retry", "重新检测当前端口（如果你已停掉占用进程）"},
-				choice{"0", "暂停并保留安装草稿"})
+				choice{"force", "忽略占用强制继续"},
+				stop)
+			if next == "force" {
+				options.IgnoreOccupiedPorts = true
+			}
 			if next == "edit" {
+				options.IgnoreOccupiedPorts = false
 				w.listeners()
 			}
 		} else {
+			method := "更换证书方式 / 域名（如改用 DNS-01 或自签 tls=1）"
 			next, promptErr = g.choose("证书申请未成功，请选择下一步（无需从头填写配置）：", "retry",
 				choice{"retry", "重试当前证书申请"},
 				choice{"credentials", "重新输入 Cloudflare / DNS 凭证并重试"},
-				choice{"edit", "更换证书方式 / 域名（如改用 DNS-01 或自签 tls=1）"},
-				choice{"0", "暂停并保留安装草稿（修好 DNS/80端口 后重新运行安装即可继续）"})
+				choice{"edit", method}, stopWithDraft)
 			switch next {
 			case "edit":
-				w.certificate(false)
+				w.certificate()
 			case "credentials":
 				*w.dns = acme.DNSOptions{Plugin: w.v["DNS_API_VALUE"]}
 				w.err = promptDNS(g, w.v["CERT_METHOD_VALUE"], w.dns)
@@ -482,11 +581,37 @@ func (n nowhereCLI) installGuidedPortal(ctx context.Context, options *nowhere.In
 			return "", errors.Join(promptErr, w.err)
 		}
 		if next == "0" {
+			if action != "install" {
+				g.print("已取消")
+				return "", errWizardCanceled
+			}
 			if err := portal.SaveDraft(options.Values); err != nil {
 				return "", err
 			}
 			g.print("已暂存安装草稿，网络恢复后重新运行安装可直接继续")
 			return "", errWizardCanceled
 		}
+	}
+}
+
+// The Go transaction checks ports and verifies the release before it changes credentials.
+func (g guide) portalProgress(stage string) {
+	switch stage {
+	case "安装前端口占用检测":
+		g.heading("第 5 步：安装前端口占用检测")
+	case "下载 Nowhere 二进制":
+		g.heading("第 6 步：下载 Nowhere 二进制")
+	case "安装系统依赖 / 申请 TLS 证书":
+		g.heading("第 7–8 步：安装系统依赖并申请 TLS 证书")
+	case "配置 TLS 证书":
+		g.heading("第 7 步：配置 TLS 证书")
+	case "保存配置":
+		g.heading("第 9 步：保存配置并创建系统服务")
+	case "启动系统服务并检查监听端口":
+		g.heading("第 10 步：启动系统服务并检查监听端口")
+	case "同步防火墙与保留端口":
+		g.heading("第 11 步：同步防火墙与保留端口")
+	default:
+		g.print(stage)
 	}
 }

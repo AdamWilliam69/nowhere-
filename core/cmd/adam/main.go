@@ -111,9 +111,9 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	case "script":
 		return scriptMenu(opts, langFile, &loc, stdout, stderr)
 	case "update-script", "install-core", "internal-release":
-		return handleCoreUpdate(action, rest, stdout, stderr, loc)
+		return handleCoreUpdate(action, rest, stdout, stderr, opts, loc)
 	case "shortcuts":
-		return installShortcuts(rest, stdout, stderr)
+		return installShortcuts(rest, stdout, stderr, opts, loc)
 	case "auto", "maint":
 		return handleMaintenanceSettings(append([]string{"menu"}, rest...), stdout, stderr, opts, loc)
 	case "notify":
@@ -179,7 +179,12 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 			fmt.Fprint(stdout, js)
 			return 0
 		}
-		printDoctorText(stdout, rep, loc)
+		ui := opts.prompter(stderr)
+		if ui.IsTerminal() && !opts.NonInteractive && os.Getenv("ADAM_ROOT_PREFIX") == "" {
+			guide{stdout, ui, loc}.doctor(rep)
+		} else {
+			printDoctorText(stdout, rep, loc)
+		}
 		return 0
 
 	case "tune":
@@ -188,15 +193,20 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	case "fw", "firewall":
 		return handleFirewall(rest, stdout, stderr, opts, loc)
 
-	case "cert-status", "certs":
-		return handleCerts(action, rest, stdout, stderr, loc)
+	case "cert-status":
+		if len(rest) == 0 {
+			return handleNowhere([]string{"cert-status"}, stdout, stderr, opts, loc)
+		}
+		return handleCerts(action, rest, stdout, stderr, opts, loc)
+	case "certs":
+		return handleCerts(action, rest, stdout, stderr, opts, loc)
 
 	case "maintain":
 		if len(rest) > 0 && slices.Contains([]string{"menu", "setting", "github-token", "notify", "run-now"}, rest[0]) {
 			return handleMaintenanceSettings(rest, stdout, stderr, opts, loc)
 		}
 		if len(rest) > 0 && rest[0] == "timers" {
-			return handleMaintenanceTimers(rest[1:], stdout, stderr, loc)
+			return handleMaintenanceTimers(rest[1:], stdout, stderr, opts, loc)
 		}
 		if len(rest) == 1 && (rest[0] == "notify-test" || rest[0] == "cert-check") {
 			return handleMaintenanceAlerts(rest[0], stdout, stderr)
@@ -248,6 +258,9 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		return 0
 
 	case "watchdog", "repair", "nowhere-repair":
+		if !opts.NonInteractive && opts.prompter(stderr).IsTerminal() {
+			return runMaintenanceJob(action, stdout, stderr, &loc)
+		}
 		return handleMaintenanceJob(action, stdout, stderr)
 
 	case "export":

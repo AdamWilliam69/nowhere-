@@ -79,6 +79,7 @@ func repairCaddyLocked(ctx context.Context, control service.Controller) error {
 		return err
 	}
 	if control.Init == "none" {
+		control.Report("无 init 环境，Caddy 配置已保存，服务未启动")
 		return nil
 	}
 	if len(sites) == 0 {
@@ -88,8 +89,11 @@ func repairCaddyLocked(ctx context.Context, control service.Controller) error {
 			}
 		}
 		if control.Control(ctx, "is-enabled", caddyUnit) == nil || control.Control(ctx, "is-active", caddyUnit) == nil {
-			return control.Control(ctx, "disable", caddyUnit)
+			if err := control.Control(ctx, "disable", caddyUnit); err != nil {
+				return err
+			}
 		}
+		control.Report("当前无已启用的 Caddy 站点，已完成权限与配置修复")
 		return nil
 	}
 	startErr := activateCaddy(ctx, control, sites)
@@ -142,7 +146,7 @@ func readSites() ([]site, error) {
 func renderSite(name string, cfg map[string]string) (site, error) {
 	domain := strings.ToLower(strings.TrimSpace(cfg["SITE_DOMAIN"]))
 	up := cfg["SITE_UPSTREAM"]
-	if !config.IsValidDomain(domain) || !validUpstream(up) {
+	if !config.IsValidDomain(domain) || !ValidUpstream(up) {
 		return site{}, fmt.Errorf("invalid domain or upstream")
 	}
 	addr := domain
@@ -174,7 +178,7 @@ func renderSite(name string, cfg map[string]string) (site, error) {
 	return site{name, text.String(), endpoints}, nil
 }
 
-func validUpstream(raw string) bool {
+func ValidUpstream(raw string) bool {
 	if strings.ContainsAny(raw, " \t\r\n{}#\x00\\\"'") {
 		return false
 	}

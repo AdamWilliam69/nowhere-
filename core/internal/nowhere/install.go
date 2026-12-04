@@ -34,14 +34,16 @@ const (
 )
 
 type InstallOptions struct {
-	Adam, Tag, Role string
-	Values          map[string]string
-	Reconfigure     bool
-	PeersUpgraded   bool
-	RefreshBinary   bool
-	SyncPorts       bool
-	DNS             acme.DNSOptions
-	Progress        func(string)
+	Adam, Tag, Role       string
+	Values                map[string]string
+	Reconfigure           bool
+	PeersUpgraded         bool
+	RefreshBinary         bool
+	SyncPorts             bool
+	IgnoreOccupiedPorts   bool
+	CheckCertificateReuse bool
+	DNS                   acme.DNSOptions
+	Progress              func(string)
 }
 
 func Role() string {
@@ -123,8 +125,11 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		}
 		values[uriKey], expected = uri, listeners
 		progress("安装前端口占用检测")
-		if err := checkPortalPorts(ctx, expected); err != nil {
-			return "", &InstallFieldError{Step: "listeners", Err: err}
+		if !options.IgnoreOccupiedPorts {
+			if err := checkPortalPorts(ctx, expected); err != nil {
+				return "", &InstallFieldError{Step: "listeners", Err: err}
+			}
+			progress("目标端口空闲，可以使用")
 		}
 	} else {
 		file, uriKey = egressFile, "NOWHERE_EGRESS"
@@ -155,7 +160,7 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	if Installed() {
 		var err error
 		current, err = Version(ctx)
-		if err != nil {
+		if err != nil && !(options.Role == "egress" && options.RefreshBinary) {
 			return "", err
 		}
 	} else if _, err := os.Lstat(binary); !os.IsNotExist(err) {
@@ -195,6 +200,7 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		if err != nil {
 			return "", &netdl.DownloadError{Err: err}
 		}
+		progress("候选二进制已通过发布校验与试运行")
 	}
 	next, err := netdl.ParseVersion(version)
 	if err != nil || next.Major() != 3 || next.Compare(minimum) < 0 {
@@ -251,17 +257,18 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	name, gid := "root", 0
 	if group, err := service.EnsureSystemUser(ctx, "nowhere"); err == nil {
 		name, gid = "nowhere", group
+	} else {
+		progress("创建专用低权用户失败，继续以 root 运行")
 	}
 	changed = true
 	if options.Role == "portal" && values["TLS_MODE_VALUE"] == "2" {
-		if method := values["CERT_METHOD_VALUE"]; method != "" && method != "manual" && values["CRT_VALUE"] == "" {
-			progress("安装系统依赖 / 申请 TLS 证书")
-		} else {
-			progress("配置 TLS 证书")
+		if options.Progress != nil {
+			checkPortalIPv6(ctx, progress)
 		}
-		if err := configureCertificate(ctx, ctl, values, name, options.DNS); err != nil {
+		if err := configureCertificate(ctx, ctl, values, name, options, progress); err != nil {
 			return "", &InstallFieldError{Step: "certificate", Err: err}
 		}
+		progress("证书文件已验证并部署")
 	}
 	if candidate != "" {
 		if err := publishRelease(candidate, current, version, saved[binary].data); err != nil {
@@ -298,15 +305,25 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		progress("启动系统服务并检查监听端口")
 		started = true
 		if err := activate(ctx, ctl, expected); err != nil {
+			if options.Progress != nil {
+				return "", &InstallFieldError{Step: "activation", Err: err}
+			}
 			return "", err
 		}
+		if options.Role == "portal" {
+			progress("服务启动成功，且已确认端口正在监听")
+		}
+	} else {
+		progress("当前为无 init 容器环境（无 systemd/OpenRC），仅生成配置文件，不启动守护进程")
 	}
 	if err := os.Remove(probe.PinPath); err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
 	if ctl.Init != "none" && options.Role == "portal" && values["TLS_MODE_VALUE"] == "1" {
-		if _, err := probe.RefreshPin(ctx, ctl.Init); err != nil && ctl.Runner.Err != nil {
+		if pin, err := probe.RefreshPin(ctx, ctl.Init); err != nil && ctl.Runner.Err != nil {
 			fmt.Fprintln(ctl.Runner.Err, err)
+		} else if pin != "" {
+			progress("自签指纹已写入 /etc/nowhere/tls-pin.txt，请同步更新 Vector/Egress 的 pin=")
 		}
 	}
 	if options.SyncPorts {
@@ -351,17 +368,49 @@ func checkPortalPorts(ctx context.Context, listeners []portal.Listener) error {
 	return nil
 }
 
-func configureCertificate(ctx context.Context, ctl service.Controller, values map[string]string, serviceUser string, dns acme.DNSOptions) error {
+func configureCertificate(ctx context.Context, ctl service.Controller, values map[string]string, serviceUser string, options InstallOptions, progress func(string)) error {
 	domain, method := values["DOMAIN_VALUE"], values["CERT_METHOD_VALUE"]
 	if method == "" {
 		method = "manual"
 		values["CERT_METHOD_VALUE"] = method
 	}
 	chain, key := values["CRT_VALUE"], values["KEY_PEM_VALUE"]
+	dns := options.DNS
+	issue := acme.IssueWithDNS
+	if managed := acme.ManagedCertificate(method, domain); options.CheckCertificateReuse && managed.Chain != "" {
+		if chain != "" && key != "" {
+			managed = acme.Certificate{Chain: chain, Key: key}
+		}
+		chain, key = "", ""
+		if remaining, matches := managed.RemainingValidity(domain, time.Now()); matches {
+			currentMethod := acme.CertbotMethod(domain)
+			sameMethod := !acme.UsesCertbot(method) || currentMethod == "" || currentMethod == method
+			switch {
+			case remaining < acme.MinimumReuseValidity:
+				issue = acme.ReissueWithDNS
+				progress("现有证书剩余有效期不足 15 天，将重新签发")
+			case sameMethod:
+				chain, key = managed.Chain, managed.Key
+				if method == "cloudflare-dns" {
+					if err := dns.SaveCloudflareCredentials(ctx); err != nil {
+						return err
+					}
+				}
+				progress("现有证书匹配且至少剩余 15 天有效期，跳过重新签发")
+			default:
+				issue = acme.ReissueWithDNS
+				progress("现有证书的续期方式不同，将重新签发以切换续期方式")
+			}
+		}
+	}
 	if method != "manual" && (chain == "" || key == "") {
+		progress("安装系统依赖 / 申请 TLS 证书")
+		if method == "cloudflare-dns" {
+			progress("申请证书中（Cloudflare DNS-01，约需 30-60 秒）...")
+		}
 		if method == "letsencrypt-http" || method == "cloudflare-dns" {
 			if _, err := exec.LookPath("certbot"); err != nil {
-				manager := packages.Manager{Distro: service.DetectDistro(""), Name: service.DetectPkgMgr(), Runner: ctl.Runner}
+				manager := packages.Manager{Distro: service.DetectDistro(""), Name: service.DetectPkgMgr(), Runner: ctl.Runner, Progress: ctl.Progress}
 				pkgs := []string{"certbot"}
 				if method == "cloudflare-dns" {
 					pkgs = append(pkgs, "py3-certbot-dns-cloudflare")
@@ -375,21 +424,32 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 			}
 		}
 		dns.Plugin = values["DNS_API_VALUE"]
-		material, err := acme.IssueWithDNS(ctx, ctl, method, domain, values["CERT_EMAIL_VALUE"], dns)
+		material, err := issue(ctx, ctl, method, domain, values["CERT_EMAIL_VALUE"], dns)
 		if err != nil {
 			return err
 		}
 		chain, key = material.Chain, material.Key
+	} else {
+		progress("配置 TLS 证书")
 	}
 	leaf, err := cert.ParseLeafCert(chain)
 	if err != nil {
 		return err
 	}
-	if now := time.Now(); leaf.VerifyHostname(domain) != nil || leaf.NotBefore.After(now) || !leaf.NotAfter.After(now) {
+	now := time.Now()
+	if leaf.NotBefore.After(now) {
+		return fmt.Errorf("Nowhere certificate is not valid yet (notBefore %s); check the system clock", leaf.NotBefore.Format(time.RFC3339))
+	}
+	if leaf.VerifyHostname(domain) != nil || !leaf.NotAfter.After(now) {
 		return fmt.Errorf("Nowhere certificate does not cover %s or is outside its validity period", domain)
 	}
 	values["CRT_VALUE"], values["KEY_PEM_VALUE"] = chain, key
 	_, err = cert.SyncCertCopy(chain, key, activeCrt, activeKey, serviceUser)
+	if err == nil && ctl.Progress != nil {
+		if chainPEM, readErr := os.ReadFile(chain); readErr == nil {
+			cert.ReportSystemChain(chainPEM, ctl.Report)
+		}
+	}
 	return err
 }
 

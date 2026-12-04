@@ -70,14 +70,23 @@ func (r Registry) SyncFirewall(ctx context.Context, backend string) error {
 // rules written to the wrong backend.
 func (r Registry) SyncActiveFirewall(ctx context.Context) error {
 	var err error
-	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
-	if status, queryErr := runner.Output(ctx, "ufw", "status"); queryErr == nil && strings.Contains(string(status), "Status: active") {
+	ufw, firewalld := ActiveFirewallBackends(ctx)
+	if ufw {
 		err = errors.Join(err, r.SyncFirewall(ctx, "ufw"))
 	}
-	if state, queryErr := runner.Output(ctx, "firewall-cmd", "--state"); queryErr == nil && strings.TrimSpace(string(state)) == "running" {
+	if firewalld {
 		err = errors.Join(err, r.SyncFirewall(ctx, "firewalld"))
 	}
 	return err
+}
+
+// ActiveFirewallBackends checks for running supported backends without writing rules.
+func ActiveFirewallBackends(ctx context.Context) (ufw, firewalld bool) {
+	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
+	status, ufwErr := runner.Output(ctx, "ufw", "status")
+	state, firewalldErr := runner.Output(ctx, "firewall-cmd", "--state")
+	return ufwErr == nil && strings.Contains(string(status), "Status: active"),
+		firewalldErr == nil && strings.TrimSpace(string(state)) == "running"
 }
 
 // Reserve writes the persisted set and safely adds it to the live kernel set.
@@ -87,6 +96,25 @@ func (r Registry) Reserve() error {
 		return err
 	}
 	return reserveKernel(reservedPortsProc, csv)
+}
+
+// KernelReservations reports active reservations when the kernel allows managing them.
+func KernelReservations() (func(int) bool, error) {
+	data, err := os.ReadFile(reservedPortsProc)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Access(reservedPortsProc, 2); err != nil {
+		return nil, err
+	}
+	active, err := mergeRanges(strings.TrimSpace(string(data)), "")
+	if err != nil {
+		return nil, err
+	}
+	return func(port int) bool {
+		merged, err := mergeRanges(active, strconv.Itoa(port))
+		return err == nil && active == merged
+	}, nil
 }
 
 // WriteReservedPorts persists only the manager's non-SSH port reservations.

@@ -42,9 +42,20 @@ func contractFail2ban(t *testing.T, args []string) {
 	f.stub(tmp+"/bin/journalctl", "fail2ban-journalctl")
 	f.stub(tmp+"/bin/fail2ban-client", "fail2ban-fail2ban-client")
 	f.executable(glob(tmp + "/bin/*")...)
-	f.success(f.command(adam, "f2b", "restart"))
-	f.success(f.grep("", "-Fxq", expected, os.Getenv("TEST_LOG")))
-	equal(f, number(f.grep("", "-c", "^systemctl restart -- fail2ban$", os.Getenv("TEST_LOG")).text()), 2)
+	for _, lang := range []string{"en", "zh"} {
+		f.setenv("ADAM_LANG", lang)
+		f.removeAll(os.Getenv("TEST_UPGRADED"), os.Getenv("TEST_LOG"))
+		restart := f.terminal("", adam, "f2b", "restart")
+		f.success(restart)
+		message := "trying to upgrade fail2ban"
+		if lang == "zh" {
+			message = "尝试升级 fail2ban"
+		}
+		f.require(strings.Contains(restart.stdout, message), restart.stdout)
+		f.success(f.grep("", "-Fxq", expected, os.Getenv("TEST_LOG")))
+		equal(f, number(f.grep("", "-c", "^systemctl restart -- fail2ban$", os.Getenv("TEST_LOG")).text()), 2)
+	}
+	f.setenv("ADAM_LANG", "en")
 	f.success(f.grep("", "-q", "^port = 2022$", "/etc/fail2ban/jail.d/adam-sshd.local"))
 	f.success(f.command(adam, "f2b", "bantime", "35"))
 	f.success(f.grep("", "-q", "^bantime = 35m$", "/etc/fail2ban/jail.d/adam-sshd.local"))

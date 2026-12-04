@@ -2881,3 +2881,206 @@ REALITY 伪装站点（须支持 TLS 1.3 + HTTP/2，握手转发到站点的 443
 如果现有二进制兼容，是否跳过下载直接使用？	Reuse the installed binary if it supports the selected options?
 Nowhere Egress 连接信息	Nowhere Egress connection information
 Portal 地址	Portal address
+正式版通道暂无 v6，测试版最新为	There is no stable v6 release. The latest preview is
+Xray 未安装	Xray is not installed
+服务未运行	Service is stopped
+自动维护（保活 / 自动更新）	Automatic maintenance (watchdog / automatic updates)
+查看 tcpfit 状态	View tcpfit status
+回滚 tcpfit 的全部改动	Roll back all tcpfit changes
+检查并更新 tcpfit	Check for tcpfit updates
+恢复为修改前	Restore previous settings
+查看当前 DNS	Show current DNS
+临时禁用（重启恢复）	Disable temporarily (until reboot)
+永久禁用	Disable persistently
+恢复启用	Re-enable
+TCP 调优（tcpfit：按本机实测推导参数，可回滚）	TCP tuning (tcpfit, with local measurements and rollback)
+添加 IP / 网段	Add IP or subnet
+移除 IP / 网段	Remove IP or subnet
+启用 Fail2ban（开机自启）	Enable Fail2ban at boot
+停用 Fail2ban	Disable Fail2ban
+此操作需要交互式终端	This action requires an interactive terminal
+同时删除防火墙里 Snell 端口的放行规则（	Also delete the firewall allow rules for the Snell ports (
+在 Cloudflare Zero Trust 面板复制 Token，也可粘贴完整的 cloudflared service install 命令。	Copy the token from Cloudflare Zero Trust. You can also paste the full cloudflared service install command.
+请选择站点	Choose a site
+找不到站点	Site not found
+请输入域名（如: nhk.example.com）	Enter the domain (e.g. nhk.example.com)
+上游目标地址（如 127.0.0.1:8080 或 https://example.com）	Upstream target (e.g. 127.0.0.1:8080 or https://example.com)
+请选择修改项	Choose what to change
+新的监听端口	New listen port
+PSK（回车沿用主端口；自定义需 12-255 位，仅限字母、数字、- 和 _）:	PSK (Enter to reuse the primary port's key; custom keys must be 12–255 characters: letters, digits, - and _):
+备注含非法字符，请去掉后重试	The remark contains invalid characters. Remove them and retry.
+目标地址（域名、公网 IP 或同区免费内网 IP）	Destination host (domain, public IP, or same-region private IP)
+目标地址（域名或 IP）	Destination host (domain or IP)
+目标端口 (1-65535)	Destination port (1–65535)
+本机监听端口 (1-65535)	Local listen port (1–65535)
+额外目标列表（逗号分隔，格式 host:port,host2:port）	Additional targets (comma-separated host:port pairs)
+负载策略	Load balancing policy
+roundrobin（加权轮询）	roundrobin (weighted round robin)
+iphash（源 IP 哈希）	iphash (hash the source IP)
+各目标权重（逗号分隔，含主目标，如 2,1；回车全部等权 1）	Comma-separated weights including the primary target (e.g. 2,1). Press Enter for equal weights.
+当前机器角色	This machine's role
+中转入口机（向外加密 remote_transport）	Entry relay (encrypt outbound using remote_transport)
+落地出口机（入站解密 listen_transport）	Exit relay (decrypt inbound using listen_transport)
+出站源 IP through（回车默认自动）	Outbound source IP (through; Enter for automatic)
+出站网卡 interface（如 eth1，回车默认自动）	Outbound interface (e.g. eth1; Enter for automatic)
+入站网卡 listen_interface（如 eth0，回车默认自动）	Inbound interface (e.g. eth0; Enter for automatic)
+传输方式	Transport
+无（明文 TCP）	None (plaintext TCP)
+TLS SNI / 域名（如 example.com）	TLS SNI/domain (e.g. example.com)
+WS Path（回车使用随机路径；对端须填写一致）	WS Path (Enter for a random path. Use the same path on the other end.)
+证书文件路径（回车使用 Realm 内置自签）	Certificate file (Enter to use Realm's built-in self-signed certificate)
+私钥文件路径	Private key file
+路径含非法字符	Path contains invalid characters
+向目标发送 Proxy Protocol v2（send_proxy）？	Send Proxy Protocol v2 to the target (send_proxy)?
+接收来源 Proxy Protocol（accept_proxy）？	Accept Proxy Protocol from the source (accept_proxy)?
+启用出站 MPTCP（send_mptcp）？	Enable outbound MPTCP (send_mptcp)?
+启用入站 MPTCP（accept_mptcp）？	Enable inbound MPTCP (accept_mptcp)?
+上一个版本:	Previous version:
+脚本版本:	Manager version:
+确认回退 [y/N]:\s	Confirm rollback [y/N]:\s
+要换版本或恢复跟随最新，请在「安装 / 重装」重新选择通道。	Use Install / Reinstall to change versions or resume tracking releases.
+安装防火墙（自动放行 SSH 与本脚本服务端口）	Install firewall (automatically allow SSH and managed service ports)
+放行端口（TCP / UDP）	Allow ports (TCP / UDP)
+自动续期已就绪：Adam 每日维护定时器运行中	Automatic renewal is ready: the Adam daily maintenance timer is running
+已跳过续期演练，可用 Nowhere 菜单 11 检查证书状态与续期	Renewal dry run skipped. Use Nowhere menu 11 to check certificate status and renewal.
+手动提供的证书需要自行续期	Renew manually supplied certificates yourself
+证书已更新	Certificate updated
+找不到规则	Rule not found
+目标端口模式：	Destination port mode:
+同端口一对一映射（推荐）	Map ports one-to-one (recommended)
+额外目标列表（逗号分隔，回车保持，输入 - 清空）	Additional targets (comma-separated, Enter to keep, - to clear)
+出站源 IP through（回车保持，输入 - 清空）	Outbound source IP through (Enter to keep, - to clear)
+出站网卡 interface（回车保持，输入 - 清空）	Outbound interface (Enter to keep, - to clear)
+入站网卡 listen_interface（回车保持，输入 - 清空）	Inbound listen_interface (Enter to keep, - to clear)
+输入规则序号（回车取消）:	Enter the rule number (Enter to cancel):
+伪装 Host（如 cdn.example.com）	Camouflage Host (e.g. cdn.example.com)
+伪装域名 Host/SNI（如 cdn.example.com）	Camouflage Host/SNI (e.g. cdn.example.com)
+更换证书方式 / 域名	Switch certificate method or domain
+（还没有节点，用「2) 添加节点」创建）	(No nodes yet. Use 2) Add node to create one.)
+需要重启才会切换到新内核。重启后可用本菜单「8) 查看当前状态」确认，再用「1) TCP 调优」启用 BBR	Reboot to switch to the new kernel. Then use 8) View current status to verify it and 1) TCP tuning to enable BBR.
+备份文件路径（.tgz 或 .tgz.enc）:	Backup file path (.tgz or .tgz.enc):
+第 5 步：安装前端口占用检测	Step 5: Check port availability
+第 6 步：下载 Nowhere 二进制	Step 6: Download the Nowhere binary
+第 7–8 步：安装系统依赖并申请 TLS 证书	Steps 7–8: Install system dependencies and request a TLS certificate
+第 7 步：配置 TLS 证书	Step 7: Configure the TLS certificate
+第 9 步：保存配置并创建系统服务	Step 9: Save configuration and create the service
+第 10 步：启动系统服务并检查监听端口	Step 10: Start the service and verify listeners
+第 11 步：同步防火墙与保留端口	Step 11: Sync firewall rules and reserved ports
+域名（须已解析到本机）	Domain (must already resolve to this machine)
+本机现有二进制版本过低或无法识别（Egress 需要兼容的 Nowhere v3），将下载最新版	The installed binary is incompatible or unrecognized. Egress needs Nowhere v3, so the latest supported release will be downloaded.
+已被其他进程占用，服务仍可能无法绑定此端口。	is occupied by another process. The service may still be unable to bind it.
+忽略占用强制继续？	Ignore the occupied port and continue?
+Snell 恢复未完成，请根据日志排查	Snell recovery did not complete. Check the logs.
+补装 python3-systemd 并重试 systemd 后端 ...	Installing python3-systemd and retrying the systemd backend ...
+续期客户端：	Renewal client:
+证书同步：运行副本与源证书一致	Certificate sync: the deployed certificate matches the source
+证书同步：需要处理，请检查源证书和运行副本	Certificate sync needs attention. Check the source and deployed certificate.
+每日维护会同步更新的证书并重启 Nowhere	Daily maintenance syncs changed certificates and restarts Nowhere
+每日维护会同步证书，请手动重启 Nowhere 服务	Daily maintenance syncs certificates. Restart Nowhere manually.
+最近的证书维护事件：	Latest certificate maintenance event:
+未检测到服务管理器，已恢复配置与权限，请手动重启相关服务	Restored configuration and permissions. No service manager was detected, so restart the affected services manually.
+移除定时器后，Nowhere 和 Xray 的计划证书同步与续期将停止；请在到期前手动续期或重装定时器	Removing the timers stops scheduled certificate sync and renewal for Nowhere and Xray. Renew manually before expiry or reinstall the timers.
+请检查服务状态：	Check service status:
+将下载最新版	Downloading the latest release
+停用 Fail2ban 失败	Failed to stop Fail2ban
+已修复	Repaired
+修复失败，请查看日志：	Repair failed; check the logs:
+修复失败，请检查服务状态：	Repair failed; check the service status:
+未检测到已安装的服务组件，已刷新共享维护配置	No installed service components detected; refreshed shared maintenance configuration
+个组件已修复	component(s) repaired
+已添加配置，未启动服务	Configuration added; service not started
+从官方仓库拉取最新版并安装到 /usr/local/bin/tcpfit？	Download the latest version from the official repository and install it at /usr/local/bin/tcpfit?
+需要对外提供服务的端口，请用「3) 放行端口」添加后再启用	Use "3) Allow ports" for any service that must stay reachable before enabling the firewall.
+ufw 安装失败，请检查软件源和网络	UFW installation failed; check the package repositories and network.
+尚未安装 ufw，请在防火墙菜单选择「1) 安装防火墙」或运行 adam fw install	UFW is missing; select "1) Install firewall" in the firewall menu or run adam fw install.
+当前没有由本脚本管理的服务端口需要放行	No managed service ports need firewall rules.
+证书申请失败：检查 DNS 服务商的凭证与域名归属	Certificate issuance failed: check DNS provider credentials and domain ownership.
+接替为主配置，原附加端口的端口号与 PSK 保持不变	will become the main configuration and retain its port number and PSK.
+选定端口不在上述 Snell 配置中	The selected port is absent from the Snell configurations listed above.
+当前 SSH 会话使用 IPv6，禁用后会立即断开，之后只能用 IPv4 登录	This SSH session uses IPv6. Disabling IPv6 will immediately disconnect it, and subsequent logins require IPv4.
+第 13 步：快捷命令校验	Step 13: Check shortcut commands
+快捷命令安装失败：请检查安装目录是否可写，并确认 adam-core 存在	Shortcut installation failed. Check that the installation directory is writable and adam-core is present.
+正在下载并校验 tcpfit...	Downloading and verifying tcpfit...
+更新 tcpfit？	Update tcpfit?
+tcpfit 下载或校验失败，请检查 GitHub 网络和仓库 SHA256SUMS	Failed to download or verify tcpfit. Check connectivity to GitHub and the repository's SHA256SUMS.
+证书文件已验证并部署	Certificate files verified and deployed.
+自签指纹已写入 /etc/nowhere/tls-pin.txt，请同步更新 Vector/Egress 的 pin=	Self-signed fingerprint saved to /etc/nowhere/tls-pin.txt. Update pin= on Vector/Egress.
+签发失败，请检查 Cloudflare 凭证、域名归属和 Token 的 Zone:DNS:Edit 权限	Issuance failed. Check Cloudflare credentials, domain ownership and the token's Zone:DNS:Edit permission.
+连接串格式：	Connection URL formats:
+安装草稿无法安全读取，已忽略	The installer could not safely read the draft and skipped it.
+从头填写安装配置？	Enter the installation settings from scratch?
+查看服务日志：	Check the service logs:
+查看服务状态：	Check the service status:
+正在获取证书 SHA-256 指纹...	Reading the certificate SHA-256 fingerprint...
+未能获取指纹，请检查 Portal 是否已启动	Fingerprint unavailable. Check whether the Portal is running.
+Nowhere 修复失败	Nowhere repair failed
+可用 Nowhere 菜单 13 或 adam nowhere update 升级	To upgrade, use Nowhere menu 13 or run adam nowhere update.
+开启自动更新	Enable automatic updates
+beta - 跟随测试版和正式版	beta - Follow previews and stable releases
+stable - 仅跟随正式版	stable - Follow stable releases only
+Snell 每日检查所选通道的新版本，启动失败会自动回滚	Snell checks the selected channel daily and rolls back if the service fails to start.
+查看更新记录：adam maintain-log	View update history with adam maintain-log.
+Realm 一键修复	Realm one-click repair
+下载 Realm	Downloading Realm
+Realm 服务操作失败	Realm service operation failed
+Xray 修复失败	Xray repair failed
+未能添加 Xray 节点	Could not add the Xray node
+请在 CDN 将回源端口指向节点监听端口（Cloudflare 可用 Origin Rules），并开启 gRPC / HTTP/2 回源	Point the CDN origin port at the node listener (use Origin Rules in Cloudflare) and enable gRPC / HTTP/2 to the origin.
+转发规则未能应用，请检查 Xray 配置	Could not apply the forwarding rule. Check the Xray configuration.
+Caddy 一键修复	Caddy one-click repair
+Cloudflare Tunnel 一键修复	Cloudflare Tunnel one-click repair
+反代站点变更失败，请检查 Caddy 配置	Could not apply the site change. Check the Caddy configuration.
+此规则包含当前 SSH 端口	This rule includes an SSH port currently in use.
+已配置（长度 %d）	Configured (length %d)
+来自环境变量（长度 %d）	From the environment (length %d)
+尚未安装 Fail2ban，请运行 adam f2b install	Fail2ban is missing. Run adam f2b install.
+无法读取 Fail2ban 封禁列表，请检查服务状态或运行 adam f2b on	Could not read the Fail2ban ban list. Check service status or run adam f2b on.
+Fail2ban 软件包安装失败，请检查软件源和网络	Fail2ban package installation failed. Check package sources and network connectivity.
+正在查询 Adam 官方发布并准备下载...	Looking up the official Adam release before downloading...
+Adam 更新失败，请检查网络、官方发布与上方校验信息	Adam update failed. Check the network, the official release, and reported verification errors.
+已设为 %s 优先。对新启动的程序生效，已运行的服务需要重启。	Set %s as preferred. New programs use the setting immediately. Restart running services to apply it.
+DNS 设置失败，请检查配置路径的写权限和挂载状态	Could not set DNS. Check write permissions and mounts for the configuration paths.
+DNS 恢复失败，请检查配置路径的写权限和挂载状态	Could not restore DNS. Check write permissions and mounts for the configuration paths.
+ARM 主机可使用「TCP 调优」配置发行版内核支持的 BBR 和队列规则	On ARM, use TCP tuning to configure BBR and queuing rules supported by your distribution kernel.
+依赖安装失败，请检查软件源与网络	Dependency installation failed. Check package sources and network connectivity.
+已恢复原有 XanMod 软件源配置	Restored the original XanMod repository configuration.
+检查到可启动的发行版内核：%s	Found a bootable distribution kernel: %s
+新版本失败，已回滚到旧二进制	The new version failed and the previous binary was restored.
+首次安装失败，已删除新二进制	First-time installation failed and the new binary was removed.
+Realm 安装或更新失败	Realm installation or update failed
+Xray 安装或更新失败	Xray installation or update failed
+无 init 环境，Realm 配置已保存，服务未启动	No init system. Realm configuration saved without starting the service.
+无 init 环境，Caddy 配置已保存，服务未启动	No init system. Caddy configuration saved without starting the service.
+无 init 环境，Xray 配置校验通过，服务未启动	No init system. Xray configuration validated without starting the service.
+无 init 环境，Snell 服务未启动	No init system. The Snell service was left stopped.
+候选二进制已通过发布校验与试运行	The candidate binary passed release verification and a trial run.
+Snell 端口未能全部通过健康检查，请检查各附加实例的日志	Some Snell ports failed the health check. Review the logs for the extra instances.
+Snell 尚未安装，请运行 adam snell install	Snell is missing. Run adam snell install.
+Snell 更新失败	Snell update failed
+Snell 主端口配置未能应用	Could not apply the Snell primary port configuration
+Snell 附加端口未能应用	Could not apply the Snell additional port configuration
+Snell 端口删除失败	Could not delete the Snell port
+已写入 cron 维护任务：	Wrote the maintenance cron schedule:
+未检测到可用的维护调度器，可手动执行 adam maintain 或 adam watchdog	No maintenance scheduler found. Run adam maintain or adam watchdog manually.
+缺少自签证书指纹，无法生成可用的 Vector/Egress 连接串。请启动 Portal 后用 Nowhere 菜单 4 或 pz 重试。	A self-signed fingerprint is required for usable Vector/Egress links. Start Portal and retry from Nowhere menu 4 or with pz.
+新版本启动失败并已回滚到上一版本	The new version failed to start and the previous version was restored.
+Nowhere 版本切换失败	Nowhere version change failed
+未检测到 ufw 或 firewalld。可使用主菜单 5 安装防火墙，并检查云安全组是否放行服务端口。	Neither UFW nor firewalld was found. Use main menu 5 to install the firewall and check that cloud security groups allow the service ports.
+如使用云安全组，请确认已根据连接信息放行服务端口。	If you use cloud security groups, check that they allow the ports listed in the connection details.
+Xray 尚未安装，请运行 adam xray install	Xray is missing. Run adam xray install.
+未检测到 Adam 安装的 Xray 二进制。卸载仍会检查残留的服务单元。	The Adam-managed Xray binary was not found. Uninstall will still check for leftover service units.
+Xray 节点变更失败	Xray node change failed
+新版本未能生效，正在回滚到上一版本	The new version could not be activated. Rolling back to the previous version.
+XanMod 仓库没有当前发行版的软件包，未写入软件源	The XanMod repository has no package for this distribution. No repository configuration was written.
+软件源中没有与本机指令集和发行版兼容的 XanMod 内核包	The repository has no XanMod kernel package compatible with this CPU instruction set and distribution.
+tcp / TLS - UDP 受限时可用。每条 Flow 独占一条 TLS 连接，出口机维护预建连接池（需要 ≥ v3.3.0）	tcp / TLS - Use it when UDP is restricted. Each flow uses its own TLS connection, and Egress maintains a warm connection pool (requires ≥ v3.3.0).
+Snell SHA-256（本地计算，官方未提供摘要）：	Snell SHA-256 (computed locally for audit because upstream publishes no digest):
+无法记录 Snell SHA-256：	Could not record the Snell SHA-256:
+现有证书匹配且至少剩余 15 天有效期，跳过重新签发	The existing certificate matches and has at least 15 days left. Skipping reissuance.
+现有证书剩余有效期不足 15 天，将重新签发	The existing certificate has less than 15 days left. Reissuing it.
+现有证书的续期方式不同，将重新签发以切换续期方式	Reissuing the existing certificate to switch renewal methods.
+检测到匹配域名且至少剩余 15 天的证书，是否复用？	Reuse the matching certificate with at least 15 days left?
+IPv6 外网探测失败。请检查 IPv6 路由，或运行 adam tune prefer ipv4 手动优先使用 IPv4。	The IPv6 internet probe failed. Check IPv6 routing or run adam tune prefer ipv4 to prefer IPv4 manually.
+系统 CA 证书链验证未通过。请检查 fullchain.pem 是否包含中间证书；自签证书或 CDN 私有回源证书可能出现此提示。	System CA chain verification failed. Check that fullchain.pem includes the intermediates. Self-signed or private CDN origin certificates may produce this warning.
+未检测到已启用的防火墙。请检查云安全组是否放行服务端口。	No active firewall was detected. Check that your cloud security group allows the service ports.
+是否运行 adam fw on，先放行 SSH 和服务端口，再确认启用 ufw？	Run adam fw on to allow SSH and service ports before confirming UFW activation?

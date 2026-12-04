@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
+	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 )
 
@@ -49,9 +51,25 @@ func handleMaintenanceSettings(args []string, stdout, stderr io.Writer, opts cli
 }
 
 func (m maintenanceUI) runNow() int {
+	g := guide{m.out, m.ui, m.loc}
+	interactive := m.ui.IsTerminal() && !m.opts.NonInteractive
+	if interactive {
+		g.print("立即执行一次每日维护（脚本自更新 / Snell / Xray 更新检查）...")
+	}
 	daily := handleMaintenanceJob("maintain", m.out, m.err)
-	watchdog := handleMaintenanceJob("watchdog", m.out, m.err)
-	return max(daily, watchdog)
+	if interactive {
+		g.print("", "立即执行一次保活巡检...")
+	}
+	var loc *i18n.Localizer
+	if interactive {
+		loc = &m.loc
+	}
+	watchdog := runMaintenanceJob("watchdog", m.out, m.err, loc)
+	status := max(daily, watchdog)
+	if interactive && status == 0 {
+		g.print("执行完毕")
+	}
+	return status
 }
 
 func (m maintenanceUI) setting(args []string) error {
@@ -78,7 +96,7 @@ func (m maintenanceUI) setting(args []string) error {
 			if err != nil {
 				return err
 			}
-			manager := maintenanceManager(executable, m.out, m.err)
+			manager := maintenanceManager(executable, m.out, m.err, nil)
 			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 			defer cancel()
 			enabled, err := manager.SetPreference(ctx, p, args[1])
@@ -114,7 +132,7 @@ func (m maintenanceUI) githubToken(args []string) error {
 	}
 	var token string
 	if len(args) != 0 && args[0] == "status" {
-		source, err := maintenance.GitHubTokenConfigured()
+		source, _, err := maintenance.GitHubTokenConfigured()
 		if err != nil {
 			return err
 		}
@@ -128,7 +146,19 @@ func (m maintenanceUI) githubToken(args []string) error {
 		if m.opts.NonInteractive || !m.ui.IsTerminal() {
 			return fmt.Errorf("GitHub token entry requires a terminal")
 		}
-		var err error
+		g := guide{m.out, m.ui, m.loc}
+		g.heading("配置只读 GitHub Token（可选）")
+		g.print("仅对 https://api.github.com/ 注入 Bearer Token，避免共享 VPS 出口 IP 触发 60 次/小时匿名限流；留空输入 clear 可清除")
+		source, length, err := maintenance.GitHubTokenConfigured()
+		if err != nil {
+			return err
+		}
+		switch source {
+		case "environment":
+			fmt.Fprintf(m.out, m.loc.T("来自环境变量（长度 %d）")+"\n", length)
+		case "saved":
+			fmt.Fprintf(m.out, m.loc.T("已配置（长度 %d）")+"\n", length)
+		}
 		token, err = m.ui.Secret(m.loc.T("输入只读 GitHub Token（或输入 clear 清除，直接回车取消）:") + " ")
 		if err != nil {
 			return err
@@ -140,11 +170,27 @@ func (m maintenanceUI) githubToken(args []string) error {
 		if token == "clear" {
 			token = ""
 		}
+		if token != "" && !netdl.ValidGitHubToken(token) {
+			return fmt.Errorf("%s", m.loc.T("Token 格式无效（仅允许字母/数字/_.-，长度 10-256）"))
+		}
 	}
-	return maintenance.SaveGitHubToken(context.Background(), token)
+	if err := maintenance.SaveGitHubToken(context.Background(), token); err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		message := "GitHub Token 已保存（0600 权限，仅对 api.github.com 生效）"
+		if token == "" {
+			message = "已清除 GitHub Token"
+		}
+		fmt.Fprintln(m.out, m.loc.T(message))
+	}
+	return nil
 }
 
 func (m maintenanceUI) notification(args []string) error {
+	if len(args) == 0 && m.ui.IsTerminal() && !m.opts.NonInteractive {
+		return m.notificationWizard()
+	}
 	provider := "status"
 	if len(args) > 1 {
 		return fmt.Errorf("usage: adam maintain notify [status|telegram|bark|webhook|toggle|test]")
@@ -162,11 +208,19 @@ func (m maintenanceUI) notification(args []string) error {
 		return nil
 	case "test":
 		if handleMaintenanceAlerts("notify-test", m.out, m.err) != 0 {
-			return fmt.Errorf("notification test failed")
+			return fmt.Errorf("%s", m.loc.T("测试通知发送失败，请检查配置与网络"))
 		}
+		fmt.Fprintln(m.out, m.loc.T("测试通知发送成功"))
 		return nil
 	case "toggle":
-		return maintenance.SaveNotification(context.Background(), provider, "", "")
+		if err := maintenance.SaveNotification(context.Background(), provider, "", ""); err != nil {
+			return err
+		}
+		_, enabled, err := maintenance.NotificationStatus()
+		if err == nil {
+			fmt.Fprintln(m.out, m.loc.T("告警推送已切换为:"), m.loc.T(onOff(enabled)))
+		}
+		return err
 	case "telegram", "bark", "webhook":
 		if m.opts.NonInteractive || !m.ui.IsTerminal() {
 			return fmt.Errorf("notification credentials require a terminal")
@@ -174,24 +228,57 @@ func (m maintenanceUI) notification(args []string) error {
 		var chat string
 		label := "输入 Webhook 地址（须以 https:// 开头）:"
 		if provider == "telegram" {
-			label = "Telegram Bot Token"
+			label = "输入 Telegram Bot Token（格式 123456:ABC...）:"
 		} else if provider == "bark" {
-			label = "Bark URL"
+			label = "输入 Bark 推送地址（须以 https:// 开头）:"
 		}
 		secret, err := m.ui.Secret(m.loc.T(label) + " ")
 		if err != nil || secret == "" {
 			return err
 		}
 		if provider == "telegram" {
-			chat, err = m.ui.Line("Telegram Chat ID: ")
+			chat, err = m.ui.Line(m.loc.T("输入 Chat ID（数字，群组可带负号）:") + " ")
 			if err != nil {
 				return err
 			}
 		}
-		return maintenance.SaveNotification(context.Background(), provider, strings.TrimSpace(secret), strings.TrimSpace(chat))
+		if err := maintenance.SaveNotification(context.Background(), provider, strings.TrimSpace(secret), strings.TrimSpace(chat)); err != nil {
+			return err
+		}
+		messages := map[string]string{
+			"telegram": "Telegram 通知已保存（0600 权限）",
+			"bark":     "Bark 通知已保存（0600 权限）",
+			"webhook":  "Webhook 通知已保存（0600 权限）",
+		}
+		fmt.Fprintln(m.out, m.loc.T(messages[provider]))
+		return nil
 	default:
 		return fmt.Errorf("unknown notification command %q", provider)
 	}
+}
+
+func (m maintenanceUI) notificationWizard() error {
+	g := guide{m.out, m.ui, m.loc}
+	g.heading("运维告警通知设置（Telegram / Bark / Webhook）")
+	kind, enabled, err := maintenance.NotificationStatus()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(m.out, m.loc.T("当前状态:"), m.loc.T(onOff(enabled)), m.loc.T("通道:"), firstValue(kind, m.loc.T("未配置")))
+	selection, err := g.choose(menuDivider, "0",
+		choice{"telegram", "配置 Telegram Bot 通知"},
+		choice{"bark", "配置 Bark 推送（HTTPS）"},
+		choice{"webhook", "配置通用 HTTPS Webhook"},
+		choice{"test", "发送测试通知"},
+		choice{"toggle", "开启 / 关闭告警推送"},
+		choice{"0", "返回"})
+	if err == io.EOF || selection == "0" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return m.notification([]string{selection})
 }
 
 func (m maintenanceUI) menu() error {
@@ -212,11 +299,9 @@ func (m maintenanceUI) menu() error {
 	command := func(args ...string) func() error {
 		return func() error {
 			// Preserve CLI flags while invoking the shared command handlers.
-			opts := append([]string{"--lang", m.loc.Lang}, args...)
-			if m.opts.AssumeYes {
-				opts = append(opts, "--yes")
-			}
-			if run(opts, m.out, m.err) != 0 {
+			opts := m.opts
+			opts.Args = args
+			if dispatch(opts, i18n.DefaultLangFile, m.loc, m.out, m.err) != 0 {
 				return fmt.Errorf("adam %s failed", strings.Join(args, " "))
 			}
 			return nil
@@ -231,25 +316,22 @@ func (m maintenanceUI) menu() error {
 	choices[15] = choice{label: "一键诊断", action: command("doctor")}
 	choices[16] = choice{label: "清理日志（保留 200M）", action: command("log-cleanup")}
 	choices[17] = choice{label: "全局一键修复（全部组件 / 权限 / 证书 / 防火墙）", action: command("repair")}
-	choices[19] = choice{label: "告警通知设置（Telegram / Bark / Webhook）", action: func() error {
-		answer, err := m.ui.Line("telegram / bark / webhook / test / toggle / status [status]: ")
-		if err != nil {
-			return err
-		}
-		if answer == "" {
-			answer = "status"
-		}
-		return m.notification([]string{answer})
-	}}
+	choices[19] = choice{label: "告警通知设置（Telegram / Bark / Webhook）", action: m.notificationWizard,
+		state: func() (bool, error) { _, enabled, err := maintenance.NotificationStatus(); return enabled, err }}
 	choices[20] = choice{label: "导出多客户端配置（Mihomo / sing-box / Surge）", action: command("export")}
 	choices[21] = choice{label: "配置只读 GitHub Token（提升 API 限额）", action: func() error { return m.githubToken(nil) }}
 	for {
-		fmt.Fprintln(m.out, m.loc.T("自动维护"))
+		g := guide{m.out, m.ui, m.loc}
+		g.menuHeading("自动维护（保活 / 自动更新）")
+		timers := doctor.Collect(doctor.Options{}).Timers
+		fmt.Fprintln(m.out, m.loc.T("保活巡检定时器")+":", menuState(m.loc, timers.Watchdog),
+			m.loc.T("每日维护定时器")+":", menuState(m.loc, timers.Maintain))
+		g.print(menuDivider)
 		for i, entry := range choices[1:] {
 			label := m.loc.T(entry.label)
 			if entry.state != nil {
 				if enabled, err := entry.state(); err == nil {
-					label += " [" + onOff(enabled) + "]"
+					label += " [" + m.loc.T(onOff(enabled)) + "]"
 				}
 			}
 			fmt.Fprintf(m.out, "  %d) %s\n", i+1, label)
@@ -267,6 +349,11 @@ func (m maintenanceUI) menu() error {
 			if err := choices[i].action(); err != nil {
 				fmt.Fprintln(m.err, err)
 			}
+			if err := g.pause(); err != nil {
+				return nil
+			}
+		} else {
+			g.print("无效选择")
 		}
 	}
 }

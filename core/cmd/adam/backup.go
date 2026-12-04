@@ -14,6 +14,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/backup"
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
+	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 )
 
@@ -52,7 +53,12 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 		return fmt.Errorf("%s", usage)
 	}
 
-	ui := prompt.New(os.Stdin, stderr)
+	ui := opts.prompter(stderr)
+	interactive := ui.IsTerminal() && !opts.NonInteractive
+	g := guide{stdout, ui, loc}
+	if interactive {
+		g.heading("备份全部配置")
+	}
 	passphrase := os.Getenv("ADAM_BACKUP_PASSPHRASE")
 	if !customPaths && !encrypt {
 		switch {
@@ -131,6 +137,18 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 	path, err := backup.Create(rootDir, dir, passphrase)
 	if path != "" {
 		fmt.Fprintf(stdout, "%s: %s\n", loc.T("备份完成"), path)
+		if interactive && err == nil {
+			if passphrase == "" {
+				g.print("（只留最近 5 份）", "备份含共享密钥与证书私钥，只能放本机，勿外发、勿传网盘",
+					"注意：定时器单元文件不在备份中，异机恢复后需重装定时器（自动维护菜单 11）")
+			} else {
+				g.print("（AES-256-CBC PBKDF2，只留最近 5 份）",
+					"注意：请妥善牢记加密口令，遗忘后无法恢复；定时器单元文件不在备份中，异机恢复后需重装定时器（自动维护菜单 11）")
+			}
+		}
+	}
+	if err != nil && interactive {
+		return fmt.Errorf("%s: %w", loc.T("备份打包或加密失败"), err)
 	}
 	return err
 }
@@ -161,10 +179,16 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 		}
 	}
 	live := !validateOnly && root == "" && !customRoot
-	ui := prompt.New(os.Stdin, stderr)
+	ui := opts.prompter(stderr)
+	if live && ui.IsTerminal() && !opts.NonInteractive {
+		g := guide{stdout, ui, loc}
+		g.heading("恢复配置")
+	}
 	if live && archive == "" && ui.IsTerminal() && !opts.NonInteractive {
 		var err error
-		archive, err = ui.Line(loc.T("备份文件路径") + " ")
+		dir := firstValue(os.Getenv("ADAM_BACKUP_DIR"), "/root")
+		fmt.Fprintln(stdout, loc.T("例如："), filepath.Join(dir, "adam-backup-*.tgz"))
+		archive, err = ui.Line(loc.T("备份文件路径（.tgz 或 .tgz.enc）:") + " ")
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -183,6 +207,13 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 		root, err = isolatedRoot(root)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
+	interactive := live && ui.IsTerminal() && !opts.NonInteractive
+	if interactive {
+		if _, err := os.Stat(archive); os.IsNotExist(err) {
+			fmt.Fprintln(stderr, loc.T("找不到备份文件："), archive)
 			return 1
 		}
 	}
@@ -209,6 +240,9 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 		defer os.RemoveAll(tmp)
 		work = filepath.Join(tmp, "backup.tgz")
 		if err := backup.DecryptFile(archive, work, passphrase); err != nil {
+			if interactive {
+				fmt.Fprintln(stderr, loc.T("解密失败（口令错误或文件损坏）"))
+			}
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -244,7 +278,11 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	manager := maintenanceManager(executable, stdout, stderr)
+	var progress func(string, ...any)
+	if ui.IsTerminal() && !opts.NonInteractive {
+		progress = (guide{stdout, ui, loc}).serviceProgress
+	}
+	manager := maintenanceManager(executable, stdout, stderr, progress)
 	cancelled := errors.New("restore cancelled")
 	err = manager.Restore(ctx, work, func(names []string) error {
 		for _, name := range names[:min(len(names), 20)] {
@@ -269,11 +307,46 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 	case errors.Is(err, cancelled):
 		fmt.Fprintln(stdout, loc.T("已取消"))
 	case err == nil:
-		fmt.Fprintln(stdout, loc.T("恢复完成（已重启启用的服务）"))
+		if manager.Control.Init == "none" {
+			fmt.Fprintln(stdout, loc.T("未检测到服务管理器，已恢复配置与权限，请手动重启相关服务"))
+		} else {
+			fmt.Fprintln(stdout, loc.T("恢复完成（已重启启用的服务）"))
+		}
 	default:
+		if ui.IsTerminal() && !opts.NonInteractive {
+			printRestoreServiceHints(stderr, loc, manager.Control.Init, err)
+		}
 		return err
 	}
 	return nil
+}
+
+func printRestoreServiceHints(out io.Writer, loc i18n.Localizer, init string, err error) {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, child := range joined.Unwrap() {
+			printRestoreServiceHints(out, loc, init, child)
+		}
+		return
+	}
+	var failed *maintenance.RestoreServiceError
+	if !errors.As(err, &failed) {
+		return
+	}
+	label := map[string]string{
+		"nowhere": "Nowhere 服务恢复后重载失败，请检查日志",
+		"realm":   "Realm 服务恢复后重载失败，请检查日志",
+		"caddy":   "Caddy 服务恢复后重载失败，请检查日志",
+		"tunnel":  "cloudflared 服务恢复后启动失败，请检查日志",
+	}[failed.Component]
+	if label != "" {
+		fmt.Fprintln(out, loc.T(label))
+	}
+	switch init {
+	case "systemd":
+		fmt.Fprintln(out, failed.Unit, loc.T("重启失败，请看 journalctl -u"), failed.Unit)
+	case "openrc":
+		fmt.Fprintln(out, loc.T("请检查服务状态："), "rc-service", failed.Unit, "status")
+	}
 }
 
 // isolatedRoot resolves the longest existing parent and verifies the effective root.

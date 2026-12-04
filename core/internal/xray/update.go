@@ -31,6 +31,13 @@ type InstallOptions struct {
 	Reinstall          bool
 	ConfirmPrerelease  func(tag string) (bool, error)
 	Resolved           func(tag string)
+	ReviewUpdate       func(current, latest string, prerelease bool) (bool, error)
+}
+
+// LatestVersion reports the newest release in the requested update channel.
+func LatestVersion(ctx context.Context, channel string) (string, error) {
+	release, err := newestRelease(ctx, netdl.New(), channel != "prerelease")
+	return release.Tag, err
 }
 
 func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
@@ -113,6 +120,16 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 	if err != nil {
 		return "", err
 	}
+	if options.ReviewUpdate != nil {
+		current, err := Version(ctx)
+		if err != nil {
+			return "", err
+		}
+		ok, err := options.ReviewUpdate(current, release.Tag, release.Prerelease)
+		if err != nil || !ok {
+			return "", err
+		}
+	}
 	if existing && (automatic || !options.Reinstall && options.Tag == "" && options.Channel == "" && options.Host == "" && options.Auto == nil) {
 		current, err := binaryVersion(ctx, binary)
 		if err != nil {
@@ -134,6 +151,7 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 	if err != nil {
 		return "", &netdl.DownloadError{Err: err}
 	}
+	ctl.Report("SHA256 校验通过（官方 .dgst）")
 	nodes, err := loadNodes()
 	if err != nil {
 		return "", err
@@ -196,6 +214,7 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 		}
 		if !automatic {
 			if !hasData("geoip.dat") || !hasData("geosite.dat") {
+				ctl.Report("geo 数据缺失：本次安装先不开启大陆拦截，稍后用 Xray 菜单 15 再开")
 				values["XRAY_CN_BLOCK"] = "0"
 			} else if values["XRAY_CN_BLOCK"] == "" {
 				values["XRAY_CN_BLOCK"] = "1"
@@ -247,8 +266,11 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if err := service.UpgradeBinaryWithCommit(binary, candidate, binary+".previous", restart, health, commit); err != nil {
+	if err := ctl.UpgradeBinaryWithCommit(binary, candidate, binary+".previous", restart, health, commit); err != nil {
 		return "", err
+	}
+	if existing && shouldRun {
+		ctl.Report("现有节点已随新内核重启")
 	}
 	return release.Tag, nil
 }

@@ -29,6 +29,11 @@ func Version(ctx context.Context) (string, error) {
 	return "v" + strings.TrimPrefix(v, "v"), nil
 }
 
+func LatestRelease(ctx context.Context) (string, error) {
+	release, err := netdl.New().GitHubRelease(ctx, repository, "")
+	return release.Tag, err
+}
+
 func ReleaseTags(ctx context.Context) ([]string, error) {
 	releases, err := netdl.New().GitHubReleases(ctx, repository)
 	if err != nil {
@@ -43,7 +48,7 @@ func ReleaseTags(ctx context.Context) ([]string, error) {
 	return tags, nil
 }
 
-func Update(ctx context.Context, ctl service.Controller, options InstallOptions) (previous, version string, err error) {
+func Update(ctx context.Context, ctl service.Controller, options InstallOptions, review func(options *InstallOptions, current, latest string) (bool, error)) (previous, version string, err error) {
 	lease, err := hostLock(ctx)
 	if err != nil {
 		return "", "", err
@@ -63,6 +68,12 @@ func Update(ctx context.Context, ctl service.Controller, options InstallOptions)
 		latest, err := netdl.New().GitHubRelease(ctx, repository, "")
 		if err != nil {
 			return "", "", err
+		}
+		if review != nil {
+			ok, err := review(&options, previous, latest.Tag)
+			if err != nil || !ok {
+				return previous, "", err
+			}
 		}
 		from, fromErr := netdl.ParseVersion(previous)
 		to, toErr := netdl.ParseVersion(latest.Tag)
@@ -172,21 +183,27 @@ func Links(ctx context.Context, init string) (sharelink.Links, error) {
 }
 
 func Fingerprint(ctx context.Context, init string) (string, error) {
+	pin, _, err := FingerprintSource(ctx, init)
+	return pin, err
+}
+
+func FingerprintSource(ctx context.Context, init string) (string, bool, error) {
 	if Role() == "egress" {
-		return "", fmt.Errorf("fingerprint is available on the Nowhere Portal")
+		return "", false, fmt.Errorf("fingerprint is available on the Nowhere Portal")
 	}
 	values, err := Settings("portal")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if values["TLS_MODE_VALUE"] == "2" {
 		path := values["CRT_RUNTIME_VALUE"]
 		if path == "" {
 			path = values["CRT_VALUE"]
 		}
-		return cert.FingerprintSHA256(path)
+		pin, err := cert.FingerprintSHA256(path)
+		return pin, false, err
 	}
-	return probe.RefreshPin(ctx, init)
+	return probe.RefreshPinSource(ctx, init)
 }
 
 func Restart(ctx context.Context, ctl service.Controller) error {
@@ -254,7 +271,13 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 			return err
 		}
 	}
-	files := []string{binary, binary + ".previous", unitPath(ctl.Init), runtimeFile, probe.PinPath}
+	const hooks = "/etc/letsencrypt/renewal-hooks/"
+	files := []string{
+		binary, binary + ".previous", unitPath(ctl.Init), runtimeFile, probe.PinPath, dir + "/role",
+		dir + "/cert-sync.sh", dir + "/.cert-restart-pending", hooks + "deploy/adam-sync-nowhere.sh", hooks + "deploy/restart-nowhere.sh",
+		hooks + "pre/stop-nowhere.sh", hooks + "post/start-nowhere.sh",
+		"/run/nowhere-stopped-by-certbot", "/run/nowhere-certbot-renewing",
+	}
 	for _, path := range files {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err

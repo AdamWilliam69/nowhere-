@@ -45,6 +45,9 @@ func (n nowhereCLI) portalReport(ctx context.Context, version string, complete b
 	fmt.Fprint(n.out, report.String())
 	if linkErr != nil {
 		g.print("生成失败：未能获取到有效的连接参数，可稍后用 pz 重试")
+		if pin == "" && values["TLS_MODE_VALUE"] == "1" && (values["GENERATE_VECTOR_VALUE"] == "1" || values["GENERATE_EGRESS_VALUE"] == "1") {
+			g.print("缺少自签证书指纹，无法生成可用的 Vector/Egress 连接串。请启动 Portal 后用 Nowhere 菜单 4 或 pz 重试。")
+		}
 	}
 	if !complete {
 		return nil

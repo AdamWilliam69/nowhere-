@@ -16,7 +16,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
-func handleCoreUpdate(action string, args []string, out, stderr io.Writer, loc i18n.Localizer) int {
+func handleCoreUpdate(action string, args []string, out, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	if action == "internal-release" {
 		fmt.Fprintln(out, selfupdate.Identity())
 		return 0
@@ -25,8 +25,11 @@ func handleCoreUpdate(action string, args []string, out, stderr io.Writer, loc i
 	flags.SetOutput(stderr)
 	tag := flags.String("tag", "", "official Adam release tag")
 	var directory *string
+	var force bool
 	if action == "install-core" {
 		directory = flags.String("dir", "/usr/local/bin", "installation directory")
+	} else {
+		flags.BoolVar(&force, "force", false, "allow reinstalling the current official version")
 	}
 	if err := flags.Parse(args); err == flag.ErrHelp {
 		return 0
@@ -36,6 +39,11 @@ func handleCoreUpdate(action string, args []string, out, stderr io.Writer, loc i
 	if os.Getenv("ADAM_ROOT_PREFIX") != "" {
 		fmt.Fprintln(stderr, "Adam installation and updates require a live host")
 		return 1
+	}
+	interactive := directory == nil && !opts.NonInteractive && opts.prompter(stderr).IsTerminal()
+	if interactive {
+		fmt.Fprintln(out, loc.T("更新管理脚本"))
+		fmt.Fprintln(out, loc.T("正在查询 Adam 官方发布并准备下载..."))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
 	defer cancel()
@@ -47,11 +55,16 @@ func handleCoreUpdate(action string, args []string, out, stderr io.Writer, loc i
 				*tag = selfupdate.ReleaseTag
 			}
 			err = selfupdate.Install(ctx, source, *directory, *tag)
+		} else if force {
+			version, err = selfupdate.Reinstall(ctx, source, strings.TrimSuffix(CoreVersion, "-core"), *tag)
 		} else {
 			version, err = selfupdate.Update(ctx, source, strings.TrimSuffix(CoreVersion, "-core"), *tag)
 		}
 	}
 	if err != nil {
+		if interactive {
+			fmt.Fprintln(stderr, loc.T("Adam 更新失败，请检查网络、官方发布与上方校验信息"))
+		}
 		fmt.Fprintln(stderr, err)
 		return 1
 	}

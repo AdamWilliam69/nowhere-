@@ -23,6 +23,11 @@ type DNSOptions struct {
 
 var credential = regexp.MustCompile(`^[A-Za-z0-9_-]{12,256}$`)
 
+// SaveCloudflareCredentials updates renewal credentials when no issuance is needed.
+func (d DNSOptions) SaveCloudflareCredentials(ctx context.Context) error {
+	return d.withCloudflare(ctx, func() error { return nil })
+}
+
 func (d DNSOptions) withCloudflare(ctx context.Context, run func() error) (result error) {
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

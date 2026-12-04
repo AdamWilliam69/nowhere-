@@ -53,6 +53,16 @@ func contractTransition(t *testing.T, args []string) {
 	equal(f, f.command(localAdam, "internal-release").text(), "adam-core-native "+contractTag)
 	equal(f, f.command(filepath.Join(local, "adam-core.previous"), "internal-release").text(), "adam-core-native development")
 	f.success(f.grep(f.command(localAdam, "update-script").stdout, "-Fx", "Adam is up to date"))
+	installed := filepath.Join(local, "adam-core")
+	previous := installed + ".previous"
+	// A damaged trailer gives the same executable identity but different bytes.
+	f.append(installed, "damaged trailer")
+	damaged := f.hash(installed)
+	f.success(f.command(localAdam, "update-script"))
+	equal(f, f.hash(installed), damaged)
+	f.success(f.command(localAdam, "update-script", "--force"))
+	equal(f, f.hash(installed), f.hash(filepath.Join(stage, "adam-core-linux-"+runtime.GOARCH)))
+	equal(f, f.hash(previous), damaged)
 
 	conflict := filepath.Join(tmp, "conflict")
 	f.mkdirAll(filepath.Join(conflict, "pz"))

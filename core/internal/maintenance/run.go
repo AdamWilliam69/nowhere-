@@ -22,6 +22,9 @@ type Manager struct {
 	Control         service.Controller
 	Timers          Timers
 	RepairComponent func(context.Context, Component, string) error
+	RepairStatus    func(Component, error)
+	RepairSummary   func(healthy, failed int)
+	WatchdogPassed  func(checked int)
 }
 
 type maintenanceLease struct {
@@ -64,16 +67,21 @@ func (m Manager) Repair(ctx context.Context, only string) error {
 	}
 	defer lease.close()
 	var result error
-	found := false
+	healthy, failed := 0, 0
 	for _, c := range installedComponents(ctx) {
 		if strings.HasPrefix(c.Unit, "snell-port@") || (only != "" && c.Name != only) {
 			continue
 		}
-		found = true
 		fmt.Fprintf(m.Output, ">>> %s\n", c.Name)
 		repair, reacquire := m.repairComponent(ctx, &lease, c, m.Control.Init)
+		if m.RepairStatus != nil {
+			m.RepairStatus(c, repair)
+		}
 		if repair != nil {
+			failed++
 			result = errors.Join(result, fmt.Errorf("%s repair: %w", c.Name, repair))
+		} else {
+			healthy++
 		}
 		if reacquire != nil {
 			return errors.Join(result, reacquire)
@@ -84,7 +92,7 @@ func (m Manager) Repair(ctx context.Context, only string) error {
 			}
 		}
 	}
-	if only != "" && !found {
+	if only != "" && healthy+failed == 0 {
 		return fmt.Errorf("%s is not installed", only)
 	}
 	settings, err := settings()
@@ -107,7 +115,9 @@ func (m Manager) Repair(ctx context.Context, only string) error {
 	if err := m.Timers.Install(ctx, settings["MAINT_WATCHDOG"] != "0"); err != nil && !errors.Is(err, ErrNoScheduler) {
 		result = errors.Join(result, err)
 	}
-	if result == nil {
+	if only == "" && m.RepairSummary != nil && (result == nil || failed > 0) {
+		m.RepairSummary(healthy, failed)
+	} else if result == nil {
 		fmt.Fprintln(m.Output, "Maintenance repair complete")
 	}
 	return result
@@ -131,13 +141,16 @@ func (m Manager) Watchdog(ctx context.Context) error {
 	if err != nil {
 		m.log(ctx, err.Error())
 	}
+	checked, unhealthy := 0, false
 	for _, c := range installedComponents(ctx) {
 		if m.Control.Control(ctx, "is-enabled", c.Unit) != nil || renewing(c) {
 			continue
 		}
+		checked++
 		if c.healthy(ctx, m.Control) == nil {
 			continue
 		}
+		unhealthy = true
 		oldPin := probe.ReadPin()
 		now := time.Now()
 		normal, err := spendAttempt(stamp(c.Unit, 1), now, 3)
@@ -183,6 +196,9 @@ func (m Manager) Watchdog(ctx context.Context) error {
 			m.log(ctx, "[watchdog] "+c.Unit+" remains unhealthy after component repair")
 			m.alert(ctx, notifier, "Service Down Alert: "+c.Unit, c.Unit+" remains unhealthy after repair.")
 		}
+	}
+	if !unhealthy && m.WatchdogPassed != nil {
+		m.WatchdogPassed(checked)
 	}
 	return nil
 }

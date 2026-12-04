@@ -20,7 +20,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
-func handleCerts(action string, args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+func handleCerts(action string, args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	sub := "list"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub = args[0]
@@ -43,6 +43,7 @@ func handleCerts(action string, args []string, stdout, stderr io.Writer, loc i18
 			jsonOut = true
 		}
 	}
+	interactive := !jsonOut && !opts.NonInteractive && opts.prompter(stderr).IsTerminal()
 	root := os.Getenv("ADAM_ROOT_PREFIX")
 	cfgDir := os.Getenv("ADAM_NOWHERE_DIR")
 	if cfgDir == "" {
@@ -107,16 +108,30 @@ func handleCerts(action string, args []string, stdout, stderr io.Writer, loc i18
 		for _, st := range rows {
 			fmt.Fprintf(stdout, "%-12s %-24s tls=%-2s days=%-4d sync=%s fp=%s\n",
 				st.Service, st.Domain, st.TLSMode, st.RuntimeDays, st.SyncState, st.Fingerprint)
+			if interactive {
+				switch st.SyncState {
+				case "runtime-missing":
+					fmt.Fprintln(stdout, loc.T("运行副本证书缺失:"), st.RuntimeCert)
+				case "drift":
+					fmt.Fprintln(stdout, loc.T("运行副本与源证书不一致，请检查同步:"), st.RuntimeCert)
+				}
+			}
 		}
 	}
 	if sub == "sync" && len(rows) == 0 {
 		return 1
 	}
 	if sub == "check" || sub == "sync" {
+		if interactive && sub == "sync" {
+			fmt.Fprintln(stdout, loc.T("已完成受管证书同步检查"))
+		}
 		for _, st := range rows {
 			if st.NeedsAttention(days) {
 				return 1
 			}
+		}
+		if interactive && sub == "check" && len(rows) > 0 {
+			fmt.Fprintln(stdout, loc.T("全部受管 TLS 证书状态正常"))
 		}
 	}
 	return 0

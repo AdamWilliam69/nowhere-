@@ -395,5 +395,9 @@ func AdaptIPv6(ctx context.Context, control service.Controller, enabled bool) er
 	if !active {
 		control.Init = "none"
 	}
-	return applyConfig(ctx, control, changes, 0)
+	if err := applyConfig(ctx, control, changes, 0); err != nil {
+		return err
+	}
+	control.Report("Snell 的监听地址已按当前 IPv6 状态调整")
+	return nil
 }

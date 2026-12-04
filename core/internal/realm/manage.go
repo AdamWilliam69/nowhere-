@@ -16,6 +16,8 @@ import (
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
+var ErrRulesRestored = errors.New("previous Realm configuration restored")
+
 type SavedRule struct {
 	ID     string            `json:"id"`
 	Values map[string]string `json:"values"`
@@ -54,7 +56,7 @@ func readSavedRules(path string) ([]SavedRule, error) {
 	return rules, nil
 }
 
-func Mutate(ctx context.Context, control service.Controller, operations []Change) ([]string, error) {
+func Mutate(ctx context.Context, control service.Controller, operations []Change, confirm ports.ConfirmOccupied) ([]string, error) {
 	lease, err := acquireLock(ctx)
 	if err != nil {
 		return nil, err
@@ -63,10 +65,10 @@ func Mutate(ctx context.Context, control service.Controller, operations []Change
 	if err := requireInstalled(); err != nil {
 		return nil, err
 	}
-	return applyChanges(ctx, control, operations, nil)
+	return applyChanges(ctx, control, operations, nil, confirm)
 }
 
-func applyChanges(ctx context.Context, control service.Controller, operations []Change, base []byte) ([]string, error) {
+func applyChanges(ctx context.Context, control service.Controller, operations []Change, base []byte, confirm ports.ConfirmOccupied) ([]string, error) {
 	initial, err := Rules()
 	if err != nil {
 		return nil, err
@@ -127,7 +129,7 @@ func applyChanges(ctx context.Context, control service.Controller, operations []
 		changed[id] = true
 		ids = append(ids, id)
 	}
-	if err := validateListeners(ctx, before, after); err != nil {
+	if err := validateListeners(ctx, before, after, confirm); err != nil {
 		return nil, err
 	}
 	for _, dir := range []string{directory, rulesPath, fragmentsPath} {
@@ -143,15 +145,19 @@ func applyChanges(ctx context.Context, control service.Controller, operations []
 	}
 	var undo []func() error
 	rollback := func(cause error, reload bool) ([]string, error) {
+		var restoreErr error
 		for i := len(undo) - 1; i >= 0; i-- {
-			cause = errors.Join(cause, undo[i]())
+			restoreErr = errors.Join(restoreErr, undo[i]())
 		}
 		if reload {
 			recover, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 			defer cancel()
-			cause = errors.Join(cause, repairLocked(recover, control))
+			restoreErr = errors.Join(restoreErr, repairLocked(recover, control))
+			if restoreErr == nil {
+				return nil, errors.Join(ErrRulesRestored, cause)
+			}
 		}
-		return nil, cause
+		return nil, errors.Join(cause, restoreErr)
 	}
 	for _, id := range slices.Sorted(maps.Keys(changed)) {
 		previous, next := before[id], after[id]
@@ -222,7 +228,7 @@ func storeRule(path string, data map[string]string) error {
 	return nil
 }
 
-func validateListeners(ctx context.Context, before, after map[string]map[string]string) error {
+func validateListeners(ctx context.Context, before, after map[string]map[string]string, confirm ports.ConfirmOccupied) error {
 	type socket struct {
 		port     int
 		protocol string
@@ -260,7 +266,8 @@ func validateListeners(ctx context.Context, before, after map[string]map[string]
 			if previous[s] {
 				continue
 			}
-			if owner, busy := registered.CheckConflict(s.port, s.protocol, "realm"); busy {
+			owner, conflict := registered.CheckConflict(s.port, s.protocol, "realm")
+			if conflict && confirm == nil {
 				return fmt.Errorf("port %d/%s is owned by %s", s.port, s.protocol, owner)
 			}
 			busy, err := ports.ListeningOther(ctx, s.port, s.protocol, "realm")
@@ -268,7 +275,11 @@ func validateListeners(ctx context.Context, before, after map[string]map[string]
 				return err
 			}
 			if busy {
-				return fmt.Errorf("port %d/%s is already listening", s.port, s.protocol)
+				if err := confirm.Check(s.port, s.protocol); err != nil {
+					return err
+				}
+			} else if conflict {
+				return fmt.Errorf("port %d/%s is owned by %s", s.port, s.protocol, owner)
 			}
 		}
 	}

@@ -20,9 +20,13 @@ import (
 const baseline = "v6.0.0"
 
 type InstallUI struct {
+	Audit          func(string, ...any)
 	ConfirmPreview func(string) (bool, error)
 	ManualTag      func() (string, error)
 	Resolved       func(string)
+	NewMajor       func(string)
+	StartFailure   func(context.Context)
+	Recovery       func(firstInstall, recovered bool)
 }
 
 func Install(ctx context.Context, control service.Controller, tag string, next Config, state map[string]string, ui InstallUI) (string, error) {
@@ -78,6 +82,9 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 		options, err := discover(ctx, client, arch, priorTag)
 		if err != nil && ui.ManualTag == nil {
 			return "", err
+		}
+		if major := newerMajor(options); major != "" && ui.NewMajor != nil {
+			ui.NewMajor(major)
 		}
 		tag = latest(options, supportedMajor, channel == "stable")
 		if tag == "" && channel == "stable" && ui.ConfirmPreview != nil {
@@ -151,15 +158,18 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 			return "", fmt.Errorf("invalid Snell configuration directory")
 		}
 	}
+	auditDownload(control, ui.Audit, candidate, tag, arch)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 
 	first := true
+	startFailed := false
 	restart := func() error {
 		repair, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer cancel()
 		data := priorConfig
+		activating := first
 		if first {
 			first = false
 			data = newConfig
@@ -168,7 +178,14 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 			return err
 		}
 		if data != nil {
-			return repairLocked(repair, control)
+			err := repairLocked(repair, control)
+			if activating && err != nil {
+				startFailed = true
+				if ui.StartFailure != nil {
+					ui.StartFailure(repair)
+				}
+			}
+			return err
 		}
 		return nil
 	}
@@ -186,16 +203,29 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 		}
 		return nil
 	}
-	if err := service.UpgradeBinaryWithCommit(Binary, candidate, Binary+".previous", restart, nil, commit); err != nil {
+	if err := control.UpgradeBinaryWithCommit(Binary, candidate, Binary+".previous", restart, nil, commit); err != nil {
+		recovered := errors.Is(err, service.ErrRolledBack)
 		if !installed {
-			err = errors.Join(err, (fileEdit{mainConfig, priorConfig}).save(), removeUnits(context.WithoutCancel(ctx), control, []string{"snell"}))
+			cleanupErr := errors.Join((fileEdit{mainConfig, priorConfig}).save(), removeUnits(context.WithoutCancel(ctx), control, []string{"snell"}))
+			_, binaryErr := os.Lstat(Binary)
+			recovered = cleanupErr == nil && os.IsNotExist(binaryErr)
+			err = errors.Join(err, cleanupErr)
+		}
+		if startFailed && ui.Recovery != nil {
+			ui.Recovery(!installed, recovered)
 		}
 		return "", err
 	}
 	return tag, syncPorts(ctx)
 }
 
-func Update(ctx context.Context, control service.Controller) (string, error) {
+type UpdateUI struct {
+	Audit   func(string, ...any)
+	Current func(tag, channel string)
+	Review  func(latest, preview, newerMajor string, newer bool) (bool, error)
+}
+
+func Update(ctx context.Context, control service.Controller, ui UpdateUI) (string, error) {
 	lease, err := acquireLock(ctx)
 	if err != nil {
 		return "", err
@@ -205,10 +235,10 @@ func Update(ctx context.Context, control service.Controller) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return updateLocked(ctx, control, state["SNELL_CHANNEL"], false)
+	return updateLocked(ctx, control, state["SNELL_CHANNEL"], false, ui)
 }
 
-func updateLocked(ctx context.Context, control service.Controller, channel string, automatic bool) (string, error) {
+func updateLocked(ctx context.Context, control service.Controller, channel string, automatic bool, ui UpdateUI) (string, error) {
 	tag, err := installedTag(ctx)
 	if err != nil {
 		return "", err
@@ -226,17 +256,24 @@ func updateLocked(ctx context.Context, control service.Controller, channel strin
 	}
 
 	client := netdl.New().SameOrigin()
+	if ui.Current != nil {
+		ui.Current(tag, defaultValue(channel, "beta"))
+	}
 	options, err := discover(ctx, client, arch, tag)
 	if err != nil {
 		return "", err
 	}
 	newTag := latest(options, supportedMajor, channel == "stable")
-	if newTag == "" {
-		return "", nil
+	newVersion, err := netdl.ParseVersion(newTag)
+	newer := err == nil && newVersion.Compare(version) > 0
+	if ui.Review != nil {
+		ok, err := ui.Review(newTag, latest(options, supportedMajor, false), newerMajor(options), newer)
+		if err != nil || !ok {
+			return "", err
+		}
 	}
-	newVersion, err := supportedTag(newTag)
-	if err != nil || newVersion.Compare(version) <= 0 {
-		return "", err
+	if !newer {
+		return "", nil
 	}
 	dir, err := os.MkdirTemp("", "adam-snell-update-")
 	if err != nil {
@@ -247,6 +284,7 @@ func updateLocked(ctx context.Context, control service.Controller, channel strin
 	if err != nil {
 		return "", err
 	}
+	auditDownload(control, ui.Audit, candidate, newTag, arch)
 	if err := upgrade(ctx, control, candidate, newTag); err != nil {
 		return "", err
 	}
@@ -298,6 +336,19 @@ func Logs(ctx context.Context, control service.Controller, follow bool) error {
 	return control.Runner.Run(ctx, "journalctl", args...)
 }
 
+func Version(ctx context.Context) (string, error) {
+	return readVersion(ctx, Binary)
+}
+
+func ReleaseInfo(ctx context.Context, current, channel string) (latestTag, major string, err error) {
+	arch := releaseArchitecture()
+	if arch == "" {
+		return "", "", fmt.Errorf("unsupported Snell architecture")
+	}
+	options, err := discover(ctx, netdl.New().SameOrigin(), arch, current)
+	return latest(options, supportedMajor, channel == "stable"), newerMajor(options), err
+}
+
 func Healthy(ctx context.Context, control service.Controller) error {
 	listeners, err := Listeners()
 	if err != nil {
@@ -336,13 +387,16 @@ func Uninstall(ctx context.Context, control service.Controller, purge bool) erro
 	if err := removeUnits(ctx, control, names); err != nil {
 		return err
 	}
-	for _, path := range []string{Binary, Binary + ".previous"} {
+	for _, path := range []string{Binary, Binary + ".previous", versionPath} {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
 	if purge {
 		if err := os.RemoveAll(configDir); err != nil {
+			return err
+		}
+		if err := service.RemoveSystemUser(ctx, "snell"); err != nil {
 			return err
 		}
 	}

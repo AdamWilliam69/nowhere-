@@ -76,7 +76,7 @@ func ChinaBlock(ctx context.Context, ctl service.Controller, on bool) error {
 		}
 		values["XRAY_CN_BLOCK"] = "0"
 		if on {
-			ensureGeo(ctx)
+			ensureGeo(ctx, ctl)
 			if !hasData("geoip.dat") || !hasData("geosite.dat") {
 				return fmt.Errorf("Xray China routing requires both geoip.dat and geosite.dat")
 			}
@@ -88,6 +88,10 @@ func ChinaBlock(ctx context.Context, ctl service.Controller, on bool) error {
 		}
 		return applyConfiguration(ctx, ctl, gid, []fileChange{change})
 	})
+}
+
+func Validate(ctx context.Context, ctl service.Controller) error {
+	return validateConfig(ctx, ctl, binary, binaryDir)
 }
 
 func Health(ctx context.Context, ctl service.Controller) error {
@@ -173,11 +177,17 @@ func Uninstall(ctx context.Context, ctl service.Controller, purge bool) error {
 			}
 		}
 	}
+	if err := os.Remove("/etc/letsencrypt/renewal-hooks/deploy/sync-adam-xray.sh"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.RemoveAll(binaryDir); err != nil {
 		return err
 	}
 	if purge {
 		if err := os.RemoveAll(configDir); err != nil {
+			return err
+		}
+		if err := service.RemoveSystemUser(ctx, "adam-xray"); err != nil {
 			return err
 		}
 	}

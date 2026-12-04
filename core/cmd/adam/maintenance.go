@@ -16,7 +16,6 @@ import (
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
-	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -68,7 +67,7 @@ func handleLogCleanup(stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer
 	_ = runner.Run(ctx, "journalctl", "--disk-usage")
 	agree := opts.AssumeYes
 	if !agree && !opts.NonInteractive {
-		answer, err := prompt.New(os.Stdin, stderr).Line(loc.T("清理 journal 日志，只保留最近 200M？") + " [y/N]: ")
+		answer, err := opts.prompter(stderr).Line(loc.T("清理 journal 日志，只保留最近 200M？") + " [y/N]: ")
 		if err != nil && err != io.EOF {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -81,7 +80,7 @@ func handleLogCleanup(stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer
 		return 0
 	}
 	if err := runner.Run(ctx, "journalctl", "--vacuum-size=200M"); err != nil {
-		fmt.Fprintln(stderr, err)
+		fmt.Fprintln(stderr, loc.T("清理失败"), err)
 		return 1
 	}
 	_ = runner.Run(ctx, "journalctl", "--disk-usage")
@@ -89,7 +88,7 @@ func handleLogCleanup(stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer
 	return 0
 }
 
-func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.Localizer) int {
+func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	if len(args) != 1 || (args[0] != "install" && args[0] != "remove") {
 		fmt.Fprintln(stderr, "usage: adam maintain timers <install|remove>")
 		return 1
@@ -100,10 +99,14 @@ func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.L
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	interactive := opts.prompter(stderr).IsTerminal() && !opts.NonInteractive
 	wait, stop := context.WithTimeout(ctx, 30*time.Second)
 	lease, err := lock.Acquire(wait, maintenance.LockPath)
 	stop()
 	if err != nil {
+		if interactive && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			fmt.Fprintln(stderr, loc.T("另一个维护或安装任务正在运行"))
+		}
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -114,6 +117,9 @@ func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.L
 			Init:       service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")),
 			Executable: binary,
 			Runner:     execx.Runner{Out: stdout, Err: stderr},
+		}
+		if interactive {
+			timers.ReportCron = func(path string) { fmt.Fprintln(stdout, loc.T("已写入 cron 维护任务："), path) }
 		}
 		if args[0] == "install" {
 			watchdog, stateErr := maintenance.WatchdogEnabled()
@@ -127,8 +133,14 @@ func handleMaintenanceTimers(args []string, stdout, stderr io.Writer, loc i18n.L
 		}
 	}
 	if err != nil {
+		if interactive && errors.Is(err, maintenance.ErrNoScheduler) {
+			fmt.Fprintln(stderr, loc.T("未检测到可用的维护调度器，可手动执行 adam maintain 或 adam watchdog"))
+		}
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	if args[0] == "remove" {
+		fmt.Fprintln(stdout, loc.T("移除定时器后，Nowhere 和 Xray 的计划证书同步与续期将停止；请在到期前手动续期或重装定时器"))
 	}
 	fmt.Fprintln(stdout, loc.T("维护定时任务已更新"))
 	return 0
@@ -166,6 +178,19 @@ func handleMaintenanceAlerts(action string, stdout, stderr io.Writer) int {
 }
 
 func handleMaintenanceJob(action string, stdout, stderr io.Writer) int {
+	return runMaintenanceJob(action, stdout, stderr, nil)
+}
+
+func handleModuleRepair(action, title string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
+	ui := opts.prompter(stderr)
+	if opts.NonInteractive || !ui.IsTerminal() {
+		return handleMaintenanceJob(action, stdout, stderr)
+	}
+	guide{stdout, ui, loc}.heading(title)
+	return runMaintenanceJob(action, stdout, stderr, &loc)
+}
+
+func runMaintenanceJob(action string, stdout, stderr io.Writer, loc *i18n.Localizer) int {
 	if os.Getenv("ADAM_ROOT_PREFIX") != "" || os.Geteuid() != 0 {
 		fmt.Fprintln(stderr, "maintenance requires root on the live host")
 		return 1
@@ -181,7 +206,46 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	manager := maintenanceManager(binary, stdout, stderr)
+	var progress func(string, ...any)
+	if loc != nil {
+		progress = (guide{out: stdout, loc: *loc}).serviceProgress
+	}
+	manager := maintenanceManager(binary, stdout, stderr, progress)
+	if loc != nil {
+		if action == "repair" {
+			fmt.Fprintln(stdout, loc.T("全局一键修复（全部已安装组件）"))
+		}
+		manager.RepairStatus = func(c maintenance.Component, err error) {
+			if err == nil {
+				fmt.Fprintln(stdout, c.Unit, loc.T("已修复"))
+				return
+			}
+			switch manager.Control.Init {
+			case "systemd":
+				fmt.Fprintln(stderr, c.Unit, loc.T("修复失败，请查看日志："), "journalctl -u", c.Unit, "-n 30 --no-pager")
+			case "openrc":
+				fmt.Fprintln(stderr, c.Unit, loc.T("修复失败，请检查服务状态："), "rc-service", c.Unit, "status")
+			}
+		}
+		manager.RepairSummary = func(repaired, failed int) {
+			if repaired+failed == 0 {
+				fmt.Fprintln(stdout, loc.T("未检测到已安装的服务组件，已刷新共享维护配置"))
+				return
+			}
+			fmt.Fprintf(stdout, "%s %d/%d %s", loc.T("全局修复完成："), repaired, repaired+failed, loc.T("个组件已修复"))
+			if failed > 0 {
+				fmt.Fprintf(stdout, ", %d %s", failed, loc.T("个仍异常"))
+			}
+			fmt.Fprintln(stdout)
+		}
+		manager.WatchdogPassed = func(checked int) {
+			if checked == 0 {
+				fmt.Fprintln(stdout, loc.T("暂无已启用的受管服务需要巡检"))
+				return
+			}
+			fmt.Fprintln(stdout, loc.T("保活巡检通过：全部"), checked, loc.T("个已启用服务运行正常"))
+		}
+	}
 	switch action {
 	case "watchdog":
 		err = manager.Watchdog(ctx)
@@ -210,15 +274,15 @@ func handleMaintenanceJob(action string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func maintenanceManager(binary string, stdout, stderr io.Writer) maintenance.Manager {
+func maintenanceManager(binary string, stdout, stderr io.Writer, progress func(string, ...any)) maintenance.Manager {
 	init := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
 	runner := execx.Runner{Out: stdout, Err: stderr}
 	return maintenance.Manager{
 		Output:  stdout,
-		Control: service.Controller{Init: init},
+		Control: service.Controller{Init: init, Progress: progress},
 		Timers:  maintenance.Timers{Init: init, Executable: binary, Runner: runner},
 		RepairComponent: func(ctx context.Context, component maintenance.Component, componentInit string) error {
-			control := service.Controller{Init: componentInit, Runner: runner}
+			control := service.Controller{Init: componentInit, Runner: runner, Progress: progress}
 			switch component.Name {
 			case "snell":
 				return snell.Repair(ctx, control)

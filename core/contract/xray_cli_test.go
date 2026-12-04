@@ -88,7 +88,7 @@ func contractXrayCli(t *testing.T, args []string) {
 	f.checkFile(xr+"/conf.d/10-in-vision.json", "-e", false)
 	f.reject(f.command(adam, "--yes", "--non-interactive", "xray", "uninstall"), "unexpected result for \"$ADAM\" --yes --non-interactive xray uninstall;")
 	f.checkFile("/opt/adam-xray/xray", "-x", true)
-	f.success(f.terminal("yes\n", adam, "xray", "uninstall"))
+	f.success(f.terminal("yes\nn\n", adam, "xray", "uninstall"))
 	f.checkFile("/opt/adam-xray/xray", "-e", false)
 	f.checkFile(xr+"/nodes/real.env", "-f", true)
 	f.success(run("install", "--tag", "26.52.2", "--host", "server.example.com"))

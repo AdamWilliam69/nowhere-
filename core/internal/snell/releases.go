@@ -184,3 +184,15 @@ func latest(tags []string, major uint32, stable bool) string {
 	}
 	return choice
 }
+
+func newerMajor(tags []string) string {
+	var best netdl.Version
+	var result string
+	for _, tag := range tags {
+		version, err := netdl.ParseVersion(tag)
+		if err == nil && version.Major() > supportedMajor && (result == "" || version.Compare(best) > 0) {
+			best, result = version, tag
+		}
+	}
+	return result
+}

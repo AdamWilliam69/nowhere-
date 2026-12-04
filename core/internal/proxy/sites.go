@@ -22,8 +22,18 @@ type Site struct {
 	Values map[string]string `json:"values"`
 }
 
+type DuplicateSiteError struct{ ID string }
+
+func (e *DuplicateSiteError) Error() string {
+	return fmt.Sprintf("Caddy site %s already uses the selected domain and port", e.ID)
+}
+
 func Sites() ([]Site, error) {
-	entries, err := os.ReadDir(caddySites)
+	return sitesIn(caddySites)
+}
+
+func sitesIn(dir string) ([]Site, error) {
+	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -36,7 +46,7 @@ func Sites() ([]Site, error) {
 		if !ok || !siteName.MatchString(id) || !entry.Type().IsRegular() {
 			continue
 		}
-		values, err := config.ParseSafeEnvFile(filepath.Join(caddySites, entry.Name()), nil)
+		values, err := config.ParseSafeEnvFile(filepath.Join(dir, entry.Name()), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -45,7 +55,18 @@ func Sites() ([]Site, error) {
 	return sites, nil
 }
 
-func ChangeSite(ctx context.Context, control service.Controller, action, id string, changes map[string]string) (string, error) {
+// SiteCounts counts the configured and enabled Caddy sites under root.
+func SiteCounts(root string) (enabled, total int, err error) {
+	sites, err := sitesIn(filepath.Join(root, caddySites))
+	for _, site := range sites {
+		if site.Values["SITE_ENABLED"] == "1" {
+			enabled++
+		}
+	}
+	return enabled, len(sites), err
+}
+
+func ChangeSite(ctx context.Context, control service.Controller, action, id string, changes map[string]string, confirm ports.ConfirmOccupied) (string, error) {
 	lease, err := acquireLock(ctx)
 	if err != nil {
 		return "", err
@@ -104,7 +125,7 @@ func ChangeSite(ctx context.Context, control service.Controller, action, id stri
 		if _, err := renderSite(id, settings); err != nil {
 			return "", err
 		}
-		if err := checkSite(ctx, id, sites, settings); err != nil {
+		if err := checkSite(ctx, id, sites, settings, confirm); err != nil {
 			return "", err
 		}
 	}
@@ -135,7 +156,7 @@ func ChangeSite(ctx context.Context, control service.Controller, action, id stri
 	return id, syncPorts(ctx)
 }
 
-func checkSite(ctx context.Context, id string, sites []Site, values map[string]string) error {
+func checkSite(ctx context.Context, id string, sites []Site, values map[string]string, confirm ports.ConfirmOccupied) error {
 	type address struct {
 		host string
 		http bool
@@ -169,7 +190,7 @@ func checkSite(ctx context.Context, id string, sites []Site, values map[string]s
 				continue
 			}
 		}
-		return fmt.Errorf("Caddy site %s already uses the selected domain and port", site.ID)
+		return &DuplicateSiteError{ID: site.ID}
 	}
 	if values["SITE_ENABLED"] != "1" {
 		return nil
@@ -183,7 +204,8 @@ func checkSite(ctx context.Context, id string, sites []Site, values map[string]s
 		if slices.ContainsFunc(registry.Entries, func(e ports.Reservation) bool { return e.Service == "caddy" && e.Port == number && e.Proto == "tcp" }) {
 			continue
 		}
-		if owner, busy := registry.CheckConflict(number, "tcp", "caddy"); busy {
+		owner, conflict := registry.CheckConflict(number, "tcp", "caddy")
+		if conflict && confirm == nil {
 			return fmt.Errorf("TCP port %d is owned by %s", number, owner)
 		}
 		busy, err := ports.ListeningOther(ctx, number, "tcp", "caddy")
@@ -191,7 +213,14 @@ func checkSite(ctx context.Context, id string, sites []Site, values map[string]s
 			return err
 		}
 		if busy {
-			return fmt.Errorf("TCP port %d is already listening", number)
+			if confirm == nil {
+				return fmt.Errorf("TCP port %d is already listening", number)
+			}
+			if err := confirm.Check(number, "tcp"); err != nil {
+				return err
+			}
+		} else if conflict {
+			return fmt.Errorf("TCP port %d is owned by %s", number, owner)
 		}
 	}
 	return nil

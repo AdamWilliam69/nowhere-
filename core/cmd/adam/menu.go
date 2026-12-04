@@ -18,6 +18,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
+	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/selfupdate"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -162,7 +163,7 @@ func renderMainMenu(g guide, host string) {
 	fmt.Fprintf(g.out, "  Xray    : %s\n", status(xr.Installed, xr.State, xrayVersion, xrayDetail...))
 	fmt.Fprintf(g.out, "  Realm   : %s\n", status(rm.Installed, rm.State, menuVersion(path("/etc/adam-realm/version.txt")), realmCount))
 	fmt.Fprintf(g.out, "  %s : Caddy %s / Cloudflare Tunnel %s\n", g.loc.T("反代"),
-		menuState(g.loc, report.Services.Caddy.State), menuState(g.loc, report.Services.Cloudflared.State))
+		caddyState(g.loc, root, report.Services.Caddy), menuState(g.loc, report.Services.Cloudflared.State))
 	fail2ban := "not-installed"
 	if root == "" {
 		if _, err := exec.LookPath("fail2ban-client"); err == nil {
@@ -178,6 +179,25 @@ func renderMainMenu(g guide, host string) {
 	fmt.Fprintf(g.out, "  %s : %s      Fail2ban : %s      %s : %s\n", g.loc.T("防火墙"), menuState(g.loc, report.Firewall),
 		menuState(g.loc, fail2ban), g.loc.T("保活巡检"), menuState(g.loc, report.Timers.Watchdog))
 	g.print(menuDivider)
+}
+
+func caddyState(loc i18n.Localizer, root string, state doctor.BasicServiceReport) string {
+	if state.Installed {
+		if enabled, total, err := proxy.SiteCounts(root); err == nil {
+			return fmt.Sprintf("%d/%d %s · %s", enabled, total, loc.T("个站点"), menuState(loc, state.State))
+		}
+	}
+	return menuState(loc, state.State)
+}
+
+func preferenceStatus(loc i18n.Localizer, name string) string {
+	for _, preference := range maintenance.Preferences {
+		if preference.Name == name {
+			enabled, _ := preference.Enabled()
+			return " [" + loc.T(onOff(enabled)) + "]"
+		}
+	}
+	return ""
 }
 
 func menuVersion(path string) string {
@@ -296,34 +316,43 @@ func shortcutAction(name string) string {
 	}
 }
 
-func installShortcuts(args []string, out, stderr io.Writer) int {
+func installShortcuts(args []string, out, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	if len(args) > 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
 		fmt.Fprintln(stderr, "usage: adam shortcuts")
 		return 1
+	}
+	ui := opts.prompter(stderr)
+	interactive := ui.IsTerminal() && !opts.NonInteractive
+	g := guide{out, ui, loc}
+	if interactive {
+		g.heading("安装快捷命令")
 	}
 	path, err := os.Executable()
 	if err == nil {
 		err = selfupdate.Shortcuts(path)
 	}
 	if err != nil {
+		if interactive {
+			fmt.Fprintln(stderr, loc.T("快捷命令安装失败：请检查安装目录是否可写，并确认 adam-core 存在"), path)
+		}
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	fmt.Fprintln(out, "adam / zt / pz / cxpz / cq")
+	if interactive {
+		g.print("快捷命令已安装完成")
+		for _, command := range []struct{ name, label string }{
+			{"adam", "— 打开管理菜单"}, {"zt", "— 查看服务状态"}, {"pz", "— 查看节点/连接信息"},
+			{"cxpz", "— 重新修改配置"}, {"cq", "— 快速重启服务"},
+		} {
+			fmt.Fprintln(out, " ", command.name, loc.T(command.label))
+		}
+	} else {
+		fmt.Fprintln(out, "adam / zt / pz / cxpz / cq")
+	}
 	return 0
 }
 
 func notificationMenu(opts cliOpts, out, stderr io.Writer, loc i18n.Localizer, args []string) int {
-	if len(args) == 0 && !opts.NonInteractive {
-		choice, err := opts.prompter(stderr).Line("telegram / bark / webhook / test / toggle / status [status]: ")
-		if err != nil && err != io.EOF {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		if strings.TrimSpace(choice) != "" {
-			args = []string{strings.TrimSpace(choice)}
-		}
-	}
 	return handleMaintenanceSettings(append([]string{"notify"}, args...), out, stderr, opts, loc)
 }
 
@@ -334,7 +363,7 @@ func handleSnellAutoUpdate(out, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	version, err := snell.Update(ctx, service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: out, Err: stderr}})
+	version, err := snell.Update(ctx, service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: out, Err: stderr}}, snell.UpdateUI{})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

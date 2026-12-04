@@ -61,6 +61,29 @@ func EnsureSystemUser(ctx context.Context, name string) (int, error) {
 	return gid, err
 }
 
+// RemoveSystemUser removes a component's service account without touching home data.
+func RemoveSystemUser(ctx context.Context, name string) error {
+	if !serviceName.MatchString(name) {
+		return fmt.Errorf("invalid service account name %q", name)
+	}
+	account, err := user.Lookup(name)
+	var missing user.UnknownUserError
+	if errors.As(err, &missing) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if account.Uid == "0" {
+		return fmt.Errorf("refusing to remove account %s with UID 0", name)
+	}
+	command := "userdel"
+	if DetectDistro("") == "alpine" {
+		command = "deluser"
+	}
+	return (execx.Runner{}).Run(ctx, command, name)
+}
+
 // ProtectPath adjusts an existing regular file or directory without following a symlink.
 func ProtectPath(path string, mode os.FileMode, gid int) error {
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)

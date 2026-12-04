@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,10 +20,15 @@ import (
 )
 
 type Manager struct {
-	Control service.Controller
-	Pkg     packages.Manager
-	Runner  execx.Runner
+	Control        service.Controller
+	Pkg            packages.Manager
+	Runner         execx.Runner
+	RecoveryReport func(message, details string)
 }
+
+var ErrInstallPackage = errors.New("failed to install the Fail2ban package")
+var ErrRemovePackage = errors.New("failed to remove the Fail2ban package")
+var ErrReloadAfterRemoval = errors.New("failed to reload Fail2ban after removing the managed jail")
 
 func Installed() bool {
 	_, err := exec.LookPath("fail2ban-client")
@@ -43,7 +49,7 @@ func (m Manager) Install(ctx context.Context, protectSSHClient bool) error {
 		pkgs = append(pkgs, "nftables")
 	}
 	if err := m.Pkg.Install(ctx, pkgs...); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrInstallPackage, err)
 	}
 	if client, ok := SSHClient(); ok && protectSSHClient && !ignored(settings.IgnoreIP, client) {
 		settings.IgnoreIP += " " + client.String()
@@ -86,6 +92,54 @@ func (m Manager) SetBanTime(ctx context.Context, input string) error {
 	}
 	settings.BanTime = value
 	return m.reconfigure(ctx, settings)
+}
+
+func Policy() (banTime, window, retries, whitelist string, err error) {
+	if !hasManagedJail() {
+		return "", "", "", "", fmt.Errorf("managed Fail2ban jail is missing; run adam f2b install")
+	}
+	cfg, err := readSettings()
+	return cfg.BanTime, cfg.FindTime, cfg.MaxRetry, cfg.IgnoreIP, err
+}
+
+func (m Manager) SetTrigger(ctx context.Context, retries, window string) error {
+	cfg, err := readSettings()
+	if err != nil {
+		return err
+	}
+	window, err = NormalizeBanTime(window)
+	if err != nil || window == "-1" {
+		return fmt.Errorf("invalid Fail2ban findtime")
+	}
+	cfg.MaxRetry, cfg.FindTime = retries, window
+	return m.reconfigure(ctx, cfg)
+}
+
+func (m Manager) EditWhitelist(ctx context.Context, input string, add bool) (string, bool, error) {
+	addr, addrErr := netip.ParseAddr(input)
+	_, networkErr := netip.ParsePrefix(input)
+	if networkErr != nil && (addrErr != nil || addr.Zone() != "") {
+		return "", false, fmt.Errorf("invalid IP address or CIDR")
+	}
+	cfg, err := readSettings()
+	if err != nil {
+		return "", false, err
+	}
+	list := strings.Fields(cfg.IgnoreIP)
+	exists := slices.Contains(list, input)
+	if exists == add {
+		return cfg.IgnoreIP, false, nil
+	}
+	if add {
+		list = append(list, input)
+	} else {
+		list = slices.DeleteFunc(list, func(item string) bool { return item == input })
+		if len(list) == 0 {
+			list = []string{"127.0.0.1/8", "::1"}
+		}
+	}
+	cfg.IgnoreIP = strings.Join(list, " ")
+	return cfg.IgnoreIP, true, m.reconfigure(ctx, cfg)
 }
 
 func (m Manager) Restart(ctx context.Context) error {
@@ -189,11 +243,22 @@ func (m Manager) ready(ctx context.Context, managed bool) error {
 	})
 }
 
-func (m Manager) recover(ctx context.Context, original error) error {
+func (m Manager) recover(ctx context.Context, original error) (result error) {
+	report := m.RecoveryReport
+	if report == nil {
+		report = func(string, string) {}
+	}
+	defer func() {
+		if result != nil && m.RecoveryReport != nil {
+			logs, _ := m.Runner.CombinedOutput(ctx, "journalctl", "-u", "fail2ban", "-n", "30", "--no-pager")
+			report("Fail2ban 仍未能正常启动，最近日志：", strings.TrimSpace(string(logs)))
+		}
+	}()
 	journal, _ := m.Runner.CombinedOutput(ctx, "journalctl", "-u", "fail2ban", "-n", "40", "--no-pager")
 	configTest, _ := m.Runner.CombinedOutput(ctx, "fail2ban-client", "-t")
 	log := strings.ToLower(string(journal) + "\n" + string(configTest))
 	if strings.Contains(log, "asynchat") || strings.Contains(log, "asyncore") {
+		report("fail2ban 与当前 Python 版本不兼容（缺 asynchat/asyncore，常见于 Ubuntu 24.04 的初版软件包），尝试升级 fail2ban ...", "")
 		err := m.Pkg.Upgrade(ctx, "fail2ban")
 		retry := m.activate(ctx, true)
 		if retry == nil {
@@ -211,6 +276,11 @@ func (m Manager) recover(ctx context.Context, original error) error {
 	if cfg.Backend == "systemd" && !strings.Contains(log, "systemd") &&
 		m.Runner.Run(ctx, "python3", "-c", "import systemd") == nil {
 		return original
+	}
+	if cfg.Backend == "systemd" {
+		report("补装 python3-systemd 并重试 systemd 后端 ...", "")
+	} else {
+		report("按日志文件方式启动失败（常见原因：系统没有 /var/log/auth.log），改用 systemd journal 后端重试 ...", "")
 	}
 	err = m.Pkg.Install(ctx, "python3-systemd")
 	if err != nil {
@@ -343,9 +413,15 @@ func (m Manager) Uninstall(ctx context.Context, removePackage bool) error {
 		return err
 	}
 	if removePackage {
-		return m.Pkg.Remove(ctx, "fail2ban")
+		if err := m.Pkg.Remove(ctx, "fail2ban"); err != nil {
+			return fmt.Errorf("%w: %w", ErrRemovePackage, err)
+		}
+		return nil
 	}
-	return m.activate(ctx, false)
+	if err := m.activate(ctx, false); err != nil {
+		return fmt.Errorf("%w: %w", ErrReloadAfterRemoval, err)
+	}
+	return nil
 }
 
 func hasManagedJail() bool {

@@ -130,18 +130,18 @@ func writeSettingsFile(path string, values map[string]string) error {
 	return config.WriteSafeEnvAtomic(path, values, mode, 0o600)
 }
 
-func GitHubTokenConfigured() (string, error) {
+func GitHubTokenConfigured() (source string, length int, err error) {
 	values, err := readSettingsFile(StatePath)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	if netdl.ValidGitHubToken(os.Getenv("GITHUB_TOKEN")) {
-		return "environment", nil
+	if token := os.Getenv("GITHUB_TOKEN"); netdl.ValidGitHubToken(token) {
+		return "environment", len(token), nil
 	}
-	if netdl.ValidGitHubToken(values["GITHUB_TOKEN"]) {
-		return "saved", nil
+	if token := values["GITHUB_TOKEN"]; netdl.ValidGitHubToken(token) {
+		return "saved", len(token), nil
 	}
-	return "", nil
+	return "", 0, nil
 }
 
 func SaveGitHubToken(ctx context.Context, token string) error {

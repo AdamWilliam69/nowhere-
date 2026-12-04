@@ -75,7 +75,7 @@ func Install(ctx context.Context, control service.Controller, tag string, reinst
 	commit := func() error {
 		return config.WriteAtomic(versionPath, []byte(release.Tag+"\n"), 0o644)
 	}
-	if err := service.UpgradeBinaryWithCommit(binary, candidate, binary+".previous", apply, nil, commit); err != nil {
+	if err := control.UpgradeBinaryWithCommit(binary, candidate, binary+".previous", apply, nil, commit); err != nil {
 		if !installed {
 			err = errors.Join(err, removeUnit(context.WithoutCancel(ctx), control))
 		}
@@ -129,6 +129,9 @@ func Uninstall(ctx context.Context, control service.Controller, purge bool) erro
 	}
 	if purge {
 		if err := os.RemoveAll(directory); err != nil {
+			return err
+		}
+		if err := service.RemoveSystemUser(ctx, "adam-realm"); err != nil {
 			return err
 		}
 	}

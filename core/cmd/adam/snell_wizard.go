@@ -22,7 +22,9 @@ func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[
 	prior, _ := snell.ReadConfig(snellConfigPath)
 	keep := false
 	g.heading("安装 Snell Server（Surge 官方，v6）")
-	g.preflight("Snell v6", snell.Binary, "/etc/snell")
+	if err := g.preflight("Snell v6", snell.Binary, "/etc/snell", s.opts.AssumeYes); err != nil {
+		return err
+	}
 	state["SNELL_CHANNEL"], err = g.choose("版本通道：", firstValue(settings["SNELL_CHANNEL"], "beta"),
 		choice{"beta", "beta - 跟随官方最新测试版（b / rc），正式版发布后自动转到正式版（默认）"},
 		choice{"stable", "stable - 只安装和跟随正式版"})
@@ -102,6 +104,12 @@ func (s snellCLI) printInstall(ctx context.Context, version string) error {
 	listeners, err := snell.Listeners()
 	if err != nil {
 		return err
+	}
+	if s.control.Init == "none" {
+		g.print("无 init 环境，Snell 服务未启动")
+	} else {
+		g.print("已启动并监听 TCP")
+		g.firewallProvisionHint(ctx, s.control.Runner.Err, !s.opts.AssumeYes)
 	}
 	for _, listener := range listeners {
 		fmt.Fprintf(s.out, "  %s : TCP %d · mode %s · %s %s\n", s.loc.T("监听"), listener.Port, listener.Mode, s.loc.T("DNS 偏好"), listener.DNS)

@@ -27,7 +27,7 @@ func contractRouting(t *testing.T, args []string) {
 	f.success(f.grep("", "-Fq", "Adam Nowhere", tmp+"/menu"))
 	f.success(f.grep("", "-Fq", "Install Egress", tmp+"/menu"))
 	f.success(f.grep("", "-Fq", "Block mainland China IPs", tmp+"/menu"))
-	f.success(f.grep("", "-Fq", "unban-all", tmp+"/menu"))
+	f.success(f.grep("", "-Fq", "Unban all IPs", tmp+"/menu"))
 	switched := f.terminal("4\n4\nzh\n0\n0\n", tmp+"/adam", "--lang", "en", "menu")
 	f.success(switched)
 	f.success(f.grep(switched.stdout, "-Fq", "8) 自动维护"))

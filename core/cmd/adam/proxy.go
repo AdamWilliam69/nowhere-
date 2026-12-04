@@ -2,16 +2,21 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/doctor"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/proxy"
 	"github.com/siyep/nowhere-/core/internal/service"
@@ -41,6 +46,9 @@ func handleProxy(tunnel bool, args []string, stdout, stderr io.Writer, opts cliO
 			},
 			ui: opts.prompter(stderr), opts: opts, loc: loc, output: stdout,
 		}
+		if screen.interactive() {
+			screen.control.Progress = (guide{stdout, screen.ui, loc}).serviceProgress
+		}
 		if len(args) == 0 || args[0] == "menu" {
 			err = screen.menu()
 		} else {
@@ -61,7 +69,11 @@ func (p proxyCLI) run(action string, args []string) error {
 	case "status":
 		return proxy.ServiceStatus(ctx, p.control, p.tunnel)
 	case "logs":
-		return proxy.ServiceLogs(context.Background(), p.control, p.tunnel, p.interactive())
+		g := guide{p.output, p.ui, p.loc}
+		logs := func(ctx context.Context, control service.Controller, follow bool) error {
+			return proxy.ServiceLogs(ctx, control, p.tunnel, follow)
+		}
+		return g.serviceLogs(p.interactive(), "实时日志（Ctrl+C 返回）", logs, p.control)
 	case "list":
 		if !p.tunnel {
 			return p.list(len(args) == 1 && args[0] == "--json")
@@ -91,9 +103,34 @@ func (p proxyCLI) run(action string, args []string) error {
 		if flags.NArg() != 0 {
 			return fmt.Errorf("unexpected proxy install arguments")
 		}
+		if action == "install" && len(args) == 0 && p.interactive() {
+			g := guide{p.output, p.ui, p.loc}
+			title, name, binary, dir, progress := "安装 / 更新 Caddy（官方仓库）", "Caddy",
+				"/usr/local/bin/caddy", "/etc/adam-caddy", "正在查询 Caddy 官方最新版本..."
+			if p.tunnel {
+				title, name, binary, dir, progress = "安装 / 更新 cloudflared（官方仓库）", "Cloudflare Tunnel (cloudflared)",
+					"/usr/local/bin/cloudflared", "/etc/adam-cloudflared", "正在查询 cloudflared 官方最新版本..."
+			}
+			g.heading(title)
+			if err := g.preflight(name, binary, dir, p.opts.AssumeYes); err != nil {
+				if err == errWizardCanceled {
+					g.print("已取消")
+					return nil
+				}
+				return err
+			}
+			g.print(progress)
+		}
 		version, err := proxy.Install(ctx, p.control, p.tunnel, *tag, *email, p.adam)
 		if err == nil && version != "" {
 			fmt.Fprintln(p.output, version)
+			if p.interactive() {
+				label := "Caddy 安装完成"
+				if p.tunnel {
+					label = "cloudflared 安装完成"
+				}
+				guide{p.output, p.ui, p.loc}.print(label)
+			}
 		}
 		return err
 	case "auto", "repair", "restart":
@@ -112,31 +149,37 @@ func (p proxyCLI) run(action string, args []string) error {
 			return nil
 		}
 		if action == "repair" {
-			if handleMaintenanceJob(serviceID+"-repair", p.output, p.control.Runner.Err) != 0 {
+			title := "Caddy 一键修复"
+			if p.tunnel {
+				title = "Cloudflare Tunnel 一键修复"
+			}
+			if handleModuleRepair(serviceID+"-repair", title, p.output, p.control.Runner.Err, p.opts, p.loc) != 0 {
 				return fmt.Errorf("%s repair failed", serviceID)
 			}
 			return nil
 		}
+		var err error
 		if p.tunnel {
-			return proxy.RepairTunnel(ctx, p.control, p.adam)
+			err = proxy.RepairTunnel(ctx, p.control, p.adam)
+		} else {
+			err = proxy.RepairCaddy(ctx, p.control)
 		}
-		return proxy.RepairCaddy(ctx, p.control)
+		if err == nil && p.interactive() {
+			guide{p.output, p.ui, p.loc}.print("已重启")
+		}
+		return err
 	case "uninstall":
-		if !p.interactive() || p.opts.AssumeYes {
-			return fmt.Errorf("proxy uninstall requires interactive confirmation")
+		title, question := "卸载 Caddy", "确认卸载 Caddy（含服务与二进制）？"
+		if p.tunnel {
+			title, question = "停用 / 卸载 cloudflared", "确认卸载 cloudflared（含服务与二进制）？"
 		}
-		ok, err := p.confirm("确认卸载？")
-		if !ok && err == nil {
-			fmt.Fprintln(p.output, p.loc.T("已取消"))
-		}
+		g := guide{p.output, p.ui, p.loc}
+		g.heading(title)
+		ok, err := p.opts.confirmUninstall(p.ui, p.loc, p.output, p.loc.T(question)+" [y/N]: ")
 		if err != nil || !ok {
 			return err
 		}
-		purge, err := p.confirm("同时删除配置目录")
-		if err != nil {
-			return err
-		}
-		return proxy.Uninstall(ctx, p.control, p.tunnel, purge)
+		return p.uninstall(ctx)
 	}
 	if p.tunnel {
 		switch action {
@@ -161,19 +204,47 @@ func (p proxyCLI) token(ctx context.Context, args []string) error {
 	case len(args) == 2 && args[0] == "--file":
 		token, err = prompt.SecretFile(args[1], 4096)
 	case len(args) == 0 && p.interactive():
-		token, err = p.ui.Secret(p.loc.T("配置持久化隧道（粘贴 Zero Trust Token）") + " ")
+		g := guide{p.output, p.ui, p.loc}
+		g.heading("配置持久化隧道（粘贴 Zero Trust Token）")
+		g.print("在 Cloudflare Zero Trust 面板复制 Token，也可粘贴完整的 cloudflared service install 命令。")
+		token, err = p.ui.Secret(p.loc.T("粘贴 Cloudflare Zero Trust Tunnel Token（输入不回显）: ") + " ")
+		if strings.Contains(token, "cloudflared service install") {
+			g.print("已自动提取 Cloudflare Tunnel Token")
+		}
 	default:
 		return fmt.Errorf("usage: adam tunnel token [--file <path>]")
 	}
-	if err != nil || token == "" {
+	if err != nil {
 		return err
+	}
+	if token == "" {
+		if p.interactive() {
+			return fmt.Errorf("%s", p.loc.T("Token 不能为空"))
+		}
+		return nil
 	}
 	if !proxy.Installed(true) {
 		if _, err := proxy.Install(ctx, p.control, true, "", "", p.adam); err != nil {
 			return err
 		}
 	}
-	return proxy.ConfigureTunnel(ctx, p.control, p.adam, token)
+	if p.interactive() {
+		fmt.Fprintln(p.output, p.loc.T("按 Ctrl+C 停止临时隧道 ..."))
+	}
+	if err := proxy.ConfigureTunnel(ctx, p.control, p.adam, token); err != nil {
+		if len(args) == 0 && p.control.Init == "systemd" {
+			return fmt.Errorf("%s: %w", p.loc.T("Cloudflare Tunnel 启动失败，请查看日志：journalctl -u adam-cloudflared -n 20 --no-pager"), err)
+		}
+		return err
+	}
+	if len(args) == 0 {
+		if p.control.Init == "none" {
+			fmt.Fprintln(p.output, p.loc.T("未检测到 systemd 运行环境，已保存 Tunnel Token 但跳过启动服务"))
+		} else {
+			fmt.Fprintln(p.output, p.loc.T("Cloudflare Tunnel 持久化服务已启动"))
+		}
+	}
+	return nil
 }
 
 func (p proxyCLI) quick(ctx context.Context, args []string) error {
@@ -217,18 +288,29 @@ var siteFlags = []struct{ name, key, label string }{
 
 func (p proxyCLI) site(ctx context.Context, action string, args []string) error {
 	var id string
+	guided := p.interactive() && len(args) == 0
 	if action != "add" {
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 			id, args = args[0], args[1:]
 		} else if p.interactive() {
-			if err := p.list(false); err != nil {
+			sites, err := proxy.Sites()
+			if err != nil {
 				return err
 			}
-			answer, err := p.ui.Line(p.loc.T("请选择") + " ")
-			if err != nil || answer == "" {
+			if len(sites) == 0 {
+				fmt.Fprintln(p.output, p.loc.T("暂无反代站点"))
+				return nil
+			}
+			options := make([]choice, 0, len(sites)+1)
+			for _, site := range sites {
+				options = append(options, choice{site.ID, site.ID + " " + site.Values["SITE_DOMAIN"]})
+			}
+			options = append(options, choice{"0", "返回"})
+			g := guide{p.output, p.ui, p.loc}
+			id, err = g.choose("请选择站点", "0", options...)
+			if err != nil || id == "0" {
 				return err
 			}
-			id = answer
 		} else {
 			return fmt.Errorf("proxy %s requires a Caddy site ID", action)
 		}
@@ -245,15 +327,11 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 			if !p.interactive() {
 				return fmt.Errorf("%s", siteUsage)
 			}
-			for _, field := range siteFlags {
-				answer, err := p.ui.Line(p.loc.T(field.label) + " ")
-				if err != nil {
-					return err
-				}
-				if answer != "" {
-					args = append(args, "--"+field.name, answer)
-				}
+			values, err := p.siteWizard(ctx, action, id)
+			if err != nil {
+				return err
 			}
+			maps.Copy(cfg, values)
 		}
 		if err := flags.Parse(args); err != nil {
 			return err
@@ -292,11 +370,98 @@ func (p proxyCLI) site(ctx context.Context, action string, args []string) error 
 			return err
 		}
 	}
-	id, err := proxy.ChangeSite(ctx, p.control, action, id, cfg)
+	var confirm ports.ConfirmOccupied
+	if guided && (action == "add" || action == "edit") {
+		confirm = guide{p.output, p.ui, p.loc}.confirmOccupied
+	}
+	id, err := proxy.ChangeSite(ctx, p.control, action, id, cfg, confirm)
+	if err == errWizardCanceled {
+		return nil
+	}
+	if err != nil && guided && (action == "add" || action == "edit") {
+		var duplicate *proxy.DuplicateSiteError
+		if errors.As(err, &duplicate) {
+			return fmt.Errorf("%s (%s)", p.loc.T("该域名与端口组合已存在反代配置，请改用「编辑反代站点」"), duplicate.ID)
+		}
+		return (guide{p.output, p.ui, p.loc}).serviceFailure(err, p.control, "adam-caddy", "反代站点变更失败，请检查 Caddy 配置")
+	}
 	if err == nil {
 		fmt.Fprintln(p.output, id)
+		if guided {
+			switch action {
+			case "add", "edit":
+				if p.control.Init != "none" {
+					fmt.Fprintf(p.output, "%s %s → %s\n", p.loc.T("反代站点已生效："), cfg["SITE_DOMAIN"], cfg["SITE_UPSTREAM"])
+				}
+			case "delete":
+				fmt.Fprint(p.output, p.loc.T("已删除反代站点 "), id, "\n")
+			case "toggle":
+				sites, _ := proxy.Sites()
+				for _, site := range sites {
+					if site.ID == id {
+						state := "停用"
+						if site.Values["SITE_ENABLED"] == "1" {
+							state = "启用"
+						}
+						fmt.Fprintln(p.output, p.loc.T("站点状态已切换为："), p.loc.T(state))
+						break
+					}
+				}
+			}
+		}
 	}
 	return err
+}
+
+func (p proxyCLI) siteWizard(ctx context.Context, action, id string) (map[string]string, error) {
+	g := guide{p.output, p.ui, p.loc}
+	values := make(map[string]string)
+	if action == "edit" {
+		g.heading("编辑反代站点")
+		sites, err := proxy.Sites()
+		if err != nil {
+			return nil, err
+		}
+		for _, site := range sites {
+			if site.ID == id {
+				maps.Copy(values, site.Values)
+				break
+			}
+		}
+		if len(values) == 0 {
+			return nil, fmt.Errorf("%s %s", p.loc.T("找不到站点"), id)
+		}
+	} else {
+		g.heading("添加域名反代站点（自动 HTTPS）")
+	}
+	w := portalWizard{guide: g, v: values}
+	w.field("SITE_DOMAIN", "请输入域名（如: nhk.example.com）", values["SITE_DOMAIN"],
+		func(s string) bool { return config.IsValidDomain(strings.ToLower(s)) }, "域名格式不正确")
+	values["SITE_DOMAIN"] = strings.ToLower(values["SITE_DOMAIN"])
+	if action == "add" {
+		w.choose("SITE_MODE", "反代模式：", "https",
+			choice{"https", "标准反代（本机/内网服务，自动 HTTPS + WebSocket/XHTTP 透传，推荐）"},
+			choice{"remote", "反代远程站点（自动改写 Host 头，支持 HTTPS 上游）"},
+			choice{"http", "HTTP 明文反代 / 自定义端口（适合套 Cloudflare CDN 灵活模式或非 443 端口）"})
+	}
+	if values["SITE_MODE"] == "http" {
+		w.field("SITE_PORT", "HTTP 监听端口", firstValue(values["SITE_PORT"], "80"), validPort, "端口不合法")
+	}
+	if action == "add" && values["SITE_MODE"] != "http" && w.err == nil {
+		g.domainPrecheck(ctx, values["SITE_DOMAIN"])
+	}
+	w.field("SITE_UPSTREAM", "上游目标地址（如 127.0.0.1:8080 或 https://example.com）",
+		values["SITE_UPSTREAM"], proxy.ValidUpstream, "目标地址格式不合法")
+	allowInsecure := strings.HasPrefix(values["SITE_UPSTREAM"], "https://") &&
+		w.confirm("跳过上游 TLS 证书校验（自签上游选 y）？", values["SITE_INSECURE"] == "1")
+	values["SITE_INSECURE"] = "0"
+	if allowInsecure {
+		values["SITE_INSECURE"] = "1"
+	}
+	w.field("SITE_REMARK", "规则备注（可选）", values["SITE_REMARK"], nil, "")
+	delete(values, "SITE_ID")
+	delete(values, "SITE_ENABLED")
+	return values, w.err
 }
 
 func (p proxyCLI) list(jsonOut bool) error {
@@ -332,39 +497,95 @@ func (p proxyCLI) menu() error {
 	if !p.interactive() {
 		return fmt.Errorf("proxy menu requires a terminal")
 	}
-	title := "Caddy"
-	actions := []string{"install", "add", "list", "edit", "toggle", "delete", "config", "auto", "repair", "restart", "status", "logs", "uninstall", "tunnel"}
-	if p.tunnel {
-		title = "Cloudflare Tunnel"
-		actions = []string{"install", "token", "quick", "auto", "repair", "restart", "status", "logs", "uninstall"}
+	title := "一键域名反代管理"
+	actions := []struct{ command, label string }{
+		{"install", "安装 / 更新 Caddy（官方仓库）"},
+		{"add", "添加域名反代站点（自动 HTTPS）"},
+		{"list", "查看反代站点列表"},
+		{"edit", "编辑反代站点"},
+		{"toggle", "启用 / 停用站点"},
+		{"delete", "删除反代站点"},
+		{"config", "查看当前 Caddyfile 配置"},
+		{"auto", "Caddy 自动更新 开 / 关"},
+		{"restart", "重启 Caddy / 查看状态与日志"},
+		{"repair", "修复 Caddy（重建配置 / 权限收敛 / 同步防火墙并重启）"},
+		{"uninstall", "卸载 Caddy"},
+		{"tunnel", "Cloudflare Tunnel 管理（Zero Trust / 临时隧道）"},
 	}
-	for {
-		fmt.Fprintln(p.output, title)
-		for i, action := range actions {
-			fmt.Fprintf(p.output, "  %d) %s\n", i+1, action)
+	if p.tunnel {
+		title = "Cloudflare Tunnel 管理（Zero Trust / 临时隧道）"
+		actions = []struct{ command, label string }{
+			{"install", "安装 / 更新 cloudflared（官方仓库）"},
+			{"token", "配置持久化隧道（粘贴 Zero Trust Token）"},
+			{"quick", "启动临时快速隧道（trycloudflare.com，免配置）"},
+			{"status", "查看隧道状态与日志"},
+			{"restart", "重启持久化隧道"},
+			{"repair", "修复 Cloudflare Tunnel（权限收敛 / 重写服务单元并重启）"},
+			{"auto", "cloudflared 自动更新 开 / 关"},
+			{"uninstall", "停用 / 卸载 cloudflared"},
 		}
-		fmt.Fprintln(p.output, "  0) "+p.loc.T("返回主菜单"))
-		answer, err := p.ui.Line(p.loc.T("请选择") + " ")
-		if err == io.EOF || answer == "0" {
+	}
+	g := guide{p.output, p.ui, p.loc}
+	for {
+		g.menuHeading(title)
+		state := doctor.Collect(doctor.Options{RootPrefix: os.Getenv("ADAM_ROOT_PREFIX")}).Services
+		fmt.Fprint(p.output, "  "+p.loc.T("当前状态:")+" ")
+		exit := "返回主菜单"
+		setting := "caddy"
+		if p.tunnel {
+			setting, exit = "tunnel", "返回"
+			fmt.Fprintln(p.output, menuState(p.loc, state.Cloudflared.State))
+		} else {
+			fmt.Fprintf(p.output, "Caddy %s / Cloudflare Tunnel %s\n",
+				caddyState(p.loc, os.Getenv("ADAM_ROOT_PREFIX"), state.Caddy), menuState(p.loc, state.Cloudflared.State))
+		}
+		g.print(menuDivider)
+		if !p.tunnel {
+			fmt.Fprintln(p.output, "  ── Caddy "+p.loc.T("域名反代")+" ──")
+		}
+		for i, action := range actions {
+			label := p.loc.T(action.label)
+			if action.command == "auto" {
+				label += preferenceStatus(p.loc, setting)
+			}
+			if action.command == "tunnel" {
+				fmt.Fprintln(p.output, "  ── Cloudflare Tunnel ──")
+			}
+			fmt.Fprintf(p.output, "  %2d) %s\n", i+1, label)
+		}
+		fmt.Fprintln(p.output, "   0) "+p.loc.T(exit))
+		g.print(menuDivider)
+		index, err := g.menuNumber(len(actions))
+		if err == io.EOF || index == 0 && err == nil {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		index, err := strconv.Atoi(answer)
-		if err != nil || index < 1 || index > len(actions) {
+		if index < 0 {
 			continue
 		}
-		action := actions[index-1]
+		action := actions[index-1].command
 		if action == "tunnel" {
 			child := p
 			child.tunnel = true
 			err = child.menu()
 		} else {
 			err = p.run(action, nil)
+			if action == "restart" && !p.tunnel || action == "status" && p.tunnel {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				if !p.tunnel {
+					_ = proxy.ServiceStatus(ctx, p.control, false)
+				}
+				_ = proxy.ServiceLogs(ctx, p.control, p.tunnel, false)
+				cancel()
+			}
 		}
 		if err != nil {
 			fmt.Fprintln(p.control.Runner.Err, err)
+		}
+		if err := g.pause(); err != nil {
+			return nil
 		}
 	}
 }

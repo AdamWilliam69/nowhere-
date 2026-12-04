@@ -18,8 +18,9 @@ import (
 )
 
 type Firewall struct {
-	Runner execx.Runner
-	Output io.Writer
+	Runner   execx.Runner
+	Output   io.Writer
+	Localize func(string) string
 }
 
 type PortRange struct {
@@ -84,6 +85,18 @@ func (f Firewall) Active(ctx context.Context) (bool, error) {
 	return false, fmt.Errorf("unable to determine UFW status")
 }
 
+// Allowed reports the active public allow rules as a reusable predicate.
+func (f Firewall) Allowed(ctx context.Context) (func(int, string) bool, error) {
+	output, err := f.Runner.Output(ctx, "ufw", "show", "added")
+	if err != nil {
+		return nil, err
+	}
+	rules := parseUFWAdded(string(output))
+	return func(port int, proto string) bool {
+		return slices.ContainsFunc(rules, func(rule ufwRule) bool { return rule.allows(port, proto) })
+	}, nil
+}
+
 func (f Firewall) Show(ctx context.Context, rules bool) error {
 	if !rules && service.DetectFirewall() == "firewalld" {
 		return f.Runner.Run(ctx, "firewall-cmd", "--list-all")
@@ -125,10 +138,14 @@ func (f Firewall) Close(ctx context.Context, ranges []PortRange, ssh []int, auth
 		}
 		for _, target := range variants {
 			out, err := f.Runner.CombinedOutput(ctx, "ufw", "delete", "allow", target)
-			if err != nil && !strings.Contains(strings.ToLower(string(out)), "non-existent") {
+			resultText := strings.ToLower(string(out))
+			if err != nil && !strings.Contains(resultText, "non-existent") {
 				result = errors.Join(result, fmt.Errorf("delete UFW rule %s: %w", target, err))
 			}
 			fmt.Fprint(f.Output, string(out))
+			if f.Localize != nil && err == nil && strings.Contains(resultText, "rule deleted") {
+				fmt.Fprintln(f.Output, f.Localize("已删除放行规则:"), target)
+			}
 		}
 	}
 	return result
@@ -181,6 +198,9 @@ func (f Firewall) CloseNumbers(ctx context.Context, input string, ssh []int, aut
 		return err
 	}
 	if !active {
+		if f.Localize != nil {
+			return fmt.Errorf("%s", f.Localize("防火墙未启用时 ufw 不显示规则编号，请改用「按端口」删除"))
+		}
 		return fmt.Errorf("UFW rule numbers are only available while the firewall is active")
 	}
 	getRules := func() (map[int]numberedRule, error) {
@@ -194,7 +214,11 @@ func (f Firewall) CloseNumbers(ctx context.Context, input string, ssh []int, aut
 	for _, n := range numbers {
 		rule, exists := rules[n]
 		if !exists {
-			fmt.Fprintf(f.Output, "UFW rule %d was not found\n", n)
+			if f.Localize != nil {
+				fmt.Fprintln(f.Output, "#"+strconv.Itoa(n), f.Localize("不存在，已跳过"))
+			} else {
+				fmt.Fprintf(f.Output, "UFW rule %d was not found\n", n)
+			}
 			continue
 		}
 		if rule.ssh && !authorize(rule.text) {
@@ -210,6 +234,9 @@ func (f Firewall) CloseNumbers(ctx context.Context, input string, ssh []int, aut
 		if err := f.Runner.Run(ctx, "ufw", "--force", "delete", strconv.Itoa(n)); err != nil {
 			return err
 		}
+		if f.Localize != nil {
+			fmt.Fprintln(f.Output, f.Localize("已删除放行规则:"), "#"+strconv.Itoa(n))
+		}
 	}
 	return nil
 }
@@ -221,13 +248,26 @@ func (f Firewall) PrepareEnable(ctx context.Context, registry Registry) (bool, e
 	}
 	defaultYes := true
 	if f.Runner.Run(ctx, "systemctl", "is-active", "--quiet", "firewalld") == nil {
-		fmt.Fprintln(f.Output, "firewalld is active")
+		if f.Localize != nil {
+			fmt.Fprintln(f.Output, f.Localize("检测到 firewalld 正在运行，与 ufw 同时启用会互相覆盖规则，请只保留一个"))
+		} else {
+			fmt.Fprintln(f.Output, "firewalld is active")
+		}
 		defaultYes = false
 	}
 	rules, _ := f.Runner.Output(ctx, "iptables", "-S", "INPUT")
 	if strings.Contains(string(rules), "-j FWIN") {
-		fmt.Fprintln(f.Output, "The FWIN chain is active on INPUT")
+		if f.Localize != nil {
+			fmt.Fprintln(f.Output, f.Localize("检测到 cnblock 的端口防火墙链 FWIN 已挂在 INPUT 上：两套入站防火墙会叠加（两边都放行才通），建议只保留一套（cnblock fw off，或不启用 ufw）"))
+		} else {
+			fmt.Fprintln(f.Output, "The FWIN chain is active on INPUT")
+		}
 		defaultYes = false
+	}
+	if f.Localize != nil {
+		if _, err := exec.LookPath("docker"); err == nil {
+			fmt.Fprintln(f.Output, f.Localize("提示：Docker 用 -p 发布的端口走 FORWARD 链，不受 ufw 入站规则限制"))
+		}
 	}
 	added, err := f.Runner.Output(ctx, "ufw", "show", "added")
 	if err != nil {
@@ -240,6 +280,7 @@ func (f Firewall) PrepareEnable(ctx context.Context, registry Registry) (bool, e
 		return false, nil
 	}
 	seen := make(map[Reservation]bool)
+	unallowed := false
 	for line := range strings.SplitSeq(string(listeners), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 5 || (fields[0] != "tcp" && fields[0] != "udp") {
@@ -266,8 +307,19 @@ func (f Firewall) PrepareEnable(ctx context.Context, registry Registry) (bool, e
 		seen[entry] = true
 		if !slices.ContainsFunc(allowed, func(rule ufwRule) bool { return rule.allows(port, proto) }) {
 			defaultYes = false
-			fmt.Fprintf(f.Output, "Public listener without an allow rule %s\n", entry.Spec())
+			if f.Localize == nil {
+				fmt.Fprintf(f.Output, "Public listener without an allow rule %s\n", entry.Spec())
+				continue
+			}
+			if !unallowed {
+				fmt.Fprintln(f.Output, f.Localize("以下端口正在对外监听，但还没有在防火墙里放行（启用后外部将无法访问）："))
+			}
+			unallowed = true
+			fmt.Fprintln(f.Output, " ", entry.Spec())
 		}
+	}
+	if unallowed {
+		fmt.Fprintln(f.Output, f.Localize("需要对外提供服务的端口，请用「3) 放行端口」添加后再启用"))
 	}
 	return defaultYes, nil
 }

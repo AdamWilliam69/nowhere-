@@ -176,9 +176,11 @@ func serve(dir string) error {
 		return nil
 	}
 	caddySum := []byte(fmt.Sprintf("%x  %s\n", sha512.Sum512(caddy), caddyName))
-	if err := register("caddyserver/caddy", caddyTag, "", map[string][]byte{caddyName: caddy, "caddy_2.99.88_checksums.txt": caddySum}); err != nil {
+	if err := register("caddyserver/caddy", caddyTag, "", map[string][]byte{caddyName: caddy}); err != nil {
 		return err
 	}
+	// The standalone SHA-512 list is available even when absent from release metadata.
+	targets["github.com/caddyserver/caddy/releases/download/"+caddyTag+"/caddy_2.99.88_checksums.txt"] = caddySum
 	tunnelNotes := fmt.Sprintf("| %s | %x |", tunnelName, sha256.Sum256(payload))
 	if err := register("cloudflare/cloudflared", cloudflaredTag, tunnelNotes, map[string][]byte{tunnelName: payload}); err != nil {
 		return err

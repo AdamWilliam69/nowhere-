@@ -46,8 +46,12 @@ func repairTunnelLocked(ctx context.Context, control service.Controller, adam st
 		return err
 	}
 	token, err := readTunnelToken()
-	if err != nil || token == "" {
+	if err != nil {
 		return err
+	}
+	if token == "" {
+		control.Report("未检测到持久化 Tunnel Token，已完成权限收敛")
+		return nil
 	}
 	runAs := "root"
 	if _, err := os.Stat(tunnelRootMode); os.IsNotExist(err) {

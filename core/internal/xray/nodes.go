@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
@@ -31,6 +32,7 @@ type NodeOptions struct {
 	Tag, Type, Name, Listen, SNI, Fingerprint, Domain, Path, Padding string
 	Method, Origin, Certificate, Key, Issuer, Email, Encryption      string
 	DNS                                                              acme.DNSOptions
+	ReuseCertificate                                                 bool
 	Port, ClientPort                                                 int
 }
 
@@ -47,6 +49,12 @@ type NodeInfo struct {
 	Port int    `json:"port"`
 }
 
+// CertificateSetupError reports a certificate failure before a node is published.
+type CertificateSetupError struct{ Err error }
+
+func (e *CertificateSetupError) Error() string { return e.Err.Error() }
+func (e *CertificateSetupError) Unwrap() error { return e.Err }
+
 var paddingPattern = regexp.MustCompile(`^[0-9]{1,4}(?:-[0-9]{1,4})?$`)
 var encryptionPattern = regexp.MustCompile(`^mlkem768x25519plus\.[a-z]+\.[0-9a-z-]+\.[A-Za-z0-9_.-]+$`)
 var pqPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}$`)
@@ -58,6 +66,12 @@ func Nodes() ([]NodeInfo, error) {
 		info = append(info, NodeInfo{n.tag, n.settings["N_TYPE"], n.settings["N_NAME"], parsePort(n.settings["N_PORT"])})
 	}
 	return info, err
+}
+
+// NodeSettings returns the parsed node settings for the interactive config report.
+func NodeSettings(tag string) (map[string]string, error) {
+	n, err := readNode(tag)
+	return n.settings, err
 }
 
 func readNode(tag string) (node, error) {
@@ -98,15 +112,27 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 		if n.settings["N_NAME"] == "" {
 			n.settings["N_NAME"] = n.tag
 		}
-		if err := checkListeners(ctx, listeners([]node{n}, nil), nil); err != nil {
+		if err := checkListeners(ctx, listeners([]node{n}, nil), nil, nil); err != nil {
 			return err
 		}
 		if options.Type == "xhttp-tls" && options.Certificate == "" {
 			cert, err := acme.IssueWithDNS(ctx, ctl, options.Issuer, options.Domain, options.Email, options.DNS)
 			if err != nil {
-				return err
+				return &CertificateSetupError{err}
 			}
 			n.settings["N_CERT_SRC"], n.settings["N_KEY_SRC"], n.settings["N_CERT_METHOD"] = cert.Chain, cert.Key, options.Issuer
+		}
+		if options.ReuseCertificate {
+			existing := acme.Certificate{Chain: options.Certificate, Key: options.Key}
+			if remaining, matches := existing.RemainingValidity(options.Domain, time.Now()); !matches || remaining < acme.MinimumReuseValidity {
+				return &CertificateSetupError{fmt.Errorf("the selected certificate no longer matches or has less than 15 days left")}
+			}
+			switch existing {
+			case acme.ManagedCertificate("letsencrypt-http", options.Domain):
+				n.settings["N_CERT_METHOD"] = acme.CertbotMethod(options.Domain)
+			case acme.ManagedCertificate("letsencrypt-dns", options.Domain):
+				n.settings["N_CERT_METHOD"] = "letsencrypt-dns"
+			}
 		}
 		document, err := newNodeFragment(ctx, &n, options)
 		if err != nil {
@@ -114,7 +140,13 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 		}
 		changes, err := prepareCertificate(n, gid, 30, time.Now())
 		if err != nil {
+			if options.Type == "xhttp-tls" {
+				return &CertificateSetupError{err}
+			}
 			return err
+		}
+		if len(changes) > 0 && ctl.Progress != nil {
+			cert.ReportSystemChain(changes[0].after, ctl.Report)
 		}
 		return publishNode(ctx, ctl, n, gid, document, changes)
 	})
@@ -472,7 +504,7 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 			}
 			previous := listeners([]node{n}, nil)
 			n.settings["N_PORT"], inbound["port"] = strconv.Itoa(options.Port), options.Port
-			if err := checkListeners(ctx, listeners([]node{n}, nil), previous); err != nil {
+			if err := checkListeners(ctx, listeners([]node{n}, nil), previous, nil); err != nil {
 				return err
 			}
 		}

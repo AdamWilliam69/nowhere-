@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/i18n"
+	"github.com/siyep/nowhere-/core/internal/netdl"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/xray"
@@ -28,11 +31,14 @@ type xrayCLI struct {
 
 func handleXray(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	if len(args) > 0 && args[0] == "repair" {
-		return handleMaintenanceJob("xray-repair", stdout, stderr)
+		return handleModuleRepair("xray-repair", "Xray 一键修复", stdout, stderr, opts, loc)
 	}
 	screen := xrayCLI{
 		control: service.Controller{Init: service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE")), Runner: execx.Runner{Out: stdout, Err: stderr}},
 		ui:      opts.prompter(stderr), opts: opts, loc: loc, out: stdout,
+	}
+	if screen.ui.IsTerminal() && !opts.NonInteractive {
+		screen.control.Progress = (guide{stdout, screen.ui, loc}).serviceProgress
 	}
 	var err error
 	if len(args) == 0 || args[0] == "menu" {
@@ -62,11 +68,18 @@ func (x xrayCLI) run(action string, args []string) error {
 		if len(args) != 0 {
 			return fmt.Errorf("usage: adam xray list [--json]")
 		}
+		if x.ui.IsTerminal() && !x.opts.NonInteractive {
+			x.listNodes(ctx, nodes)
+			return nil
+		}
 		for _, n := range nodes {
 			fmt.Fprintf(x.out, "%s\t%s\t%d\t%s\n", n.Tag, n.Type, n.Port, n.Name)
 		}
 		return nil
 	case "links", "config":
+		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			return x.showNodeLinks(ctx)
+		}
 		fs := x.flags("links")
 		host, tag := fs.String("host", "", "public host"), fs.String("tag", "", "node tag")
 		if err := fs.Parse(args); err != nil {
@@ -86,10 +99,17 @@ func (x xrayCLI) run(action string, args []string) error {
 	case "fwd":
 		return x.forward(ctx, args)
 	case "logs":
-		return xray.Logs(context.Background(), x.control, x.ui.IsTerminal() && !x.opts.NonInteractive)
+		g := guide{x.out, x.ui, x.loc}
+		return g.serviceLogs(x.ui.IsTerminal() && !x.opts.NonInteractive, "实时日志（Ctrl+C 返回）", xray.Logs, x.control)
 	case "status":
+		if x.ui.IsTerminal() && !x.opts.NonInteractive {
+			return x.status(ctx)
+		}
 		return xray.Status(ctx, x.control)
 	case "health":
+		if !x.opts.NonInteractive && x.ui.IsTerminal() {
+			return x.health(ctx)
+		}
 		return xray.Health(ctx, x.control)
 	case "help", "--help", "-h":
 		fmt.Fprintln(x.out, "adam xray install|update|add|edit|list|links|delete|health|repair|restart|status|logs|cnblock|fwd|uninstall")
@@ -106,15 +126,44 @@ func (x xrayCLI) run(action string, args []string) error {
 	case "edit":
 		return x.edit(ctx, args)
 	case "delete", "del":
-		tag, err := x.selectNode(args)
-		if err == nil && tag != "" {
-			err = xray.DeleteNode(ctx, x.control, tag)
+		tag, err := x.selectNode(ctx, args)
+		if err != nil || tag == "" {
+			return err
+		}
+		interactive := len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive
+		g := guide{x.out, x.ui, x.loc}
+		if interactive && !x.opts.AssumeYes {
+			ok, err := g.confirm(x.loc.T("确认删除节点")+" "+tag+x.loc.T("？"), false)
+			if err != nil || !ok {
+				g.print("已取消")
+				return err
+			}
+		}
+		err = xray.DeleteNode(ctx, x.control, tag)
+		if err == nil && interactive {
+			fmt.Fprintln(x.out, x.loc.T("节点"), tag, x.loc.T("已删除"))
 		}
 		return err
 	case "restart":
-		return xray.Restart(ctx, x.control)
+		err := xray.Restart(ctx, x.control)
+		if err == nil && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			guide{x.out, x.ui, x.loc}.print("Xray 已重启")
+		}
+		return err
 	case "repair":
-		return xray.Repair(ctx, x.control)
+		g := guide{x.out, x.ui, x.loc}
+		interactive := x.ui.IsTerminal() && !x.opts.NonInteractive
+		if interactive {
+			g.heading("Xray 一键修复")
+		}
+		err := xray.Repair(ctx, x.control)
+		if interactive {
+			if err == nil {
+				g.print("已修复")
+			}
+			return g.serviceFailure(err, x.control, "adam-xray", "Xray 修复失败")
+		}
+		return err
 	case "cnblock":
 		if len(args) == 0 {
 			values, err := xray.Settings()
@@ -128,6 +177,9 @@ func (x xrayCLI) run(action string, args []string) error {
 		}
 		return xray.ChinaBlock(ctx, x.control, args[0] == "on")
 	case "set-host":
+		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			return x.changePublicHost(ctx)
+		}
 		host, err := x.argument(args, "公网地址: ")
 		if err != nil {
 			return err
@@ -147,10 +199,36 @@ func (x xrayCLI) run(action string, args []string) error {
 		if fs.NArg() > 0 {
 			return fmt.Errorf("usage: adam xray uninstall [--purge]")
 		}
-		if ok, err := x.opts.confirmUninstall(x.ui, x.loc, x.out, x.loc.T("确认卸载 Xray? [y/N] ")); err != nil || !ok {
+		g := guide{x.out, x.ui, x.loc}
+		if x.ui.IsTerminal() && !x.opts.NonInteractive && !xray.Installed() {
+			g.print("未检测到 Adam 安装的 Xray 二进制。卸载仍会检查残留的服务单元。")
+		}
+		ok, err := x.opts.confirmUninstall(x.ui, x.loc, x.out, x.loc.T("确认卸载 Xray（本模块安装的 adam-xray）？")+" [y/N]: ")
+		if err != nil || !ok {
 			return err
 		}
-		return xray.Uninstall(ctx, x.control, *purge)
+		before := ports.Collect(ports.Discover(ctx, ""))
+		if err := xray.Uninstall(ctx, x.control, false); err != nil {
+			return err
+		}
+		if err := g.removeFirewall(ctx, x.control, before, "xray", "同时删除防火墙里这些节点端口的放行规则（"); err != nil {
+			return err
+		}
+		if !*purge {
+			*purge, err = g.confirmRemoval(x.loc.T("同时删除全部节点配置")+" /etc/adam-xray"+x.loc.T("（含密钥）？"), false)
+			if err != nil {
+				return err
+			}
+		}
+		if *purge {
+			if err := xray.Uninstall(ctx, x.control, true); err != nil {
+				return err
+			}
+		} else {
+			fmt.Fprintln(x.out, x.loc.T("已保留"), "/etc/adam-xray"+x.loc.T("，重装后节点可直接恢复"))
+		}
+		g.print("Xray 已卸载")
+		return nil
 	}
 	return fmt.Errorf("unknown Xray command %q", action)
 }
@@ -197,41 +275,62 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 	if interactive && action == "install" {
 		if err := x.guideInstall(ctx, &options); err != nil {
 			if err == errWizardCanceled {
+				fmt.Fprintln(x.out, x.loc.T("已取消"))
 				return nil
 			}
 			return err
 		}
 	} else if interactive {
+		g := guide{x.out, x.ui, x.loc}
+		g.heading("检查 Xray 更新")
 		values, err := xray.Settings()
 		if err != nil {
 			return err
 		}
-		options.Channel, err = x.line("发布通道 [stable/prerelease/pin]: ")
+		current, err := xray.Version(ctx)
 		if err != nil {
 			return err
 		}
-		if options.Channel == "pin" {
-			options.Tag, err = x.line("指定版本: ")
-			if err != nil {
-				return err
-			}
+		channel := firstValue(values["XRAY_CHANNEL"], "stable")
+		fmt.Fprintln(x.out, x.loc.T("当前版本:"), current, "("+channel+")")
+		if channel == "pin" {
+			fmt.Fprintln(x.out, x.loc.T("已固定在"), values["XRAY_PIN_VERSION"])
+			g.print("要换版本或恢复跟随最新，请在「安装 / 重装」重新选择通道。")
+			return nil
 		}
-		options.Host, err = x.line("公网地址: ")
-		if err != nil {
-			return err
-		}
-		if options.Host == "" {
-			options.Host = values["XRAY_PUBLIC_HOST"]
-		}
-		if options.Tag == "" {
-			answer, err := x.line("开启自动更新？[Y/n] ")
-			if err != nil {
-				return err
+		g.print("正在查询官方发布 ...")
+		options.ReviewUpdate = func(previous, latest string, prerelease bool) (bool, error) {
+			label := latest
+			if prerelease {
+				label += " (" + x.loc.T("预发布") + ")"
 			}
-			*auto = "on"
-			if strings.EqualFold(answer, "n") {
-				*auto = "off"
+			fmt.Fprintln(x.out, x.loc.T("官方最新:"), label)
+			have, haveErr := netdl.ParseVersion(previous)
+			next, nextErr := netdl.ParseVersion(latest)
+			if haveErr == nil && nextErr == nil {
+				if next.Compare(have) <= 0 {
+					g.print("已经是最新版本")
+					return false, nil
+				}
+				if have.Major() != next.Major() {
+					ok, err := g.confirm("检测到跨大版本升级，确认继续吗？", false)
+					if err != nil || !ok {
+						if err == nil {
+							g.print("已取消")
+						}
+						return false, err
+					}
+				}
 			}
+			g.print("跟随最新版本前请了解：", "· 较新的 REALITY 服务端要求客户端握手支持 X25519MLKEM768。请更新 Xray 或 Mihomo 并重新导入链接，部分旧客户端（如旧版 sing-box）无法连接。")
+			if x.opts.AssumeYes {
+				return true, nil
+			}
+			ok, err := g.confirm(x.loc.T("升级到")+" "+latest+x.loc.T("？"), true)
+			if err == nil && !ok {
+				g.print("已取消")
+			}
+			return ok, err
 		}
 	}
 
@@ -247,12 +346,19 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 	}
 	var version string
 	var installErr error
-	if interactive && action == "install" {
+	if interactive {
 		version, installErr = (guide{x.out, x.ui, x.loc}).retryDownloads(ctx, install)
 	} else {
 		version, installErr = install()
 	}
 	if installErr != nil {
+		if interactive {
+			g := guide{x.out, x.ui, x.loc}
+			if errors.Is(installErr, service.ErrRolledBack) {
+				g.print("新版本失败，已回滚到旧二进制")
+			}
+			return g.serviceFailure(installErr, x.control, "adam-xray", "Xray 安装或更新失败")
+		}
 		return installErr
 	}
 	if version != "" {
@@ -317,39 +423,110 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 		return fmt.Errorf("unexpected arguments")
 	}
 	if len(args) == 0 {
-		if err := x.nodeWizard(&n); err != nil {
+		if err := x.nodeWizard(ctx, &n); err != nil {
 			return err
 		}
 		if n.Type == "" {
 			return nil
 		}
+		if (n.Type == "vision" || n.Type == "xhttp-reality") && x.ui.IsTerminal() && !x.opts.NonInteractive &&
+			xray.ClockSync(ctx, x.control) == "no" {
+			guide{x.out, x.ui, x.loc}.print("检测到系统时钟未 NTP 同步！REALITY maxTimeDiff 仅容忍 ±60 秒偏差，建议运行 timedatectl set-ntp true 或 adam xray repair")
+		}
 	}
-	if n.DNS.Plugin != "" {
-		*plugin = n.DNS.Plugin
-	}
-	var err error
-	n.DNS, err = dns.options(*plugin)
-	if err != nil {
-		return err
-	}
-	if len(args) == 0 && n.Type == "xhttp-tls" && n.Certificate == "" {
-		if err := promptDNS(guide{x.out, x.ui, x.loc}, n.Issuer, &n.DNS); err != nil {
+	if len(args) != 0 {
+		var err error
+		n.DNS, err = dns.options(*plugin)
+		if err != nil {
 			return err
 		}
 	}
-	tag, err := xray.AddNode(ctx, x.control, n)
+	g := guide{x.out, x.ui, x.loc}
+	guided := len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive
+	add := func() (string, error) {
+		if guided && !xray.Installed() {
+			g.print("Xray 尚未安装，请运行 adam xray install")
+		}
+		if guided && n.Type == "xhttp-tls" && n.Certificate == "" {
+			switch n.Issuer {
+			case "cloudflare-dns":
+				g.print("证书申请中（Cloudflare DNS-01，约需 30-60 秒）...")
+			case "letsencrypt-http":
+				g.print("证书申请中（HTTP-01，需 80 端口，支持 IPv4/IPv6 双栈）...")
+			}
+		}
+		return xray.AddNode(ctx, x.control, n)
+	}
+	tag, err := add()
+	if guided {
+		var certErr *xray.CertificateSetupError
+		for ctx.Err() == nil && errors.As(err, &certErr) {
+			fmt.Fprintln(x.control.Runner.Err, err)
+			switch n.Issuer {
+			case "letsencrypt-http":
+				g.print("证书申请失败：检查域名解析与 80 端口")
+			case "cloudflare-dns":
+				g.print("证书申请失败：检查 CF 凭证与域名归属")
+			case "letsencrypt-dns":
+				g.print("证书申请失败：检查 DNS 服务商的凭证与域名归属")
+			}
+			retry, promptErr := g.confirm("证书获取失败，是否重试或更换证书方式？", true)
+			if promptErr != nil || !retry {
+				return promptErr
+			}
+			if promptErr := x.nodeCertificate(ctx, &n); promptErr != nil || n.Type == "" {
+				return promptErr
+			}
+			tag, err = add()
+		}
+	}
 	if err == nil {
 		fmt.Fprintln(x.out, tag)
-		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
-			g := guide{x.out, x.ui, x.loc}
+		if guided {
+			if n.Type == "xhttp-tls" {
+				g.print("证书文件已验证并部署")
+			}
 			g.print("节点已添加并生效")
+			g.firewallProvisionHint(ctx, x.control.Runner.Err, !x.opts.AssumeYes)
 			x.printNode(ctx, tag, n)
+			if n.Type == "xhttp-cdn" {
+				g.print("请在 CDN 将回源端口指向节点监听端口（Cloudflare 可用 Origin Rules），并开启 gRPC / HTTP/2 回源")
+			}
 		}
+	} else if guided {
+		return g.serviceFailure(err, x.control, "adam-xray", "未能添加 Xray 节点")
 	}
 	return err
 }
 
-func (x xrayCLI) selectNode(args []string) (string, error) {
+func (x xrayCLI) selectNode(ctx context.Context, args []string) (string, error) {
+	if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+		nodes, err := xray.Nodes()
+		if err != nil {
+			return "", err
+		}
+		g := guide{x.out, x.ui, x.loc}
+		if len(nodes) == 0 {
+			g.print("还没有节点")
+			return "", nil
+		}
+		x.listNodes(ctx, nodes)
+		answer, err := g.line("输入序号（回车取消）:")
+		if err != nil || answer == "" {
+			return "", err
+		}
+		index, err := strconv.Atoi(answer)
+		if err == nil && index >= 1 && index <= len(nodes) {
+			return nodes[index-1].Tag, nil
+		}
+		for _, node := range nodes {
+			if answer == node.Tag {
+				return answer, nil
+			}
+		}
+		g.print("序号无效")
+		return "", nil
+	}
 	if len(args) == 0 {
 		if err := x.run("list", nil); err != nil {
 			return "", err
@@ -381,39 +558,13 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	positional = append(positional, fs.Args()...)
 	if len(positional) > 0 || *tag == "" {
 		var err error
-		*tag, err = x.selectNode(positional)
+		*tag, err = x.selectNode(ctx, positional)
 		if err != nil || *tag == "" {
 			return err
 		}
 	}
 	if edit == (xray.NodeEdit{}) {
-		choice, err := x.line("编辑 [1 SNI / 2 shortIds / 3 uTLS fp / 4 port / 5 XHTTP / 6 ML-DSA-65 / 0]: ")
-		if err != nil || choice == "0" || choice == "" {
-			return err
-		}
-		switch choice {
-		case "1":
-			edit.SNI, err = x.realitySNI()
-		case "2":
-			edit.RotateShortIDs = true
-		case "3":
-			edit.Fingerprint, err = x.line("uTLS fp: ")
-		case "4":
-			port, readErr := x.line("监听端口: ")
-			if readErr != nil {
-				return readErr
-			}
-			edit.Port, err = strconv.Atoi(port)
-		case "5":
-			edit.RotateXHTTP = true
-		case "6":
-			edit.RotatePQ = true
-		default:
-			return fmt.Errorf("invalid Xray edit selection")
-		}
-		if err != nil {
-			return err
-		}
+		return x.editNodeWizard(ctx, *tag)
 	}
 	return xray.EditNode(ctx, x.control, *tag, edit)
 }
@@ -435,9 +586,19 @@ func (x xrayCLI) menu() error {
 	}
 	for {
 		g := guide{x.out, x.ui, x.loc}
-		g.heading("Xray 管理（SS / VLESS）")
+		g.menuHeading("Xray 管理（SS / VLESS）")
+		display, state := xrayMenuStatus(x.loc)
+		fmt.Fprintln(x.out, "  "+x.loc.T("当前状态:"), display)
+		g.print(menuDivider)
 		for i, action := range actions {
-			fmt.Fprintf(x.out, "  %2d) %s\n", i+1, x.loc.T(action.label))
+			label := x.loc.T(action.label)
+			switch action.command {
+			case "auto":
+				label += preferenceStatus(x.loc, "xray")
+			case "cnblock":
+				label += " [" + x.loc.T(onOff(state["XRAY_CN_BLOCK"] != "0")) + "]"
+			}
+			fmt.Fprintf(x.out, "  %2d) %s\n", i+1, label)
 		}
 		fmt.Fprintln(x.out, "   0) "+x.loc.T("返回主菜单"))
 		g.print(menuDivider)
@@ -450,6 +611,7 @@ func (x xrayCLI) menu() error {
 		}
 		index, err := strconv.Atoi(answer)
 		if err != nil || index < 1 || index > len(actions) {
+			g.print("无效选择")
 			continue
 		}
 		action := actions[index-1].command
@@ -464,5 +626,21 @@ func (x xrayCLI) menu() error {
 		if err := x.run(action, args); err != nil {
 			fmt.Fprintln(x.control.Runner.Err, err)
 		}
+		if err := g.pause(); err != nil {
+			return nil
+		}
 	}
+}
+
+func xrayMenuStatus(loc i18n.Localizer) (string, map[string]string) {
+	if !xray.Installed() {
+		return loc.T("未安装"), nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	version, _ := xray.Version(ctx)
+	nodes, _ := xray.Nodes()
+	state, _ := xray.Settings()
+	return fmt.Sprintf("%s · %d %s · %s", firstValue(version, loc.T("版本未知")), len(nodes), loc.T("个节点"),
+		firstValue(state["XRAY_CHANNEL"], "stable")), state
 }
