@@ -23,7 +23,7 @@ type InstallUI struct {
 	Audit          func(string, ...any)
 	ConfirmPreview func(string) (bool, error)
 	ManualTag      func() (string, error)
-	Resolved       func(string)
+	Resolved       func(tag, arch string)
 	NewMajor       func(string)
 	StartFailure   func(context.Context)
 	Recovery       func(firstInstall, recovered bool)
@@ -116,7 +116,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 		return "", err
 	}
 	if ui.Resolved != nil {
-		ui.Resolved(tag)
+		ui.Resolved(tag, arch)
 	}
 	if installed && priorTag != baseline && next == (Config{}) && len(state) == 0 {
 		current, _ := netdl.ParseVersion(priorTag)
@@ -126,14 +126,14 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 		}
 	}
 	if next.Port == 0 && priorConfig == nil {
-		next.Port, err = choosePort(ctx)
+		next.Port, err = ChoosePort(ctx)
 		if err != nil {
 			return "", err
 		}
 	}
 	old, _ := ReadConfig(mainConfig)
 	if next.Port != 0 && next.Port != old.Port {
-		if err := checkPort(ctx, next.Port); err != nil {
+		if err := CheckPort(ctx, next.Port); err != nil {
 			return "", err
 		}
 	}

@@ -3097,3 +3097,10 @@ tls=1 由 Nowhere 启动时生成自签证书，无需申请或读取证书文�
 准备 Egress 运行环境	Prepare the Egress runtime
 保存 Egress 配置并创建系统服务	Save the Egress configuration and create the service
 启动 Egress 服务	Start the Egress service
+请重新选择 Snell 监听端口	Choose another Snell listen port
+继续使用默认加密模式	Continuing with the default encrypted mode
+default - 使用 Snell 的默认地址族策略	default - Use the Snell default address-family policy
+prefer-ipv4 - 优先使用 IPv4	prefer-ipv4 - Prefer IPv4
+prefer-ipv6 - 优先使用 IPv6	prefer-ipv6 - Prefer IPv6
+ipv4-only - 仅使用 IPv4	ipv4-only - Use only IPv4
+ipv6-only - 仅使用 IPv6	ipv6-only - Use only IPv6

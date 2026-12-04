@@ -180,7 +180,7 @@ func configureLocked(ctx context.Context, control service.Controller, action str
 	primary := old[0].Port
 	used := func(port int) bool { return slices.ContainsFunc(old, func(l Listener) bool { return l.Port == port }) }
 	if next.Port == 0 && action == "add" {
-		next.Port, err = choosePort(ctx)
+		next.Port, err = ChoosePort(ctx)
 		if err != nil {
 			return err
 		}
@@ -189,7 +189,7 @@ func configureLocked(ctx context.Context, control service.Controller, action str
 		if used(next.Port) {
 			return fmt.Errorf("Snell already configures port %d", next.Port)
 		}
-		if err := checkPort(ctx, next.Port); err != nil {
+		if err := CheckPort(ctx, next.Port); err != nil {
 			return err
 		}
 	}
@@ -304,7 +304,8 @@ func extraPath(port int) string {
 	return filepath.Join(extraDir, strconv.Itoa(port)+".conf")
 }
 
-func checkPort(ctx context.Context, port int) error {
+// CheckPort checks the host and service registry for a free Snell TCP port.
+func CheckPort(ctx context.Context, port int) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("invalid Snell port")
 	}
@@ -322,14 +323,15 @@ func checkPort(ctx context.Context, port int) error {
 	return nil
 }
 
-func choosePort(ctx context.Context) (int, error) {
+// ChoosePort suggests an unused TCP port for a new Snell listener.
+func ChoosePort(ctx context.Context) (int, error) {
 	for range 50 {
 		n, err := rand.Int(rand.Reader, big.NewInt(35001))
 		if err != nil {
 			return 0, err
 		}
 		port := 20000 + int(n.Int64())
-		if err := checkPort(ctx, port); err == nil {
+		if err := CheckPort(ctx, port); err == nil {
 			return port, nil
 		}
 	}

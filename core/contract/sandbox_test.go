@@ -328,7 +328,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("1\ny\n", adam, "xray", "fwd", "delete"), "Deleted rule", "已删除规则")
 	f.checkFile("/etc/adam-xray/forward/f01.env", "-e", false)
 
-	snellInput := "1\n19669\n\n\n\nsnell.example.test\n测试节点\nn\n"
+	snellInput := "9\n1\n19668\n19669\n\n9\n3\nn\n9\n2\nsnell.example.test\n测试节点\nn\n"
 	checkFailure := func(r result, english, chinese string) {
 		t.Helper()
 		want := english
@@ -347,6 +347,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.unsetenv("SSH_CONNECTION")
 	expect(snellInstaller, "Firewall enabled", "防火墙已启用")
 	expect(snellInstaller, "Snell SHA-256 (computed locally for audit", "Snell SHA-256（本地计算")
+	expect(snellInstaller, "Choose another Snell listen port", "请重新选择 Snell 监听端口")
+	expect(snellInstaller, "Continuing with the default encrypted mode", "继续使用默认加密模式")
+	expect(snellInstaller, "2) prefer-ipv4 - Prefer IPv4", "2) prefer-ipv4 - 优先使用 IPv4")
+	expect(snellInstaller, "(linux-", "(linux-")
+	f.success(f.grep(snellInstaller.stdout, "-Eq", `\[[2-5][0-9]{4}\]`))
+	f.success(f.grep("", "-Fxq", "dns-ip-preference = prefer-ipv4", "/etc/snell/snell-server.conf"))
 	expect(snellInstaller, f.hash("/usr/local/bin/snell-server"), f.hash("/usr/local/bin/snell-server"))
 	f.checkFile(inactiveUFW, "-e", false)
 	firewallCalls := f.read(os.Getenv("TEST_CALLS"))
