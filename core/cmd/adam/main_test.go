@@ -181,6 +181,27 @@ func TestCLI_VersionLangDoctorApplyCertsPorts(t *testing.T) {
 	}
 }
 
+func TestCLI_UninstallScriptHelp(t *testing.T) {
+	t.Setenv("ADAM_ROOT_PREFIX", t.TempDir())
+	for _, tt := range []struct {
+		lang, arg, usage string
+		code             int
+	}{
+		{"en", "--help", "Usage adam uninstall-script\n", 0},
+		{"zh", "--help", "用法 adam uninstall-script\n", 0},
+		{"en", "--bad-option", "Usage adam uninstall-script\n", 1},
+	} {
+		t.Run(tt.lang+tt.arg, func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			code := run([]string{"--lang", tt.lang, "uninstall-script", tt.arg}, &out, &stderr)
+			if code != tt.code || out.Len() != 0 || stderr.String() != tt.usage {
+				t.Fatalf("exit=%d stdout=%q stderr=%q, want exit=%d and usage %q on stderr",
+					code, out.String(), stderr.String(), tt.code, tt.usage)
+			}
+		})
+	}
+}
+
 func TestCLI_NativeMenu(t *testing.T) {
 	t.Setenv("ADAM_LANG_FILE", filepath.Join(t.TempDir(), "lang"))
 	var out, errBuf bytes.Buffer
