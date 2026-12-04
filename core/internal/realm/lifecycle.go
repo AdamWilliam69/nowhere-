@@ -11,6 +11,7 @@ import (
 
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/netdl"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
@@ -77,7 +78,7 @@ func Install(ctx context.Context, control service.Controller, tag string, reinst
 	}
 	if err := control.UpgradeBinaryWithCommit(binary, candidate, binary+".previous", apply, nil, commit); err != nil {
 		if !installed {
-			err = errors.Join(err, removeUnit(context.WithoutCancel(ctx), control))
+			err = errors.Join(err, rollbackUnit(context.WithoutCancel(ctx), control))
 		}
 		return "", err
 	}
@@ -119,6 +120,14 @@ func Uninstall(ctx context.Context, control service.Controller, purge bool) erro
 		return err
 	}
 	defer lease.Close()
+	return UninstallLocked(ctx, control, purge)
+}
+
+// UninstallLocked removes the module while the caller holds the host maintenance lock.
+func UninstallLocked(ctx context.Context, control service.Controller, purge bool) error {
+	if err := ports.StopManaged(ctx, control, "realm", binary, unit); err != nil {
+		return err
+	}
 	if err := removeUnit(ctx, control); err != nil {
 		return err
 	}
@@ -138,6 +147,15 @@ func Uninstall(ctx context.Context, control service.Controller, purge bool) erro
 	return syncPorts(ctx)
 }
 
+func rollbackUnit(ctx context.Context, control service.Controller) error {
+	if control.Control(ctx, "is-active", unit) == nil || control.Control(ctx, "is-enabled", unit) == nil {
+		if err := control.Control(ctx, "disable", unit); err != nil {
+			return err
+		}
+	}
+	return removeUnit(ctx, control)
+}
+
 func removeUnit(ctx context.Context, control service.Controller) error {
 	unitDir, name := "/etc/adam/services", unit+".env"
 	switch control.Init {
@@ -145,12 +163,6 @@ func removeUnit(ctx context.Context, control service.Controller) error {
 		unitDir, name = "/etc/systemd/system", unit+".service"
 	case "openrc":
 		unitDir, name = "/etc/init.d", unit
-	}
-	if control.Init != "none" &&
-		(control.Control(ctx, "is-active", unit) == nil || control.Control(ctx, "is-enabled", unit) == nil) {
-		if err := control.Control(ctx, "disable", unit); err != nil {
-			return err
-		}
 	}
 	if err := os.Remove(filepath.Join(unitDir, name)); err != nil && !os.IsNotExist(err) {
 		return err

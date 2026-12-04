@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -206,7 +207,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 	if err := control.UpgradeBinaryWithCommit(Binary, candidate, Binary+".previous", restart, nil, commit); err != nil {
 		recovered := errors.Is(err, service.ErrRolledBack)
 		if !installed {
-			cleanupErr := errors.Join((fileEdit{mainConfig, priorConfig}).save(), removeUnits(context.WithoutCancel(ctx), control, []string{"snell"}))
+			cleanupErr := errors.Join((fileEdit{mainConfig, priorConfig}).save(), rollbackUnits(context.WithoutCancel(ctx), control, []string{"snell"}))
 			_, binaryErr := os.Lstat(Binary)
 			recovered = cleanupErr == nil && os.IsNotExist(binaryErr)
 			err = errors.Join(err, cleanupErr)
@@ -379,10 +380,33 @@ func Uninstall(ctx context.Context, control service.Controller, purge bool) erro
 		return err
 	}
 	defer lease.Close()
+	return UninstallLocked(ctx, control, purge)
+}
+
+// UninstallLocked removes the module while the caller holds the host maintenance lock.
+func UninstallLocked(ctx context.Context, control service.Controller, purge bool) error {
 	names := []string{"snell"}
 	_, extra := ports.SnellPorts(ports.Paths{SnellConf: mainConfig, SnellPortDir: extraDir})
 	for _, p := range extra {
 		names = append(names, "snell-port@"+strconv.Itoa(p))
+	}
+	// Configured instances are normally enough. Include stale enabled units
+	// and PID files from incomplete removal or an earlier configuration.
+	for _, pattern := range []string{"/etc/systemd/system/*.wants/snell-port@*.service", "/etc/init.d/snell-port@*", "/run/snell-port@*.pid"} {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			return err
+		}
+		for _, match := range matches {
+			unit := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(match), ".service"), ".pid")
+			port, err := strconv.ParseUint(strings.TrimPrefix(unit, "snell-port@"), 10, 16)
+			if err == nil && port != 0 && !slices.Contains(names, unit) {
+				names = append(names, unit)
+			}
+		}
+	}
+	if err := ports.StopManaged(ctx, control, "snell", Binary, names...); err != nil {
+		return err
 	}
 	if err := removeUnits(ctx, control, names); err != nil {
 		return err
@@ -403,15 +427,21 @@ func Uninstall(ctx context.Context, control service.Controller, purge bool) erro
 	return syncPorts(ctx)
 }
 
+func rollbackUnits(ctx context.Context, control service.Controller, units []string) error {
+	var result error
+	for _, unit := range units {
+		if control.Control(ctx, "is-active", unit) == nil || control.Control(ctx, "is-enabled", unit) == nil {
+			result = errors.Join(result, control.Control(ctx, "disable", unit))
+		}
+	}
+	return errors.Join(result, removeUnits(ctx, control, units))
+}
+
 func removeUnits(ctx context.Context, control service.Controller, units []string) error {
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var result error
 	for _, unit := range units {
-		if control.Init != "none" &&
-			(control.Control(wait, "is-active", unit) == nil || control.Control(wait, "is-enabled", unit) == nil) {
-			result = errors.Join(result, control.Control(wait, "disable", unit))
-		}
 		dir, name := "/etc/adam/services", unit+".env"
 		switch control.Init {
 		case "openrc":

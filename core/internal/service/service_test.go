@@ -89,6 +89,15 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
+		if os.Getenv("MOCK_RC_STOP_FAILURE") == "1" {
+			if name == "rc-service" && len(os.Args) == 3 && os.Args[2] == "stop" {
+				fmt.Fprintln(os.Stderr, "No launcher found running")
+				os.Exit(1)
+			}
+			if name == "rc-update" && len(os.Args) > 1 && os.Args[1] == "show" {
+				fmt.Println("managed-test-unit | default")
+			}
+		}
 		if name == "rpm" {
 			os.Exit(1)
 		}

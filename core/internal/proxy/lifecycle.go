@@ -119,7 +119,7 @@ func Install(ctx context.Context, control service.Controller, tunnel bool, tag, 
 			if email != "" {
 				err = errors.Join(err, replaceManaged(caddyState, oldEmail, 0o600))
 			}
-			err = errors.Join(err, removeUnit(context.WithoutCancel(ctx), control, target.unit))
+			err = errors.Join(err, rollbackUnit(context.WithoutCancel(ctx), control, target.unit))
 		}
 		return "", err
 	}
@@ -166,7 +166,7 @@ func ConfigureTunnel(ctx context.Context, control service.Controller, adam, toke
 		defer cancel()
 		err = errors.Join(err, replaceManaged(tunnelEnv, old, 0o600))
 		if old == nil {
-			return errors.Join(err, removeUnit(recovery, control, tunnelUnit))
+			return errors.Join(err, rollbackUnit(recovery, control, tunnelUnit))
 		}
 		return errors.Join(err, repairTunnelLocked(recovery, control, adam))
 	}
@@ -264,9 +264,18 @@ func Uninstall(ctx context.Context, control service.Controller, tunnel, purge bo
 		return err
 	}
 	defer lease.Close()
+	return UninstallLocked(ctx, control, tunnel, purge)
+}
+
+// UninstallLocked removes the module while the caller holds the host maintenance lock.
+func UninstallLocked(ctx context.Context, control service.Controller, tunnel, purge bool) error {
 	target, dirs := caddyRelease, []string{caddyDir, caddyData}
+	owner := "caddy"
 	if tunnel {
-		target, dirs = tunnelRelease, []string{tunnelDir}
+		target, dirs, owner = tunnelRelease, []string{tunnelDir}, "cloudflared"
+	}
+	if err := ports.StopManaged(ctx, control, owner, target.binary, target.unit); err != nil {
+		return err
 	}
 	if err := removeUnit(ctx, control, target.unit); err != nil {
 		return err
@@ -292,15 +301,18 @@ func Uninstall(ctx context.Context, control service.Controller, tunnel, purge bo
 	return nil
 }
 
-func removeUnit(ctx context.Context, control service.Controller, unit string) error {
-	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if control.Init != "none" &&
-		(control.Control(wait, "is-active", unit) == nil || control.Control(wait, "is-enabled", unit) == nil) {
-		if err := control.Control(wait, "disable", unit); err != nil {
+func rollbackUnit(ctx context.Context, control service.Controller, unit string) error {
+	if control.Control(ctx, "is-active", unit) == nil || control.Control(ctx, "is-enabled", unit) == nil {
+		if err := control.Control(ctx, "disable", unit); err != nil {
 			return err
 		}
 	}
+	return removeUnit(ctx, control, unit)
+}
+
+func removeUnit(ctx context.Context, control service.Controller, unit string) error {
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	path := "/etc/adam/services/" + unit + ".env"
 	switch control.Init {
 	case "systemd":
