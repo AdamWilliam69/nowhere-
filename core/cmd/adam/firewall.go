@@ -104,6 +104,15 @@ func (f firewallCLI) run(action, input string) error {
 	}
 	g := guide{f.manager.Output, f.ui, f.loc}
 	interactive := f.ui.IsTerminal() && !f.opts.NonInteractive
+	if interactive {
+		f.manager.Localize = f.loc.T
+	}
+	withHint := func(key string, err error) error {
+		if interactive && err != nil {
+			return fmt.Errorf("%s: %w", f.loc.T(key), err)
+		}
+		return err
+	}
 	wait, stop := context.WithTimeout(ctx, 30*time.Second)
 	lease, err := lock.Acquire(wait, "/run/adam-maintain.lock")
 	stop()
@@ -123,7 +132,7 @@ func (f firewallCLI) run(action, input string) error {
 		caps := service.DetectCapabilities("", os.Getenv("SVC_INIT_OVERRIDE"))
 		pkg := packages.Manager{Distro: caps.Distro, Name: caps.PkgMgr, Runner: f.manager.Runner}
 		if err := pkg.Install(ctx, "ufw"); err != nil {
-			return err
+			return withHint("ufw 安装失败，请检查软件源和网络", err)
 		}
 		if interactive {
 			g.print("ufw 安装完成")
@@ -131,9 +140,16 @@ func (f firewallCLI) run(action, input string) error {
 	}
 	registry := ports.Collect(ports.Discover(ctx, ""))
 	if action == "sync" && !ports.UFWInstalled() && service.DetectFirewall() == "firewalld" {
-		return registry.Sync(ctx, "firewalld")
+		err := registry.Sync(ctx, "firewalld")
+		if interactive && err == nil {
+			g.print("已通过 firewalld 同步 SSH 与受管服务端口")
+		}
+		return err
 	}
 	if !ports.UFWInstalled() {
+		if interactive {
+			return fmt.Errorf("%s", f.loc.T("尚未安装 ufw，请在防火墙菜单选择「1) 安装防火墙」或运行 adam fw install"))
+		}
 		return fmt.Errorf("UFW is missing (adam fw install)")
 	}
 	var ssh []int
@@ -148,7 +164,23 @@ func (f firewallCLI) run(action, input string) error {
 	}
 	switch action {
 	case "sync":
-		return registry.SyncFirewall(ctx, "ufw")
+		if err := registry.SyncFirewall(ctx, "ufw"); err != nil {
+			return err
+		}
+		if interactive {
+			var specs []string
+			for _, entry := range registry.Entries {
+				if entry.Service != "ssh" {
+					specs = append(specs, entry.Spec())
+				}
+			}
+			if len(specs) == 0 {
+				g.print("当前没有由本脚本管理的服务端口需要放行")
+			} else {
+				fmt.Fprintln(g.out, f.loc.T("已放行本脚本服务端口:"), strings.Join(specs, " "))
+			}
+		}
+		return nil
 	case "allow", "open", "deny", "delete", "close":
 		specs, err := ports.ParseFirewallPorts(input)
 		if err != nil {
@@ -184,7 +216,7 @@ func (f firewallCLI) run(action, input string) error {
 		}
 		if f.confirm(f.loc.T("确认停用防火墙？"), false, false) {
 			if err := f.manager.SetActive(ctx, false); err != nil {
-				return err
+				return withHint("停用防火墙失败，请查看: ufw status verbose", err)
 			}
 			if interactive {
 				g.print("防火墙已停用")
@@ -223,7 +255,7 @@ func (f firewallCLI) run(action, input string) error {
 		}
 		if f.confirm(f.loc.T("确认启用防火墙？（默认拒绝所有入站，仅放行已添加的端口）"), defaultYes, false) {
 			if err := f.manager.SetActive(ctx, true); err != nil {
-				return err
+				return withHint("启用失败，请查看: ufw status verbose", err)
 			}
 			if interactive {
 				g.print("防火墙已启用（开机自动生效）")

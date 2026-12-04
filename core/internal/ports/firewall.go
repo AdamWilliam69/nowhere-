@@ -18,8 +18,9 @@ import (
 )
 
 type Firewall struct {
-	Runner execx.Runner
-	Output io.Writer
+	Runner   execx.Runner
+	Output   io.Writer
+	Localize func(string) string
 }
 
 type PortRange struct {
@@ -233,13 +234,26 @@ func (f Firewall) PrepareEnable(ctx context.Context, registry Registry) (bool, e
 	}
 	defaultYes := true
 	if f.Runner.Run(ctx, "systemctl", "is-active", "--quiet", "firewalld") == nil {
-		fmt.Fprintln(f.Output, "firewalld is active")
+		if f.Localize != nil {
+			fmt.Fprintln(f.Output, f.Localize("检测到 firewalld 正在运行，与 ufw 同时启用会互相覆盖规则，请只保留一个"))
+		} else {
+			fmt.Fprintln(f.Output, "firewalld is active")
+		}
 		defaultYes = false
 	}
 	rules, _ := f.Runner.Output(ctx, "iptables", "-S", "INPUT")
 	if strings.Contains(string(rules), "-j FWIN") {
-		fmt.Fprintln(f.Output, "The FWIN chain is active on INPUT")
+		if f.Localize != nil {
+			fmt.Fprintln(f.Output, f.Localize("检测到 cnblock 的端口防火墙链 FWIN 已挂在 INPUT 上：两套入站防火墙会叠加（两边都放行才通），建议只保留一套（cnblock fw off，或不启用 ufw）"))
+		} else {
+			fmt.Fprintln(f.Output, "The FWIN chain is active on INPUT")
+		}
 		defaultYes = false
+	}
+	if f.Localize != nil {
+		if _, err := exec.LookPath("docker"); err == nil {
+			fmt.Fprintln(f.Output, f.Localize("提示：Docker 用 -p 发布的端口走 FORWARD 链，不受 ufw 入站规则限制"))
+		}
 	}
 	added, err := f.Runner.Output(ctx, "ufw", "show", "added")
 	if err != nil {
@@ -252,6 +266,7 @@ func (f Firewall) PrepareEnable(ctx context.Context, registry Registry) (bool, e
 		return false, nil
 	}
 	seen := make(map[Reservation]bool)
+	unallowed := false
 	for line := range strings.SplitSeq(string(listeners), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 5 || (fields[0] != "tcp" && fields[0] != "udp") {
@@ -278,8 +293,19 @@ func (f Firewall) PrepareEnable(ctx context.Context, registry Registry) (bool, e
 		seen[entry] = true
 		if !slices.ContainsFunc(allowed, func(rule ufwRule) bool { return rule.allows(port, proto) }) {
 			defaultYes = false
-			fmt.Fprintf(f.Output, "Public listener without an allow rule %s\n", entry.Spec())
+			if f.Localize == nil {
+				fmt.Fprintf(f.Output, "Public listener without an allow rule %s\n", entry.Spec())
+				continue
+			}
+			if !unallowed {
+				fmt.Fprintln(f.Output, f.Localize("以下端口正在对外监听，但还没有在防火墙里放行（启用后外部将无法访问）："))
+			}
+			unallowed = true
+			fmt.Fprintln(f.Output, " ", entry.Spec())
 		}
+	}
+	if unallowed {
+		fmt.Fprintln(f.Output, f.Localize("需要对外提供服务的端口，请用「3) 放行端口」添加后再启用"))
 	}
 	return defaultYes, nil
 }

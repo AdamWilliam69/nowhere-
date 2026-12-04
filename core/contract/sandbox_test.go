@@ -329,6 +329,11 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(runNow, "Running one keepalive check now", "立即执行一次保活巡检")
 	expect(runNow, "Watchdog passed: all", "保活巡检通过：全部")
 	expect(f.terminal("", adam, "tune", "status"), "Current system and network status", "当前系统与网络状态")
+	expect(f.terminal("n\n", adam, "tune", "tcp"), "use tcpfit rollback to revert them all", "可用 tcpfit rollback 整体回滚")
+	expect(f.terminal("", adam, "tune", "dns", "set", "1.1.1.1"), "Written to /etc/resolv.conf:", "已写入 /etc/resolv.conf:")
+	expect(f.terminal("", adam, "tune", "dns", "restore"), "Restored /etc/resolv.conf from backup", "已从备份恢复 /etc/resolv.conf")
+	expect(f.terminal("", adam, "tune", "dns", "restore"), "No DNS changes made by this script to restore", "没有本脚本做过的 DNS 改动可恢复")
+	expect(f.terminal("", adam, "fw", "sync"), "Allowed this script's service ports:", "已放行本脚本服务端口:")
 	expect(f.terminal("3\n19711/tcp\n\n0\n", adam, "fw", "menu"), "443/tcp,51820/udp", "443/tcp,51820/udp")
 	t.Log("ran daily maintenance and opened its activity log")
 

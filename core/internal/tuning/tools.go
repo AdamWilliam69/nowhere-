@@ -22,7 +22,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/service"
 )
 
-const tcpfitPath = "/usr/local/bin/tcpfit"
+const TCPFitPath = "/usr/local/bin/tcpfit"
 const tcpfitSource = "https://raw.githubusercontent.com/Kylin010/tcpfit/main/"
 const xanmodList = "/etc/apt/sources.list.d/xanmod-release.list"
 const xanmodKey = "/etc/apt/keyrings/xanmod-archive-keyring.gpg"
@@ -32,7 +32,7 @@ var safePackage = regexp.MustCompile(`^linux-[A-Za-z0-9.+_-]+$`)
 var safeSuite = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 func TCPFitVersion() string {
-	data, err := readOriginal(tcpfitPath)
+	data, err := readOriginal(TCPFitPath)
 	if err != nil {
 		return ""
 	}
@@ -80,7 +80,7 @@ func (m Manager) InstallTCPFit(ctx context.Context) (string, error) {
 	if err := (execx.Runner{Env: []string{"BASH_ENV=", "ENV="}}).Run(check, "bash", "--noprofile", "--norc", "-n", "--", staged); err != nil {
 		return "", fmt.Errorf("tcpfit syntax check: %w", err)
 	}
-	if err := config.WriteAtomic(tcpfitPath, data, 0o755); err != nil {
+	if err := config.WriteAtomic(TCPFitPath, data, 0o755); err != nil {
 		return "", err
 	}
 	_ = os.Remove("/usr/local/sbin/tcpfit.sh")
@@ -88,7 +88,7 @@ func (m Manager) InstallTCPFit(ctx context.Context) (string, error) {
 }
 
 func (m Manager) RunTCPFit(ctx context.Context, args []string) error {
-	return m.Runner.Run(ctx, tcpfitPath, args...)
+	return m.Runner.Run(ctx, TCPFitPath, args...)
 }
 
 type XanmodHost struct {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -113,8 +114,24 @@ func (t tuningCLI) run(action string, args []string) error {
 }
 
 func (t tuningCLI) tcpfit(ctx context.Context, update bool, args []string) error {
-	if update || tuning.TCPFitVersion() == "" {
-		ok, err := t.confirm("从官方仓库拉取最新版并安装到", true, false)
+	g := guide{t.out, t.ui, t.loc}
+	interactive := t.interactive()
+	current := tuning.TCPFitVersion()
+	if interactive && !update && len(args) == 0 {
+		g.heading("TCP 调优（tcpfit）")
+		g.print("tcpfit 会按本机实测结果推导缓冲区、BBR/fq、限速器拐点与整形参数，而不是套固定值。",
+			"进入后选「1 一键调优」即可；所有改动可用其菜单 7 或 tcpfit rollback 回滚。")
+	}
+	if update || current == "" {
+		if interactive {
+			if current != "" {
+				fmt.Fprintln(t.out, t.loc.T("当前 tcpfit 版本:"), current)
+			}
+			fmt.Fprintln(t.out, t.loc.T("tcpfit 是第三方开源脚本（")+"https://github.com/Kylin010/tcpfit"+
+				t.loc.T("），将以 root 运行并修改 sysctl / qdisc 等网络参数"))
+			g.print("它的改动只写在自己的文件里（/etc/sysctl.d/99-tcpfit.conf 等），可用 tcpfit rollback 整体回滚")
+		}
+		ok, err := t.confirm("从官方仓库拉取最新版并安装到 "+tuning.TCPFitPath+"？", true, false)
 		if err != nil || !ok {
 			return err
 		}
@@ -122,15 +139,25 @@ func (t tuningCLI) tcpfit(ctx context.Context, update bool, args []string) error
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(t.out, "tcpfit "+version)
+		if interactive && update && current != "" {
+			fmt.Fprintln(t.out, t.loc.T("tcpfit 已更新到"), version)
+		} else {
+			fmt.Fprintln(t.out, "tcpfit "+version)
+		}
 	}
 	if update {
 		return nil
 	}
-	if len(args) == 0 && !t.interactive() {
-		return fmt.Errorf("tcpfit menu requires a terminal")
+	if len(args) == 0 && !interactive {
+		return errors.New(t.loc.T("tcpfit 的菜单需要在终端里运行，请直接执行: tcpfit"))
 	}
-	return t.manager.RunTCPFit(context.Background(), args)
+	if err := t.manager.RunTCPFit(context.Background(), args); err != nil {
+		if interactive {
+			return fmt.Errorf("%s: %w", t.loc.T("tcpfit 以非 0 状态退出（如果是你主动退出菜单可忽略）"), err)
+		}
+		return err
+	}
+	return nil
 }
 
 func (t tuningCLI) dns(ctx context.Context, args []string) error {
@@ -145,7 +172,7 @@ func (t tuningCLI) dns(ctx context.Context, args []string) error {
 	case "show":
 		return t.manager.DNSStatus(ctx, t.out)
 	case "restore":
-		return t.manager.RestoreDNS(ctx)
+		return t.restoreDNS(ctx)
 	case "set":
 		flags := flag.NewFlagSet("tune dns set", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
@@ -161,10 +188,60 @@ func (t tuningCLI) dns(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		return t.manager.SetDNS(ctx, servers, *dot)
+		return t.setDNS(ctx, servers, *dot)
 	default:
 		return fmt.Errorf("usage: adam tune dns [show|set [--dot] IP...|restore]")
 	}
+}
+
+func (t tuningCLI) setDNS(ctx context.Context, servers []string, dot bool) error {
+	changed, err := t.manager.SetDNS(ctx, servers, dot)
+	if !t.interactive() {
+		return err
+	}
+	g := guide{t.out, t.ui, t.loc}
+	if errors.Is(err, tuning.ErrResolverImmutable) {
+		g.print("/etc/resolv.conf 被加了不可修改属性（chattr +i）—— 通常是 cnblock 的 DNS 黑洞在接管解析",
+			"此时改系统 DNS 会让它失效或互相打架，已中止。请先执行 cnblock close，或改它的上游 DNS")
+	}
+	if err != nil {
+		return err
+	}
+	if changed.Resolved {
+		fmt.Fprintln(t.out, t.loc.T("已通过 systemd-resolved 设置 DNS:"), strings.Join(changed.Servers, " "))
+	} else {
+		fmt.Fprintln(t.out, t.loc.T("已写入 /etc/resolv.conf:"), strings.Join(changed.Servers, " "))
+		g.print("如果本机用 DHCP，续租或重启网络时该文件可能被改回（那种情况需在 DHCP / 网络配置里固定 DNS）")
+	}
+	check, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := t.manager.Runner.Output(check, "getent", "hosts", "www.cloudflare.com"); err != nil {
+		g.print("解析测试失败，请检查，或用「恢复 DNS」撤销")
+	} else {
+		g.print("解析测试通过")
+	}
+	return nil
+}
+
+func (t tuningCLI) restoreDNS(ctx context.Context) error {
+	restored, err := t.manager.RestoreDNS(ctx)
+	if !t.interactive() {
+		return err
+	}
+	g := guide{t.out, t.ui, t.loc}
+	if errors.Is(err, tuning.ErrResolverImmutable) {
+		g.print("/etc/resolv.conf 被加了不可修改属性（chattr +i），无法恢复，请先解除锁定")
+	}
+	if restored.DropInRemoved {
+		g.print("已移除本脚本的 systemd-resolved 配置，DNS 恢复为系统原设置")
+	}
+	if restored.FileRestored {
+		g.print("已从备份恢复 /etc/resolv.conf")
+	}
+	if err == nil && !restored.DropInRemoved && !restored.FileRestored {
+		g.print("没有本脚本做过的 DNS 改动可恢复")
+	}
+	return err
 }
 
 func (t tuningCLI) dnsPrompt(ctx context.Context) ([]string, bool, error) {

@@ -2989,3 +2989,8 @@ Snell 恢复未完成，请根据日志排查	Snell recovery did not complete. C
 未检测到已安装的服务组件，已刷新共享维护配置	No installed service components detected; refreshed shared maintenance configuration
 个组件已修复	component(s) repaired
 已添加配置，未启动服务	Configuration added; service not started
+从官方仓库拉取最新版并安装到 /usr/local/bin/tcpfit？	Download the latest version from the official repository and install it at /usr/local/bin/tcpfit?
+需要对外提供服务的端口，请用「3) 放行端口」添加后再启用	Use "3) Allow ports" for any service that must stay reachable before enabling the firewall.
+ufw 安装失败，请检查软件源和网络	UFW installation failed; check the package repositories and network.
+尚未安装 ufw，请在防火墙菜单选择「1) 安装防火墙」或运行 adam fw install	UFW is missing; select "1) Install firewall" in the firewall menu or run adam fw install.
+当前没有由本脚本管理的服务端口需要放行	No managed service ports need firewall rules.
