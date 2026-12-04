@@ -70,14 +70,23 @@ func (r Registry) SyncFirewall(ctx context.Context, backend string) error {
 // rules written to the wrong backend.
 func (r Registry) SyncActiveFirewall(ctx context.Context) error {
 	var err error
-	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
-	if status, queryErr := runner.Output(ctx, "ufw", "status"); queryErr == nil && strings.Contains(string(status), "Status: active") {
+	ufw, firewalld := ActiveFirewallBackends(ctx)
+	if ufw {
 		err = errors.Join(err, r.SyncFirewall(ctx, "ufw"))
 	}
-	if state, queryErr := runner.Output(ctx, "firewall-cmd", "--state"); queryErr == nil && strings.TrimSpace(string(state)) == "running" {
+	if firewalld {
 		err = errors.Join(err, r.SyncFirewall(ctx, "firewalld"))
 	}
 	return err
+}
+
+// ActiveFirewallBackends checks for running supported backends without writing rules.
+func ActiveFirewallBackends(ctx context.Context) (ufw, firewalld bool) {
+	runner := execx.Runner{Env: []string{"LC_ALL=C"}}
+	status, ufwErr := runner.Output(ctx, "ufw", "status")
+	state, firewalldErr := runner.Output(ctx, "firewall-cmd", "--state")
+	return ufwErr == nil && strings.Contains(string(status), "Status: active"),
+		firewalldErr == nil && strings.TrimSpace(string(state)) == "running"
 }
 
 // Reserve writes the persisted set and safely adds it to the live kernel set.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -56,12 +57,33 @@ func (g guide) serviceProgress(message string, details ...any) {
 	fmt.Fprintln(g.out, append([]any{g.loc.T(message)}, details...)...)
 }
 
-func (g guide) firewallProvisionHint() {
-	switch service.DetectFirewall() {
-	case "none", "nft":
-		g.print("未检测到 ufw 或 firewalld。可使用主菜单 5 安装防火墙，并检查云安全组是否放行服务端口。")
-	default:
+func (g guide) firewallProvisionHint(ctx context.Context, stderr io.Writer, offerEnable bool) {
+	check, cancel := context.WithTimeout(ctx, 8*time.Second)
+	ufw, firewalld := ports.ActiveFirewallBackends(check)
+	cancel()
+	if ufw || firewalld {
 		g.print("如使用云安全组，请确认已根据连接信息放行服务端口。")
+		return
+	}
+	g.print("未检测到已启用的防火墙。请检查云安全组是否放行服务端口。")
+	if !ports.UFWInstalled() {
+		g.print("尚未安装 ufw，请在防火墙菜单选择「1) 安装防火墙」或运行 adam fw install")
+		return
+	}
+	if !offerEnable || !g.ui.IsTerminal() {
+		return
+	}
+	prepare, err := g.confirm("是否运行 adam fw on，先放行 SSH 和服务端口，再确认启用 ufw？", false)
+	if err != nil || !prepare {
+		return
+	}
+	// Enter the existing enable flow only after the operator agrees to stage rules.
+	f := firewallCLI{
+		manager: ports.Firewall{Output: g.out, Runner: execx.Runner{Out: g.out, Err: stderr, Env: []string{"LC_ALL=C"}}},
+		ui:      g.ui, loc: g.loc,
+	}
+	if err := f.run("on", ""); err != nil {
+		fmt.Fprintln(stderr, err)
 	}
 }
 

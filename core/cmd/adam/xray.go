@@ -487,7 +487,7 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 				g.print("证书文件已验证并部署")
 			}
 			g.print("节点已添加并生效")
-			g.firewallProvisionHint()
+			g.firewallProvisionHint(ctx, x.control.Runner.Err, !x.opts.AssumeYes)
 			x.printNode(ctx, tag, n)
 			if n.Type == "xhttp-cdn" {
 				g.print("请在 CDN 将回源端口指向节点监听端口（Cloudflare 可用 Origin Rules），并开启 gRPC / HTTP/2 回源")

@@ -462,7 +462,7 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 	fmt.Fprintf(n.out, "Nowhere %s (portal)\n", version)
 	showReport := !n.opts.NonInteractive && (interactive || n.ui.IsTerminal())
 	if showReport {
-		g.firewallProvisionHint()
+		g.firewallProvisionHint(ctx, n.control.Runner.Err, action == "install" && !n.opts.AssumeYes)
 		if action == "migrate-tls2" && n.control.Init != "none" {
 			g.print("迁移完成：已是 tls=2，服务运行中")
 		}

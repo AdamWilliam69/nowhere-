@@ -38,7 +38,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.setenv("SVC_INIT_OVERRIDE", "systemd")
 	f.setenv("TEST_CALLS", filepath.Join(tmp, "calls"))
 	f.setenv("TEST_STATUS", tmp)
-	f.stub(filepath.Join(tmp, "bin", "ufw"), "apply-live-ufw")
+	f.stub(filepath.Join(tmp, "bin", "ufw"), "sandbox-ufw")
 	f.setenv("ADAM_BACKUP_DIR", filepath.Join(tmp, "backups"))
 	stage := "/fixtures/transition"
 	f.setenv("TEST_ADAM_CANDIDATE", filepath.Join(stage, "adam-core-linux-"+runtime.GOARCH))
@@ -88,10 +88,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		f.checkFile("/usr/local/bin/nowhere", "-e", false)
 	}
 	f.touch(filepath.Join(tmp, "occupied"))
+	inactiveUFW := filepath.Join(tmp, "ufw-inactive")
+	f.touch(inactiveUFW)
 	nowhere := f.terminal(strings.Join([]string{
 		"1", "public.example.test", "2", "19666", "19667", "", "", "", "", "", "", "", "",
 		"3", "", "", "", "", "", "", "", "", "",
-		"4", "2", "invalid", "n", "", "", "", "", "4", "3", "", "", "y", "3", "",
+		"4", "2", "invalid", "n", "", "", "", "", "4", "3", "", "", "y", "3", "n", "",
 	}, "\n"), adam, "nowhere", "install")
 	for _, prompt := range [][2]string{
 		{"Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式"},
@@ -108,9 +110,14 @@ func contractSandboxInstall(t *testing.T, lang string) {
 		{"Operation complete!", "操作完成！"}, {"Fastest import method (QUIC/UDP)", "最快导入方式（QUIC/UDP）"},
 		{"Common commands", "常用命令"}, {"cat /etc/nowhere/config.txt", "cat /etc/nowhere/config.txt"},
 		{"Shortcuts ready:", "快捷命令已就绪："},
+		{"No active firewall was detected", "未检测到已启用的防火墙"},
+		{"Run adam fw on", "是否运行 adam fw on"},
 	} {
 		expect(nowhere, prompt[0], prompt[1])
 	}
+	f.require(!strings.Contains(f.read(os.Getenv("TEST_CALLS")), "ufw allow "), "declining must leave inactive UFW rules alone")
+	f.checkFile(inactiveUFW, "-f", true)
+	f.remove(inactiveUFW)
 	expect(f.terminal("", adam, "nowhere", "version"), "Querying GitHub", "正在查询 GitHub 最新版本")
 	f.success(f.grep("", "-Fq", "tls=1", "/etc/nowhere/.service.env"))
 	pin := strings.Repeat("a", 64)
@@ -276,7 +283,15 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	checkFailure(f.terminal(snellInput, adam, "snell", "install"),
 		"First-time install failed to start", "首次安装启动失败")
 	f.checkFile("/usr/local/bin/snell-server", "-e", false)
-	snellInstaller := f.terminal(snellInput, adam, "snell", "install")
+	f.touch(inactiveUFW)
+	f.setenv("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 2222")
+	snellInstaller := f.terminal(snellInput+"y\ny\n", adam, "snell", "install")
+	f.unsetenv("SSH_CONNECTION")
+	expect(snellInstaller, "Firewall enabled", "防火墙已启用")
+	f.checkFile(inactiveUFW, "-e", false)
+	firewallCalls := f.read(os.Getenv("TEST_CALLS"))
+	allowSSH, enableUFW := strings.Index(firewallCalls, "ufw allow 2222/tcp\n"), strings.Index(firewallCalls, "ufw --force enable\n")
+	f.require(allowSSH >= 0 && enableUFW > allowSSH, "the current SSH port must be allowed before enabling UFW")
 	for _, prompt := range [][2]string{
 		{"Version channel:", "版本通道："}, {"Follow official beta", "跟随官方最新测试版"},
 		{"PSK", "PSK"}, {"AES encryption", "AES 加密"}, {"dns-ip-preference", "dns-ip-preference"},
@@ -536,6 +551,20 @@ func contractSandboxInstall(t *testing.T, lang string) {
 }
 
 func init() {
+	stubHandlers["sandbox-ufw"] = func(f *fixture, program string, args []string) int {
+		inactive := filepath.Join(os.Getenv("TEST_STATUS"), "ufw-inactive")
+		switch strings.Join(args, " ") {
+		case "status":
+			if fileIs(inactive, "-f") {
+				f.append(os.Getenv("TEST_CALLS"), "ufw status\n")
+				fmt.Println("Status: inactive")
+				return 0
+			}
+		case "--force enable":
+			f.remove(inactive)
+		}
+		return stubApplyLiveUfw(f, program, args)
+	}
 	stubHandlers["sandbox-certbot"] = func(f *fixture, program string, args []string) int {
 		fail := filepath.Join(os.Getenv("TEST_STATUS"), "certbot-fail-once")
 		if len(args) > 0 && args[0] == "certonly" && fileIs(fail, "-f") {
